@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from ..types import Goal, LedgerEntry, View
 from . import candidates as cand
-from . import facts, forecast, ledger, patterns, questions
+from . import effects, facts, followup, forecast, ledger, patterns, questions
+from . import tone as tones
 
 
 class RuleEngine:
@@ -27,6 +28,18 @@ class RuleEngine:
 
     def unknown(self, view: View) -> list[str]:
         return questions.unknown(view)
+
+    def follow_ups(self, view: View) -> list[dict]:
+        return followup.follow_ups(view)
+
+    def tone(self, view: View, ledger: list[LedgerEntry], follow_ups: list[dict]) -> dict | None:
+        return tones.tone(view, ledger, follow_ups)
+
+    def effect(self, view: View, proposal: dict) -> dict | None:
+        return effects.effect(view, proposal)
+
+    def goal_plan(self, view: View, amount: int, deadline: str) -> dict | None:
+        return effects.goal_plan(view, amount, deadline)
 
     def forecast(self, view: View) -> dict | None:
         return forecast.forecast(view)

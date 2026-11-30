@@ -1,0 +1,125 @@
+"""규칙으로 답하는 가짜 LLM. 싱글·멀티의 흐름·게이트·바통이 이어지는지 볼 때 쓴다 (API 를 부르지 않는다).
+
+[자료]만 읽고 정답을 모른다. 그래서 여기 나온 판단의 질은 싱글·멀티의 성능이 아니다.
+코멘트의 이유는 아는 이유 이름이 들어 있으면 그 이름, 없으면 글의 앞부분을 쓴다.
+"""
+from __future__ import annotations
+
+import json
+
+from ...baseline.llm import ScriptedLLM, Step
+from ..engine.candidates import REPEAT, SEP
+
+ASK_MIN = 2                  # 같은 이유가 이만큼이면 인정하지 않는다 (규칙일 뿐이다)
+
+
+def read_task(transcript: list[dict]) -> tuple[str, dict, list[str]]:
+    """(일 이름, 자료, 되돌린 이유). 마지막 [일] 글을 읽는다."""
+    text = next(t["text"] for t in reversed(transcript) if t["role"] == "user" and t["text"].startswith("[일]"))
+    name = text.split("\n", 1)[0].removeprefix("[일] ").strip()
+    fixes = [ln[2:] for t in transcript if t["role"] == "user" and "[되돌림]" in t["text"]
+             for ln in t["text"].split("[되돌림]", 1)[1].split("[자료]")[0].splitlines() if ln.startswith("- ")]
+    return name, json.loads(text.split("\n[자료]\n", 1)[1]), fixes
+
+
+def role_of(system: str) -> str:
+    line = system.split("\n", 1)[0]
+    return next(r for r, w in (("single", "싱글"), ("reader", "유저 이해"), ("judge", "역할: 판단"), ("coach", "코치")) if w in line)
+
+
+def label(d: dict) -> dict:
+    out, names = [], list(d["known_reasons"])
+    for c in d["comments"]:
+        name = next((n for n in names if n in c["text"] or c["text"] in n), None) or c["text"].split()[0][:12]
+        if name not in names:
+            names.append(name)
+        out.append({"comment_id": c["comment_id"], "purpose": c["use"], "reason": name})
+    return {"labels": out, "contexts": []}
+
+
+def questions(d: dict) -> dict:
+    return {"questions": [{"target": i["target"], "text": f"{i['target']}은(는) 주로 어떤 때 쓰세요?", "options": ["귀찮아서", "약속", "일 때문에"]}
+                          for i in d["items"]]}
+
+
+def statements(d: dict) -> dict:
+    f = d["facts"] or {"habits": []}
+    said = {a["target"]: ", ".join([*a["choices"], *([a["text"]] if a["text"] else [])]) for a in d["answers"] if a["kind"] == "reason"}
+    return {"statements": [{"target": h["use"], "text": f"{h['use']}에 한 달에 {h['monthly']:,}원쯤 쓰고, 이유는 {said.get(h['use'], '아직 몰라요')}."}
+                           for h in f["habits"][:6]]}
+
+
+# ---------------------------------------------------------------- 판단
+def judge(d: dict, reasons: dict | None = None) -> dict:
+    """후보를 채택하고, 근거가 있으면 확정하고, 코드가 세어 준 횟수로 이유를 판정한다."""
+    adopt = [{"candidate_id": c["candidate_id"], "certainty": "잠정"} for c in d["candidates"] if not c["protected"]]
+    confirm = [i["issue_id"] for i in d["issues"] if i["certainty"] == "잠정" and i["can_confirm"] and i["now"] and i["now"]["status"] == "유지"]
+    verdicts = []
+    for i in d["issues"]:
+        use, sep, reason = i["target"].partition(SEP)
+        for p in d["patterns"]:
+            if p["use"] == use:
+                verdicts += [{"issue_id": i["issue_id"], "reason": r["reason"], "verdict": "인정 안 함" if r["count"] > ASK_MIN else "보류",
+                              "evidence": r["comment_ids"]} for r in p["reasons"] if r["comment_ids"] and (not sep or r["reason"] == reason)]
+    helped = {p["issue_id"] for p in d["proposals"] if p["decision"] == "수락"}
+    close = [{"issue_id": i["issue_id"], "reason": "제안 없이 줄었다"} for i in d["issues"]
+             if i["now"] and i["now"]["status"] == "해결" and i["issue_id"] not in helped]          # 저절로 끝난 것은 성과로 세지 않는다
+    return {"adopt": adopt, "confirm": confirm, "close": close, "verdicts": verdicts}
+
+
+def propose(d: dict, confirmed: set[str]) -> list[dict]:
+    rest, out = " ".join(d["resting"]), []
+    for i in d["issues"]:
+        if i["issue_id"] not in confirmed or i["protected"] or not i["now"] or i["now"]["status"] != "유지" or i["target"] in rest:
+            continue
+        if i["type"] in ("습관 지출", "지출 급증", REPEAT):
+            out.append({"issue_id": i["issue_id"], "target": i["target"], "action": "줄이기", "strength": {"per_week": 1},
+                        "text": f"{i['target']}을(를) 주 1번만 줄여 볼까요?"})
+        elif i["type"] == "새 결제":
+            out.append({"issue_id": i["issue_id"], "target": i["target"], "action": "해지", "strength": {}, "text": f"{i['target']}을(를) 계속 쓰시나요?"})
+    return out[:3]
+
+
+def speak(d: dict) -> dict:
+    tone = (d.get("tone") or {}).get("name", "")
+    broken = [f for f in d.get("follow_ups", []) if f["state"] in ("안 지킴", "일부 지킴")]
+    words = [f"이번 점검이에요. ({tone})"] + [f"{f['target']} 제안은 {f['state']}이에요." for f in broken]
+    f = d.get("forecast")
+    if f:
+        words.append(f"이번 달은 {f['expected']:,}원쯤 남을 것 같아요.")
+    asks = [{"target": i["target"], "text": f"{i['target']}은(는) 요즘 어떤 때 쓰세요?", "options": ["일 때문에", "귀찮아서"], "multi": True}
+            for i in d["issues"] if i["certainty"] == "잠정" and not i["can_confirm"]][:2]
+    return {"questions": asks, "addressed": [f["proposal_id"] for f in broken], "message": " ".join(words)}
+
+
+def goal(d: dict) -> dict | None:
+    """유저가 말한 목표에서 금액과 날짜를 읽는다 ("이름, 1,000,000원, 2027-04-30까지요")."""
+    said = next((a["text"] for a in d["answers"] if a["kind"] == "goal" and a["target"] == "목표"), "")
+    parts = said.split(", ")
+    if len(parts) < 3:
+        return None
+    return {"name": parts[0], "amount": int("".join(x for x in parts[1] if x.isdigit())), "deadline": parts[-1][:10]}
+
+
+def policy(system: str, transcript: list[dict], tools: list[dict]) -> Step:
+    role, (name, d, _) = role_of(system), read_task(transcript)
+    simple = {"코멘트 읽기": label, "질문 만들기": questions, "확인 문장 만들기": statements}.get(name)
+    if simple:
+        out = simple(d)
+    elif role == "reader":
+        out = {"contexts": [{"text": f"{a['target']}: {a['text']}"[:40], "start": d["today"], "end": None, "ref": a["question_id"]}
+                            for a in d["new_answers"]], "labels": []}
+    elif role == "judge":
+        out = {**judge(d), "approve": [p["n"] for p in d.get("proposed", [])], "reject": [], "next": "coach"}
+    elif d["kind"] == "onboarding":
+        out = {"goal_proposal": goal(d), "message": "3개월 내역을 확인했어요.", "next": "user", **(judge(d) if role == "single" else {})}
+        out |= {"confirm": [], "verdicts": []} if role == "single" else {}
+    else:
+        mine = judge(d) if role == "single" else {}
+        sure = {i["issue_id"] for i in d["issues"] if i["certainty"] == "확정"} | set((mine or d["judged"])["confirm"])
+        out = {**mine, **speak(d), "proposals": propose(d, sure), "next": "user"}
+    return Step(text=json.dumps(out, ensure_ascii=False))
+
+
+def stub_llm() -> ScriptedLLM:
+    return ScriptedLLM(policy, model="stub")

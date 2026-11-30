@@ -2,7 +2,7 @@
 
     uv run python -m spending_agent.coach.sim.replay P1 [--until 2026-12-14] [--raw]
 
-계산은 규칙 엔진, 판단은 '후보를 모두 채택하는' 확인용 구현이다 (실제 판단은 B4~B7).
+계산은 규칙 엔진, 판단은 '후보를 모두 채택하는' 확인용 구현이다 (실제 판단은 brains/).
 기본은 새 형식으로 정리한 거래이고, --raw 는 기존 통합 내역 그대로다. 질문 답과 목표는 자리만 채운 값이다.
 """
 from __future__ import annotations

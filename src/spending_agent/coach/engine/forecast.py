@@ -74,7 +74,7 @@ def forecast(view: View) -> dict | None:
         judge = "닿을 것 같음" if low >= target else "모자랄 것 같음" if high < target else "아직 모름"
     return {"month": start.isoformat()[:7], "through": today.isoformat(), "so_far": now["leftover"], "fixed_left": left,
             "baseline_left": rest, "expected": expected, "low": low, "high": high, "target": target, "judge": judge,
-            "days_left": days_left,
+            "days_left": days_left, "gap": None if target is None else max(0, target - expected),
             "calc": f"지금까지 {now['leftover']:,} + 남은 고정 수입 {fin:,} − 남은 고정 지출 {fout:,} − 남은 {days_left}일 기준선 {rest:,}"
                     f" = {expected:,} (범위 {low:,} ~ {high:,})"}
 

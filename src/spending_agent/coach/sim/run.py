@@ -1,9 +1,10 @@
 """새 페르소나를 온보딩부터 1월 말까지 돌린다 (docs/12 §3.2).
 
-    uv run python -m spending_agent.coach.sim.run N1
+    uv run python -m spending_agent.coach.sim.run N1                    # 정답을 아는 확인용 판단 (Oracle)
+    uv run python -m spending_agent.coach.sim.run N1 --brain multi      # 싱글·멀티를 가짜 LLM 으로 (흐름 확인용, API 를 부르지 않음)
 
 제안을 수락하면 반응 규칙대로 세계를 다시 만들고 다음 날부터 바뀐 거래가 들어온다. 이미 들어온 것은 바뀌지 않는다.
-기본 판단은 정답을 아는 확인용(Oracle)이다. 싱글·멀티는 B4~B7 에서 만든다.
+가짜 LLM 의 판단은 규칙이라 싱글·멀티의 성능을 뜻하지 않는다. 실제 LLM 은 B8 에서 비용 승인 뒤에만 부른다.
 """
 from __future__ import annotations
 
@@ -14,6 +15,8 @@ from dataclasses import dataclass, field
 
 from .. import schedule
 from ..brains import Brain
+from ..brains.multi import MultiBrain
+from ..brains.single import SingleBrain
 from ..engine import Engine
 from ..engine.rules import RuleEngine
 from ..service import CoachService
@@ -22,6 +25,7 @@ from ..types import Report
 from . import reactions as RX
 from . import world as W
 from .oracle import Oracle
+from .stub import stub_llm
 from .user import User
 
 
@@ -94,12 +98,20 @@ def simulate(pid: str, make_brain: Callable[[W.World], Brain] = Oracle, engine: 
     return run
 
 
+BRAINS: dict[str, Callable[[W.World], Brain]] = {
+    "oracle": Oracle,
+    "single": lambda w: SingleBrain(stub_llm(), RuleEngine()),
+    "multi": lambda w: MultiBrain(stub_llm(), RuleEngine()),
+}
+
+
 def main(argv: list[str] | None = None) -> None:
-    ap = argparse.ArgumentParser(prog="python -m spending_agent.coach.sim.run", description="새 페르소나 실행 (정답을 아는 확인용 판단)")
+    ap = argparse.ArgumentParser(prog="python -m spending_agent.coach.sim.run", description="새 페르소나 실행 (실제 LLM 을 부르지 않는다)")
     ap.add_argument("persona", choices=W.personas())
     ap.add_argument("--no-react", action="store_true", help="제안을 모두 보류 (개입 없는 세계)")
+    ap.add_argument("--brain", choices=list(BRAINS), default="oracle")
     a = ap.parse_args(argv)
-    run = simulate(a.persona, react=not a.no_react)
+    run = simulate(a.persona, BRAINS[a.brain], react=not a.no_react)
     g = run.service.store.view("2027-02-28").goal
     print(f"{a.persona} 남는 돈 {run.reports[0]['facts']['cashflow']['monthly_leftover']:,}, 목표 {g['name']} {g['amount']:,} ({g['deadline']}),"
           f" 모은 돈 {g['current_saved']:,}, 월 목표 {g['monthly_target']:,}")
@@ -116,8 +128,16 @@ def main(argv: list[str] | None = None) -> None:
         if r["forecast"]:
             f = r["forecast"]
             print(f"      예상 {f['expected']:,} ({f['low']:,} ~ {f['high']:,}) 목표 {f['target']:,} {f['judge']}")
+        for f in r["follow_ups"]:
+            print(f"      이행 {f['target']} {f['action']}: {f['state']} ({f['calc']}){' 짚음' if f['proposal_id'] in r['addressed'] else ''}")
+        if r["tone"]:
+            print(f"      말투 {r['tone']['level']} {r['tone']['name']} {', '.join(r['tone']['why'])}")
         if r["achievement"]:
             print(f"      달성 {r['achievement']['calc']}")
+        if r["meta"].get("batons"):
+            print("      바통 " + " → ".join(f"{b['who']}({b['why']})" for b in r["meta"]["batons"]))
+        if r["meta"].get("calls"):
+            print(f"      호출 {r['meta']['calls']}번 {r['meta']['by_role']}, 되돌림 {r['meta'].get('gate')}")
 
 
 if __name__ == "__main__":

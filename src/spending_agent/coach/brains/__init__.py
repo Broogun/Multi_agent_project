@@ -1,7 +1,7 @@
 """판단 구간: 싱글과 멀티를 갈아 끼운다 (docs/12 §3.1).
 
 약속(Brain)만 지키면 service 가 그대로 부른다. 입력(Board)·게이트·저장은 구조와 상관없이 같다.
-B1 에서는 빈 구현(EmptyBrain)만 있다. 싱글은 B4~B6, 멀티는 B7 에서 만든다.
+싱글(single.py)과 멀티(multi.py)가 있고, 흐름만 볼 때는 빈 구현(EmptyBrain)을 쓴다.
 """
 from __future__ import annotations
 
@@ -21,7 +21,10 @@ class Draft:
     verdicts: list[dict] = field(default_factory=list)    # 이유 판정 {issue_id, reason, verdict, evidence}
     proposals: list[dict] = field(default_factory=list)   # 제안 {issue_id, target, action, strength, text}
     questions: list[dict] = field(default_factory=list)   # 질문 {target, text, options, multi}
-    contexts: list[dict] = field(default_factory=list)    # 코멘트에서 나온 맥락 {text, start, end, ref}
+    contexts: list[dict] = field(default_factory=list)    # 코멘트·답에서 나온 맥락 {text, start, end, ref}
+    relabels: list[dict] = field(default_factory=list)    # 고친 이유 {comment_id, purpose, reason}. 다음 피드백부터 쓴다
+    addressed: list[str] = field(default_factory=list)    # 메시지에서 짚은, 안 지킨 제안의 ID
+    seen: list = field(default_factory=list)              # 이번에 부른 도구의 결과 (숫자 검증에 쓴다. LLM 이 쓰는 칸이 아니다)
     goal_proposal: dict | None = None                     # 온보딩 목표안 {name, amount, deadline}
     message: str = ""
     meta: dict = field(default_factory=dict)

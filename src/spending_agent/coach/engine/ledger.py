@@ -129,6 +129,22 @@ def state(issue: Issue, view: View, rows: list[Tx]) -> LedgerEntry:
     return _spending(issue, view, rows, lambda r: r["내용"] == target)
 
 
+CONFIRM_COMMENTS = 3         # 그 용도에 이유를 단 코멘트가 이만큼이면 확정할 수 있다 (docs/11 §5.2)
+
+
+def can_confirm(issue: Issue, view: View) -> bool:
+    """잠정 쟁점을 확정할 근거가 있나: 유저가 이유 질문에 답했거나, 그 용도의 이유 있는 코멘트가 3건.
+    정기결제·새 결제·큰 지출은 거래로, 이유 반복은 이미 3번이라 확정할 수 있다."""
+    if issue["type"] in (DUPLICATE, PRICE, NEW, BIG, REPEAT):
+        return True
+    if any(q["kind"] in ("reason", "weekly") and issue["target"] in q["target"] and (a["text"] or a["choices"] != ["모르겠어요"])
+           for q, a in view.answers):
+        return True
+    labels = label_by_tx(view)
+    return sum(issue["target"] in (use_of(r), r["내용"]) and bool((labels.get(r["거래ID"]) or {}).get("reason"))
+               for r in view.rows) >= CONFIRM_COMMENTS
+
+
 def _came_back(issue: Issue, view: View, rows: list[Tx]) -> LedgerEntry | None:
     """해결된 용도 쟁점이 2주 연속 평소 이상이면 되살린다."""
     if issue["type"] in (DUPLICATE, PRICE, NEW, REPEAT, BIG):

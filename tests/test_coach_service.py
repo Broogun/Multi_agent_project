@@ -111,7 +111,7 @@ def test_questions_come_in_order_and_unknown_is_always_allowed():
 
     class B(Brain):
         def confirm_statements(self, view):
-            return [{"target": "수입", "text": "월급은 25일에 들어와요."}]
+            return [{"target": "수입", "text": "월급은 매달 들어와요."}, {"target": "수입", "text": "월급이 3,000,000원이에요."}]   # 근거 없는 숫자는 뺀다
 
     sv = CoachService(Store(), "u1", Engine(), B())
     sv.connect(["거래"], ACC, HISTORY, D0)
@@ -121,7 +121,9 @@ def test_questions_come_in_order_and_unknown_is_always_allowed():
         assert sv.questions(D0) == qs                                     # 답하기 전에는 같은 질문
         for q in qs:
             sv.answer(q["question_id"], D0, choices=[UNKNOWN])
-    assert seen == [("fixed", 3), ("reason", 5), ("confirm", 1), ("goal", 2)]     # 이유 질문은 5개까지
+    # 이유 질문은 5개까지. 모른다고 한 것이 있으면 예비 질문 하나를 더 묻는다
+    assert seen == [("fixed", 3), ("reason", 5), ("reason", 1), ("confirm", 1), ("goal", 2)]
+    assert [q["target"] for q in sv.store.questions(D0) if q["kind"] == "reason"] == [f"용도{i}" for i in range(6)]
 
 
 def test_answers_become_context_but_unknown_does_not():
@@ -365,7 +367,7 @@ def test_crash_in_the_middle_saves_nothing():
 
 # ---------------------------------------------------------------- 게이트
 def test_gate_returns_once_then_falls_back_to_safe_message():
-    bad = Draft(message="m", proposals=[{"issue_id": "I1", "target": "배달", "action": "줄이기", "text": "줄여요"}])
+    bad = Draft(message="m", proposals=[{"issue_id": "I1", "target": "배달", "action": "줄이기", "strength": {"per_week": 1}, "text": "줄여요"}])
     b = Brain(onboarding=Draft(message="m", adopt=[adopt()]), reviews=[bad, bad])
     r = live(b).weekly(SUN)
     assert b.problems[-1] == ["잠정 쟁점에는 제안하지 않는다 I1"]            # 되돌린 이유를 알려 준다
@@ -381,7 +383,7 @@ def test_gate_lets_a_fixed_draft_through():
 
 def test_proposal_on_confirmed_issue_is_saved_and_reactable():
     p = {"issue_id": "I1", "target": "배달", "action": "줄이기", "strength": {"per_week": 1}, "text": "주 1회 줄여 볼까요?"}
-    b = Brain(onboarding=Draft(message="m", adopt=[adopt()]), reviews=[Draft(message="m", confirm=["I1"], proposals=[p])])
+    b = Brain(onboarding=Draft(message="m", adopt=[{**adopt(), "type": "새 결제"}]), reviews=[Draft(message="m", confirm=["I1"], proposals=[p])])
     sv = live(b)
     saved = sv.weekly(SUN)["proposals"][0]
     sv.react(saved["proposal_id"], "수락", "2026-12-06T21:10:00")
@@ -424,7 +426,7 @@ def test_verdict_needs_what_the_user_said():
 
 # ---------------------------------------------------------------- 정답 경계
 def test_only_sim_may_touch_the_old_generator_or_truth():
-    """coach 안에서 sim 말고는 기존 생성기·정답을 읽지 않는다 (docs/12 §6)."""
+    """coach 안에서 sim 말고는 기존 생성기·정답을 읽지 않는다 (docs/12 §6). LLM 연결부(baseline.llm)만 같이 쓴다."""
     root = pathlib.Path(__file__).resolve().parents[1] / "src/spending_agent/coach"
     files = [f for f in root.rglob("*.py") if "sim" not in f.relative_to(root).parts]
     assert len(files) >= 6
@@ -436,6 +438,7 @@ def test_only_sim_may_touch_the_old_generator_or_truth():
                 names = [a.name for a in n.names]
             elif isinstance(n, ast.ImportFrom):
                 names = [n.module] if n.module else [a.name for a in n.names]      # 함수 이름이 아니라 모듈만 본다
+            names = [x for x in names if x != "baseline.llm"]
             assert not any(x in name.split(".") for name in names for x in ("demo", "baseline", "sim", "generator")), f.name
             if isinstance(n, ast.Constant) and isinstance(n.value, str):
                 assert n.value not in ("truth", "hidden_facts", "goal_intent", "user_sim"), f.name
