@@ -18,6 +18,7 @@ from typing import Any
 
 from ...baseline.llm import LLM, OpenAIResponses, Step, ToolCall
 from ..claude import AnthropicMessages
+from ..provider import Guard
 
 
 class BudgetExceeded(RuntimeError):
@@ -124,10 +125,15 @@ class Recorder:
 PROVIDERS = ("openai", "anthropic")
 
 
+def _openai_errors() -> tuple[type[Exception], ...]:
+    import openai  # 선택 설치
+    return (openai.APIError,)
+
+
 def real(provider: str, model: str, effort: str = "medium") -> LLM:
-    """실제 LLM. 팀 결정은 GPT 이고(docs/00) Claude 는 평가에서 고를 수 있게만 했다. effort 는 Claude 만 쓴다."""
+    """실제 LLM. B8 은 GPT 로 잰다 (팀 결정, docs/00). Claude 는 고를 수 있게만 했다. effort 는 Claude 만 쓴다."""
     if provider == "openai":
-        return OpenAIResponses(model)
+        return Guard(OpenAIResponses(model), _openai_errors())
     if provider == "anthropic":
         return AnthropicMessages(model, effort=effort)
     raise ValueError(f"연결부가 없는 제공자: {provider}")

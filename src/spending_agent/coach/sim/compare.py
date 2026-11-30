@@ -30,8 +30,9 @@ from ...config import ROOT
 from ..brains import Brain
 from ..brains.multi import MultiBrain
 from ..brains.single import SingleBrain
-from ..claude import EFFORTS, ProviderStop
+from ..claude import EFFORTS
 from ..engine.rules import RuleEngine
+from ..provider import ProviderStop
 from . import llms
 from . import world as W
 from .run import Run, simulate

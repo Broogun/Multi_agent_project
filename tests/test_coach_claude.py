@@ -11,7 +11,8 @@ import pytest
 
 from spending_agent.baseline.llm import OpenAIResponses, ToolCall
 from spending_agent.coach.brains.loop import MAX_STEPS, NO_MORE, ONLY_JSON, Meter, Tool, talk
-from spending_agent.coach.claude import AnthropicMessages, ProviderStop
+from spending_agent.coach.claude import AnthropicMessages
+from spending_agent.coach.provider import Guard, ProviderStop
 from spending_agent.coach.sim import compare, llms, stub
 
 TOOL = {"name": "use_detail", "description": "주별", "parameters": {"type": "object", "properties": {}}}
@@ -194,9 +195,11 @@ def test_cache_changes_the_price():
 def test_real_makes_the_chosen_provider(monkeypatch):
     made = []
     monkeypatch.setattr(llms, "AnthropicMessages", lambda m, effort: made.append(("anthropic", m, effort)))
-    monkeypatch.setattr(llms, "OpenAIResponses", lambda m: made.append(("openai", m)))
+    monkeypatch.setattr(llms, "OpenAIResponses", lambda m: made.append(("openai", m)) or SimpleNamespace(model=m))
+    monkeypatch.setattr(llms, "_openai_errors", lambda: (Boom,))
     llms.real("anthropic", "claude-x", "low")
-    llms.real("openai", "gpt-x", "low")
+    gpt = llms.real("openai", "gpt-x", "low")
+    assert isinstance(gpt, Guard) and gpt.model == "gpt-x" and gpt.errors == (Boom,)
     assert made == [("anthropic", "claude-x", "low"), ("openai", "gpt-x")]
     with pytest.raises(ValueError, match="연결부가 없는"):
         llms.real("other", "m")
@@ -259,6 +262,24 @@ def test_provider_errors_stop_with_a_reason(code, message, why):
     broken = AnthropicMessages("claude-x", client=SimpleNamespace(messages=Down()), errors=(Boom,))
     with pytest.raises(ProviderStop, match=why):
         broken.step("s", [{"role": "user", "text": "일"}], [])
+
+
+def test_gpt_errors_stop_too():
+    class Down:
+        model = "gpt-x"
+
+        def __init__(self, e):
+            self.e = e
+
+        def step(self, *a):
+            raise self.e
+    quota = Boom(429, "Error code: 429 - You exceeded your current quota")
+    quota.code = "insufficient_quota"
+    for e, why in ((quota, "잔액"), (Boom(429, "slow down"), "한도"), (Boom(401, "bad key"), "키가")):
+        with pytest.raises(ProviderStop, match=why):
+            Guard(Down(e), (Boom,)).step("s", [], [])
+    with pytest.raises(KeyError):
+        Guard(Down(KeyError("버그")), (Boom,)).step("s", [], [])
 
 
 def test_our_own_bugs_are_not_hidden():

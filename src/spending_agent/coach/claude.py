@@ -15,16 +15,11 @@ import time
 from typing import Any
 
 from ..baseline.llm import Step, ToolCall
+from .provider import stopped
 
 MAX_TOKENS = 16_000          # 생각과 답을 합친 한도 (스트리밍 없이 받는 크기)
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 CACHE = {"type": "ephemeral"}
-WHY = {401: "키가 틀렸거나 지워졌다", 402: "결제 문제", 403: "이 키로는 할 수 없다", 404: "모델 이름이 틀렸거나 쓸 수 없는 모델이다",
-       413: "요청이 너무 크다", 429: "사용 한도에 걸렸다"}
-
-
-class ProviderStop(RuntimeError):
-    """제공자가 더 받지 않는다 (키·잔액·한도·연결). 다시 해도 같을 수 있어 멈춘다. 기록이 있으면 고친 뒤 이어 간다."""
 
 
 class AnthropicMessages:
@@ -81,10 +76,7 @@ class AnthropicMessages:
         try:
             r = self.client.messages.create(**self.request(system, transcript, tools))
         except self.errors as e:
-            code = getattr(e, "status_code", None)
-            said = str(getattr(e, "message", e))
-            why = "계정 잔액이 부족하다" if "credit balance" in said else WHY.get(code, "연결 실패" if code is None else "요청을 거절했다")      # type: ignore[arg-type]
-            raise ProviderStop(f"{why} ({code or type(e).__name__}): {said[:300]}") from e
+            raise stopped(e) from e
         u = r.usage
         read, write = getattr(u, "cache_read_input_tokens", 0) or 0, getattr(u, "cache_creation_input_tokens", 0) or 0
         usage = {"input_tokens": u.input_tokens + read + write, "output_tokens": u.output_tokens, "cache_read": read, "cache_write": write}
