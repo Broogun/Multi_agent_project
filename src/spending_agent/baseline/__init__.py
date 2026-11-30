@@ -10,6 +10,7 @@
 | score.py | 채점 (규칙 + 선택적 LLM 심판) | 예 |
 | llm.py | LLM 연결부 (가짜 LLM, OpenAI 어댑터) | 예 |
 | single.py | 싱글 에이전트: LLM 1개를 피드백 / 유저 이해 두 방식으로 부른다 | 기준선 전용 |
+| single_v2.py | 싱글 에이전트 고도화 실험본 (`--agent single-v2`). 원본 single.py 는 바꾸지 않는다 | v2 전용 |
 
 멀티 에이전트는 `harness.Agent`(feedback, understand)를 구현해 `harness.run()` 에 넣으면 같은 하네스로 비교된다.
 
