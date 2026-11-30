@@ -906,3 +906,30 @@ def test_duo_plan_check_signal_nudges_once_then_waits():
     assert len(nudges) == 1                                   # 12/6 에 한 번만 (12/13 은 8주 안이라 조용)
     assert agent.memory["plan_check"] == {"date": "2026-12-06", "status": "권유"}
     assert DuoAgent(ScriptedLLM(policy), plan_search=None)._plan_signal(None) is None    # 비교를 끄면 신호도 없음
+
+
+def _rows_ctx(today, kind, rows):
+    from types import SimpleNamespace
+    return SimpleNamespace(today=today, kind=kind, next_feedback=None,
+                           tools=SimpleNamespace(view=SimpleNamespace(rows=rows), log=[]))
+
+
+def _row(date, kind, cat, amount, name="x"):
+    return {"날짜": date, "타입": kind, "대분류": cat, "소분류": "", "내용": name, "금액": amount, "결제수단": ""}
+
+
+def test_duo_weekly_budget_and_month_surplus_by_code():
+    from spending_agent.agent.duo import DuoAgent
+    agent = DuoAgent(ScriptedLLM(lambda *a: Step()))
+    rows = [_row("2026-11-25", "수입", "급여", 2000000), _row("2026-11-05", "지출", "식비", -600000, "식당"),
+            _row("2026-11-03", "지출", "문화·여가", -10000, "OTT"),                      # 반복결제는 변동 지출에서 뺀다
+            _row("2026-12-02", "지출", "식비", -70000, "식당"), _row("2026-12-25", "수입", "급여", 2000000),
+            _row("2026-12-20", "지출", "식비", -300000, "식당")]
+    rec = {"recurring": [{"merchant": "OTT"}]}
+    w = agent._weekly_budget(_rows_ctx("2026-12-06", "weekly", rows), rec, 1500000)
+    # 11월 남는 돈 1,390,000 → 모자란 월 금액 110,000. 변동 지출 600,000 → (600,000 − 110,000) × 7 / 30 ≈ 114,300
+    assert w["이번 주 목표"] == 114300 and w["지난 7일 변동 지출"] == 70000 and w["남거나 넘은 돈"] == 44300
+    s = agent._month_surplus(_rows_ctx("2026-12-31", "monthly", rows), rec, 1500000)
+    assert s["이번 달 남는 돈"] == 1630000 and s["더 모을 수 있는 돈"] == 130000             # 2,000,000 − 370,000 − 1,500,000
+    assert agent._month_surplus(_rows_ctx("2026-12-31", "monthly", rows), rec, 1700000) is None
+    assert agent._month_surplus(_rows_ctx("2026-12-27", "weekly", rows), rec, 1500000) is None

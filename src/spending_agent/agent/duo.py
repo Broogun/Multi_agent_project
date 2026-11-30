@@ -69,6 +69,7 @@ DUO_SPECS = {
             "contract_left_months": {"type": ["integer", "null"], "description": "남은 약정 개월 (모르면 null)"}},
             "required": []}},
 }
+DAYS_PER_MONTH = 30      # 주간 목표 = 월 금액 × 7 / 30
 PLAN_CHECK_DAYS = 56     # 요금제 점검(또는 점검 권유) 뒤 다시 권하지 않는 기간 (일, 실험용 초기값)
 MAX_STEPS = 16          # 혼자 여러 역할을 하므로 차례가 길다 (4명은 사람마다 10)
 
@@ -97,6 +98,9 @@ DUO_ROLE = {
    통신비 점검: 통신비가 쟁점이고 최근 점검하지 않았으면 ask_user 로 사용 패턴(밖에서 하는 일·시간·와이파이)과
    가족결합·대표결제 여부를 묻고 compare_plans. status=saving 이면 그 saving_monthly 로 propose_action(바꾸기, to=요금제),
    current_cheaper 면 지금 요금이 적당하다고만 전한다. needs_confirm 은 유저에게 확인할 것으로 전한다.
+   작업판 '주간 지출 목표'가 있으면 이번 주 목표와 지난 7일 쓴 돈을 한 줄로 전한다 (숫자는 그대로).
+   월말에 '남은 돈 저축'이 있으면 그 금액 안에서, 유저가 말한 더 넣을 수 있는 한도를 넘지 않게 저축 늘리기를 제안한다
+   (amount 와 saving_monthly 는 같은 값. 한도를 모르면 먼저 ask_user 로 묻는다).
 ⑤ respond_to_user 로 끝낸다. 서비스와 무관한 변화(연말·방학·약정 종료·월급 시기)를 제안의 성과로 말하지 않는다.
    숫자는 도구 결과만 쓴다.""",
 }
@@ -122,9 +126,11 @@ class DuoAgent(SwarmAgent):
         self._plan_search = plan_search
 
     def _known(self, ctx) -> set[int]:
-        """직접 계산한 값 + 코드 도구가 계산한 값 (compare_plans 본인 몫·절감액, cashflow_report 남는 돈)."""
+        """직접 계산한 값 + 코드 도구가 계산한 값 (compare_plans 본인 몫·절감액, cashflow_report 남는 돈, 남은 돈 저축)."""
         out = super()._known(ctx)
         for t in ctx.tools.log:
+            if t.get("name") == "남은 돈 저축":
+                out.add(t["output"]["value"]["더 모을 수 있는 돈"])
             if t.get("name") == "cashflow_report" and (t.get("output") or {}).get("status") == "ok":
                 v = t["output"]["value"]
                 out |= {abs(m["leftover"]) for m in v["months"]}
@@ -216,7 +222,57 @@ class DuoAgent(SwarmAgent):
         out["결제 임박"] = sorted(due, key=lambda d: d["next_date"])[:8]
         if ctx.kind != "onboarding" and (sig := self._plan_signal(ctx)):
             out["요금제 점검"] = sig
+        if ctx.kind != "onboarding":
+            need = (out.get("목표") or {}).get("monthly_required")
+            for name, fn in (("주간 지출 목표", self._weekly_budget), ("남은 돈 저축", self._month_surplus)):
+                if need and (v := fn(ctx, rec, int(need))):
+                    out[name] = v
+                    ctx.tools.log.append({"name": name, "args": {}, "output": {
+                        "status": "ok", "value": v, "calc": {"calc": v["calc"]}, "sources": [], "as_of": ctx.today,
+                        "caveats": []}})
         return out
+
+    def _savings(self) -> list[int]:
+        return [int(k.split("|")[1]) for k, v in self.memory.get("transfers", {}).items()
+                if k.startswith("출금|") and v.get("is_saving")]
+
+    @staticmethod
+    def _variable(rows: list[dict], fixed: set[str], start: str, end: str) -> int:
+        """[start, end) 기간의 변동 지출 (지출 행 중 반복결제 가맹점 제외, 환불은 뺌)."""
+        return sum(-int(r["금액"]) for r in rows
+                   if r["타입"] == "지출" and start <= r["날짜"] < end and r["내용"] not in fixed)
+
+    def _weekly_budget(self, ctx: FeedbackCtx, rec: dict, need: int) -> dict | None:
+        """이번 주 쓸 수 있는 돈 = (월 평균 변동 지출 − 목표까지 모자란 월 금액) × 7 / 30. 지난 7일 변동 지출과 비교."""
+        rows = ctx.tools.view.rows
+        rep_ = monthly_report(rows, ctx.today, self._savings())
+        if not rep_["months"] or rep_["monthly_leftover"] is None:
+            return None
+        fixed = {x["merchant"] for x in rec.get("recurring", [])}
+        months = [m["month"] for m in rep_["months"]]
+        var_avg = round(sum(self._variable(rows, fixed, f"{m}-01", f"{m}-32") for m in months) / len(months))
+        gap = max(0, need - rep_["monthly_leftover"])
+        week = max(0, round((var_avg - gap) * 7 / DAYS_PER_MONTH / 100) * 100)
+        start = (dt.date.fromisoformat(ctx.today) - dt.timedelta(days=7)).isoformat()
+        spent = self._variable(rows, fixed, start, ctx.today)
+        return {"이번 주 목표": week, "지난 7일 변동 지출": spent, "남거나 넘은 돈": week - spent,
+                "calc": (f"(월 평균 변동 지출 {var_avg:,} − 목표까지 모자란 월 금액 max(0, 필요 {need:,} − 남는 돈 "
+                         f"{rep_['monthly_leftover']:,}) = {gap:,}) × 7 ÷ {DAYS_PER_MONTH} ≈ {week:,} (100원 단위). "
+                         f"지난 7일({start}~) 변동 지출 {spent:,}")}
+
+    def _month_surplus(self, ctx: FeedbackCtx, rec: dict, need: int) -> dict | None:
+        """월말: 이번 달 남는 돈이 필요 월 저축보다 많으면 그 차이 (더 모을 수 있는 돈). 없으면 None."""
+        if ctx.kind != "monthly":
+            return None
+        d = dt.date.fromisoformat(ctx.today)
+        nxt = (d.replace(day=28) + dt.timedelta(days=4)).replace(day=1).isoformat()
+        rep_ = monthly_report(ctx.tools.view.rows, nxt, self._savings())
+        cur = next((m for m in rep_["months"] if m["month"] == ctx.today[:7]), None)
+        if not cur or cur["leftover"] - need <= 0:
+            return None
+        extra = cur["leftover"] - need
+        return {"이번 달 남는 돈": cur["leftover"], "필요 월 저축": need, "더 모을 수 있는 돈": extra,
+                "calc": f"{cur['calc']} − 필요 월 저축 {need:,} = {extra:,}"}
 
     def _plan_signal(self, ctx: FeedbackCtx) -> dict | None:
         """통신비 반복결제가 있고 최근 PLAN_CHECK_DAYS 안에 점검·권유하지 않았으면 점검 후보로 올린다."""
