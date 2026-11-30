@@ -35,6 +35,7 @@ from .cashflow import monthly_report
 from .memory import Board, HandoffNote
 from .saving_evidence import saving_verdicts
 from .swarm import CONTROL_SPECS, DOMAIN, RULES, SwarmAgent, _dump, _same_target
+from .tone import update_tone, week_signal
 from .weekly_review import weekly_review
 
 DUO_DOMAIN = sorted(set(DOMAIN["analyst"]) | set(DOMAIN["strategist"]))
@@ -118,7 +119,10 @@ DUO_ROLE = {
    월말에 '남은 돈 저축'이 있으면 그 금액 안에서, 유저가 말한 더 넣을 수 있는 한도를 넘지 않게 저축 늘리기를 제안한다
    (amount 와 saving_monthly 는 같은 값. 한도를 모르면 먼저 ask_user 로 묻는다).
 ⑤ respond_to_user 로 끝낸다. 서비스와 무관한 변화(연말·방학·약정 종료·월급 시기)를 제안의 성과로 말하지 않는다.
-   숫자는 도구 결과만 쓴다.""",
+   숫자는 도구 결과만 쓴다.
+⑥ 말투는 작업판 '말투 단계'를 따른다 (단계는 코드가 정한다, 스스로 올리거나 내리지 않는다).
+   1 부드럽게: 칭찬 먼저, 가볍게. 2 분명하게: 사실을 숫자로, 구체적 주 상한 제안.
+   3 현실적으로: 짧고 딱딱하게, 결과를 도구 숫자로, 상한과 목표 조정 중 선택을 요청. 어느 단계든 비난하지 않는다.""",
 }
 
 
@@ -325,6 +329,9 @@ class DuoAgent(SwarmAgent):
                     ctx.tools.log.append({"name": name, "args": {}, "output": {
                         "status": "ok", "value": v, "calc": {"calc": v["calc"]}, "sources": [], "as_of": ctx.today,
                         "caveats": []}})
+            reasons = week_signal(ctx.tools.view.rows, ctx.today, out.get("주간 지출 목표"), review)
+            goal_late = (out.get("목표") or {}).get("on_track") is False
+            out["말투 단계"] = update_tone(self.memory.setdefault("tone", {}), ctx.today, reasons, goal_late)
         return out
 
     def _savings(self) -> list[int]:
