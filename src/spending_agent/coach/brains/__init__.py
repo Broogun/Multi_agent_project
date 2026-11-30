@@ -1,0 +1,75 @@
+"""판단 구간: 싱글과 멀티를 갈아 끼운다 (docs/12 §3.1).
+
+약속(Brain)만 지키면 service 가 그대로 부른다. 입력(Board)·게이트·저장은 구조와 상관없이 같다.
+B1 에서는 빈 구현(EmptyBrain)만 있다. 싱글은 B4~B6, 멀티는 B7 에서 만든다.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Protocol
+
+from ..types import Board, Comment, Question, ReasonLabel, View
+
+
+@dataclass
+class Draft:
+    """판단 구간이 내는 것. ID 와 숫자 칸은 없다 (service 와 계산 코드가 채운다)."""
+    # 새 쟁점: 후보에서 고르면 {candidate_id, certainty}, 직접 찾으면 {type, target, evidence, certainty} (숫자는 못 넣는다)
+    adopt: list[dict] = field(default_factory=list)
+    confirm: list[str] = field(default_factory=list)      # 잠정 → 확정으로 바꿀 쟁점 ID
+    close: list[dict] = field(default_factory=list)       # 종료 {issue_id, reason}
+    verdicts: list[dict] = field(default_factory=list)    # 이유 판정 {issue_id, reason, verdict, evidence}
+    proposals: list[dict] = field(default_factory=list)   # 제안 {issue_id, target, action, strength, text}
+    questions: list[dict] = field(default_factory=list)   # 질문 {target, text, options, multi}
+    contexts: list[dict] = field(default_factory=list)    # 코멘트에서 나온 맥락 {text, start, end, ref}
+    goal_proposal: dict | None = None                     # 온보딩 목표안 {name, amount, deadline}
+    message: str = ""
+    meta: dict = field(default_factory=dict)
+
+
+class Brain(Protocol):
+    name: str
+
+    def question_options(self, view: View, items: list[dict]) -> list[dict]:
+        """물을 항목(계산 코드가 고름)에 질문 문장과 보기를 붙인다 [{target, text, options, multi}]."""
+        ...
+
+    def confirm_statements(self, view: View) -> list[dict]:
+        """"이렇게 이해했어요" 문장 [{target, text}]."""
+        ...
+
+    def label(self, view: View, comments: list[Comment], known_reasons: list[str]) -> list[ReasonLabel]:
+        """코멘트에 용도·이유를 붙인다. 모르면 None."""
+        ...
+
+    def onboarding(self, board: Board, problems: list[str]) -> Draft:
+        """보고서와 목표안. problems: 게이트가 되돌린 이유 (처음이면 빈 목록)."""
+        ...
+
+    def review(self, board: Board, problems: list[str]) -> Draft:
+        """주간·월간 판단."""
+        ...
+
+
+class EmptyBrain:
+    """아무 판단도 하지 않는 구현. 흐름이 이어지는지 볼 때 쓴다."""
+    name = "empty"
+
+    def question_options(self, view: View, items: list[dict]) -> list[dict]:
+        return [{"target": i["target"], "text": f"{i['target']}은(는) 주로 왜 쓰셨나요?", "options": [], "multi": True}
+                for i in items]
+
+    def confirm_statements(self, view: View) -> list[dict]:
+        return []
+
+    def label(self, view: View, comments: list[Comment], known_reasons: list[str]) -> list[ReasonLabel]:
+        return [ReasonLabel(comment_id=c["comment_id"], purpose=None, reason=None) for c in comments]
+
+    def onboarding(self, board: Board, problems: list[str]) -> Draft:
+        return Draft(message="내역을 확인했어요.")
+
+    def review(self, board: Board, problems: list[str]) -> Draft:
+        return Draft(message="이번 기록을 확인했어요.")
+
+
+__all__ = ["Brain", "Draft", "EmptyBrain", "Question"]
