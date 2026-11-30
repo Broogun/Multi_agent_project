@@ -862,3 +862,29 @@ def test_duo_plan_compare_can_be_turned_off():
     agent = DuoAgent(ScriptedLLM(lambda *a: Step()), plan_search=None)
     out = agent._c_compare_plans(SimpleNamespace(tools=SimpleNamespace(log=[])), Board(), {})
     assert not out["ok"] and "링크" in out["error"]
+
+
+def test_duo_advisor_uses_code_cashflow_for_report():
+    from spending_agent.agent.duo import DuoAgent
+    outs = []
+
+    def policy(system, transcript, tools):
+        if not tools:
+            return _understand_reply()
+        done = tool_outputs(transcript)
+        if not done:
+            return _call("cashflow_report", {"saving_amounts": [123456]})
+        if len(done) == 1:
+            return _call("cashflow_report", {"saving_amounts": [200000]})
+        if len(done) == 2:
+            r = done[1]
+            return _call("set_report", {"monthly_leftover": r["monthly_leftover"],
+                                        "months": [{k: m[k] for k in ("month", "income", "spending", "leftover")}
+                                                   for m in r["months"]]})
+        outs.extend(done)
+        return _call("respond_to_user", {"message": "보고서를 만들었어요."})
+
+    rec = dataclasses.asdict(run("P1", DuoAgent(ScriptedLLM(policy)), ONBOARD))
+    assert not outs[0]["ok"] and "200,000" in outs[0]["error"]           # 없는 출금 금액은 거부
+    assert outs[1]["monthly_leftover"] == 226567 and outs[2]["ok"]       # 코드 계산값은 set_report 통과
+    assert rec["feedbacks"][0]["output"]["report"]["monthly_leftover"] == 226567

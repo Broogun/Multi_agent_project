@@ -31,18 +31,27 @@ from ..demo.responses import ACTIONS
 from ..search import smartchoice
 from ..search.compare_plans import compare
 from ..search.plan_spec import to_spec
+from .cashflow import monthly_report
 from .memory import Board, HandoffNote
 from .swarm import CONTROL_SPECS, DOMAIN, RULES, SwarmAgent, _dump, _same_target
 
 DUO_DOMAIN = sorted(set(DOMAIN["analyst"]) | set(DOMAIN["strategist"]))
 DUO_CONTROL: dict[str, list[str]] = {
-    "advisor": ["update_issue", "calculate_many", "set_report", "propose_goal", "check_goal", "propose_action",
+    "advisor": ["update_issue", "calculate_many", "cashflow_report", "set_report", "propose_goal", "check_goal",
+                "propose_action",
                 "drop_action", "respond_to_user"],
     "manager": ["update_issue", "calculate_many", "propose_action", "drop_action", "check_gap_coverage",
                 "compare_plans", "respond_to_user", "edit_suggestion_text"],
 }
 _B = {"type": "boolean"}
 DUO_SPECS = {
+    "cashflow_report": {
+        "description": ("달마다 수입·쓴 돈·남는 돈을 코드가 계산한다 (카드대금·충전 제외, 정산 입금 포함, 환불 반영). "
+                        "매달 나가는 이름 없는 출금 중 유저가 저축이라고 답한 금액을 saving_amounts 로 주면 쓴 돈에서 뺀다."),
+        "parameters": {"type": "object", "properties": {
+            "saving_amounts": {"type": "array", "items": {"type": "integer"},
+                               "description": "저축으로 확인된 이름 없는 출금 금액 (unknown_outflows 의 amount 중에서)"}},
+            "required": []}},
     "compare_plans": {
         "description": ("요금제 점검. 유저 사용 패턴 답으로 필요한 스펙을 코드가 계산하고, 3사 요금제와 지금 통신비 본인 몫을 비교해 "
                         "월 절감액을 코드가 계산한다. 지금 통신비는 거래에서 코드가 찾는다. 답이 모자라면 무엇을 물을지 알려준다."),
@@ -67,8 +76,9 @@ DUO_ROLE = {
 ① 작업판의 '규칙 전처리'로 거래 함정(카드대금·충전·정산 입금·환불)을 걷어내고 쟁점을 update_issue 로 정리한다.
 ② ask_user 로 꼭 필요한 것만 묻는다: 목표(무엇을 위해·얼마·언제까지)와 바꿀 여지(시점·금액), 목표 '용도 확인 필요'의
    정기 출금이 저축인지, 지키고 싶은 지출. 목표 대화 몫으로 질문 2개는 남겨 둔다.
-③ flow_summary·spending_summary 로 달마다 수입·지출을 보고 이중 집계를 걸러 calculate_many 로 달마다 남는 돈과 평균을
-   계산해 set_report.
+③ cashflow_report 로 달마다 남는 돈을 코드에게 계산받는다. 매달 나가는 이름 없는 출금(unknown_outflows) 중 유저가
+   저축이라고 답한 금액은 saving_amounts 로 넣어 다시 부른다. 그 결과의 달별 month·income·spending·leftover 와
+   monthly_leftover 를 그대로 set_report 한다 (직접 다시 계산하지 않는다).
 ④ 유저가 말한 목표로 propose_goal (필요 월 저축액은 코드가 계산). 남는 돈으로 못 닿으면 유저가 말한 범위 안에서
    시점·금액을 바꿔 다시 propose_goal.
 ⑤ 제안은 '결제 임박' 반복결제 중 유저가 안 쓴다고 답한 것의 해지만 낸다 (다음 결제를 막는다. 절감액은 calculate_many).
@@ -111,9 +121,14 @@ class DuoAgent(SwarmAgent):
         self._plan_search = plan_search
 
     def _known(self, ctx) -> set[int]:
-        """직접 계산한 값 + compare_plans 가 계산한 본인 몫·절감액 (제안 절감액으로 쓸 수 있다)."""
+        """직접 계산한 값 + 코드 도구가 계산한 값 (compare_plans 본인 몫·절감액, cashflow_report 남는 돈)."""
         out = super()._known(ctx)
         for t in ctx.tools.log:
+            if t.get("name") == "cashflow_report" and (t.get("output") or {}).get("status") == "ok":
+                v = t["output"]["value"]
+                out |= {abs(m["leftover"]) for m in v["months"]}
+                if isinstance(v.get("monthly_leftover"), int):
+                    out.add(abs(v["monthly_leftover"]))
             if t.get("name") == "compare_plans" and (t.get("output") or {}).get("status") == "ok":
                 v = t["output"]["value"]
                 out |= {c["saving_monthly"] for c in v.get("candidates", [])}
@@ -133,6 +148,24 @@ class DuoAgent(SwarmAgent):
             if re.search(r"통신|휴대폰", str(x.get("category", ""))):
                 return x["charges"][-1]["amount"]
         return None
+
+    def _c_cashflow_report(self, ctx, board: Board, a: dict) -> dict:
+        rows = ctx.tools.view.rows
+        base = monthly_report(rows, ctx.today)
+        allowed = {g["amount"] for g in base["unknown_outflows"]}
+        asked = [x for x in (a.get("saving_amounts") or []) if isinstance(x, int)]
+        bad = [x for x in asked if x not in allowed]
+        if bad:
+            return {"ok": False, "error": f"saving_amounts 는 매달 나가는 이름 없는 출금 금액 중에서만: "
+                                          f"{', '.join(f'{x:,}' for x in sorted(allowed)) or '없음'}"}
+        known = [int(k.split("|")[1]) for k, v in self.memory.get("transfers", {}).items()
+                 if k.startswith("출금|") and v.get("is_saving")]          # 지난 피드백에서 확인된 저축 이체
+        rep_ = monthly_report(rows, ctx.today, sorted(set(asked) | ({*known} & allowed)))
+        ctx.tools.log.append({"name": "cashflow_report", "args": a,
+                              "output": {"status": "ok", "value": rep_, "calc": {"avg": rep_["calc"],
+                                         **{m["month"]: m["calc"] for m in rep_["months"]}},
+                                         "sources": [], "as_of": ctx.today, "caveats": rep_["caveats"]}})
+        return {"ok": True, **rep_}
 
     def _c_compare_plans(self, ctx, board: Board, a: dict) -> dict:
         if self._plan_search is None:
