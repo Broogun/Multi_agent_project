@@ -39,10 +39,10 @@ class User:
                                if r["id"] == reason), [])]
 
     def _use_in(self, q: Question) -> str | None:
-        """질문이 가리키는 용도 (가장 긴 이름)."""
+        """질문이 가리키는 용도: 가장 긴 이름, 길이가 같으면 먼저 나온 것 (집합의 순서에 맡기면 실행마다 답이 달라진다)."""
         uses = {e.use for e in self.w.events if e.reason}
-        hit = [u for u in uses if u in q["target"]] or [u for u in uses if u in q["text"]]
-        return max(hit, key=len) if hit else None
+        where = q["target"] if any(u in q["target"] for u in uses) else q["text"]
+        return min((u for u in uses if u in where), key=lambda u: (-len(u), where.index(u)), default=None)
 
     def said(self, use: str, reason: str) -> tuple[list[str], list[str]]:
         """그 이유를 말하는 낱말과, 보기에 들어 있으면 같은 뜻으로 보는 말."""

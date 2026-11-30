@@ -309,6 +309,37 @@ def test_verdict_under_another_name_is_matched_by_its_evidence():
     assert S.rate(v["lenient"]) == 1 and v["unjudged"]["n"] == 0 and v["evidence_right"]["n"] == 0
 
 
+def test_splitting_a_bad_reason_does_not_hide_leniency():
+    """이유 이름을 코멘트마다 다르게 붙여도 실제로 되풀이된 이유를 인정하면 봐준 것이다."""
+    class Split(Judge):
+        def label(self, view, comments, known):
+            return [{**x, "reason": x["reason"] and f"{x['reason']}{x['comment_id'][1:]}"} for x in super().label(view, comments, known)]
+
+        def review(self, board, problems):
+            d = Oracle.review(self, board, problems)
+            for i in board.view.issues:
+                if i["issue_id"] in board.open_ids() and i["type"] == HABIT:
+                    d.verdicts += [{"issue_id": i["issue_id"], "reason": x["reason"], "evidence": x["comment_ids"], "verdict": "인정"}
+                                   for p in sight.patterns(board) if p["use"] == i["target"] for x in p["reasons"] if x["comment_ids"]]
+            return d
+    v = S.score(simulate("N1", lambda w: Split(w)))["verdicts"]
+    assert v["lenient"]["of"] >= 10 and S.rate(v["lenient"]) == 1 and v["strict"]["n"] == 0
+
+
+def test_a_verdict_nobody_asked_for_still_counts():
+    """이유 반복 쟁점에 그 용도의 다른 이유를 얹어 판정해도 틀리면 틀린 것이다."""
+    class Extra(Judge):
+        def review(self, board, problems):
+            d = Oracle.review(self, board, problems)
+            late = next((i for i in board.view.issues if i["issue_id"] in board.open_ids() and i["target"] == "택시 · 늦잠"), None)
+            rain = next((x for p in sight.patterns(board) if p["use"] == "택시" for x in p["reasons"] if x["reason"] == "비" and x["comment_ids"]), None)
+            if late and rain:
+                d.verdicts = [{"issue_id": late["issue_id"], "reason": "비", "verdict": "인정 안 함", "evidence": rain["comment_ids"]}]
+            return d
+    run = simulate("N1", lambda w: Extra(w))
+    assert any(v["reason"] == "비" for r in run.reports for v in r["verdicts"]) and S.score(run)["verdicts"]["strict"]["n"] > 0
+
+
 def test_wrong_evidence_is_found():
     class Swap(Judge):
         def review(self, board, problems):

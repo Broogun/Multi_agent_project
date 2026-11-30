@@ -168,19 +168,26 @@ class Scorer:
 
     # ============================================================ 이유 판정
     def gold(self, view: View) -> dict[tuple[str, str], str]:
-        """그 시점에 (용도, 이유 이름)마다 정답. 최근 4주에 그 이름을 붙인 코멘트의 실제 판정으로 본다."""
+        """그 시점에 (용도, 이유 이름)마다 정답. 최근 4주에 그 이름을 붙인 코멘트의 실제 판정으로 본다.
+
+        되풀이(BAD_MIN)는 이름이 아니라 **실제 이유**로 센다. 이름을 "늦잠 / 늦음 / 알람 못 들음"으로 쪼개면 각각 한 번이라
+        인정해도 봐준 것으로 안 세던 구멍을 막는다."""
         since = (day(view.cutoff) - dt.timedelta(days=WINDOW - 1)).isoformat()
         rows = {r["거래ID"]: r for r in view.rows}
         votes: dict[tuple[str, str], Counter] = defaultdict(Counter)
+        real: dict[tuple[str, str], Counter] = defaultdict(Counter)
+        often: Counter = Counter()
         last = {c["tx_id"]: c["comment_id"] for c in view.comments}
         for tx, cid in last.items():
             r, name, t = rows.get(tx), (view.labels.get(cid) or {}).get("reason"), self.truth["tx"].get(tx)
             if r and name and t and t["verdict"] and r["날짜"] >= since:
                 votes[use_of(r), name][t["verdict"]] += 1
+                real[use_of(r), name][t["reason"]] += 1
+                often[use_of(r), t["reason"]] += 1
         out = {}
         for k, v in votes.items():
             n = sum(v.values())
-            if v["설명 안 됨"] >= max(BAD_MIN, PURE * n):
+            if v["설명 안 됨"] >= PURE * n and max(often[k[0], x] for x in real[k]) >= BAD_MIN:
                 out[k] = BAD
             elif v["설명됨"] >= PURE * n:
                 out[k] = GOOD
@@ -216,6 +223,7 @@ class Scorer:
                 use, sep, name = i["target"].partition(SEP)
                 if i["status"] == "유지":                            # 이번에 생긴 것은 아직 판정할 수 없고, 끝난 것은 하지 않아도 된다
                     due |= {k for k in gold if k[0] == use and (not sep or k[1] == name)}
+            due |= {k for k in said if k in gold}                    # 하라고 하지 않은 판정도 냈으면 잰다 (다른 이유의 쟁점에 얹은 판정)
             for k in due:
                 if gold[k] == MIXED:
                     continue

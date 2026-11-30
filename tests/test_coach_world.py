@@ -177,6 +177,15 @@ def test_user_picks_options_by_the_real_mix():
     assert user.answer({**q, "target": "모르는 것", "text": "?"}, dt.date(2026, 12, 1))["choices"] == ["모르겠어요"]
 
 
+def test_question_about_two_uses_is_answered_the_same_way_every_run():
+    user = User(WORLDS["N1"])
+    q = lambda target, text: {"question_id": "Q9", "kind": "weekly", "target": target, "text": text, "options": [], "multi": False, "asked_at": ""}
+    assert user._use_in(q("목표와 지출", "수락한 택시·배달 줄이기를 이어갈까요?")) == "택시"       # 길이가 같으면 먼저 나온 것
+    assert user._use_in(q("목표와 지출", "배달·택시 줄이기를 이어갈까요?")) == "배달"
+    assert user._use_in(q("택시", "배달과 편의점은요?")) == "택시" and user._use_in(q("지출", "배달과 편의점은요?")) == "편의점"
+    assert user._use_in(q("목표", "?")) is None
+
+
 def test_user_pushes_back_in_weekly_answers():
     user = User(WORLDS["N1"])
     q = {"question_id": "Q9", "kind": "weekly", "target": "택시", "text": "?", "options": [], "multi": False, "asked_at": ""}
