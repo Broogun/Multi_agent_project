@@ -584,6 +584,23 @@ def test_reader_sees_the_same_contexts_as_the_judge():
     assert raw[0] in [c["text"] for c in sight.for_reader(b, [], blind=False)["contexts"]]
 
 
+def test_coach_sees_what_the_judge_just_decided(board):
+    """판단이 이번에 확정·종료한 것은 저장 전이라도 코치에게 그렇게 보인다 (싱글은 자기가 정해 이미 안다)."""
+    seen = lambda judged: {i["issue_id"]: i["certainty"] for i in sight.for_coach(board, judged)["issues"]}
+    assert seen({}) == {"I1": "잠정", "I2": "잠정"}
+    assert seen({"confirm": ["I1"], "close": [{"issue_id": "I2", "reason": "끝"}]}) == {"I1": "확정"}
+    assert seen({"confirm": ["I2"]})["I2"] == "잠정"                          # 확정할 근거가 없는 것은 게이트가 되돌리므로 그대로
+    assert seen({"confirm": "I1", "close": [None, "I2"]}) == {"I1": "잠정", "I2": "잠정"}      # 형식이 틀려도 멈추지 않는다
+
+
+def test_questions_and_new_payments_in_the_prompt():
+    for text in (prompts.SINGLE_REVIEW, prompts.SINGLE_OWN, prompts.COACH_REVIEW):
+        assert "거래로 이미 아는 것" in text
+    for text in (prompts.SINGLE_REVIEW, prompts.JUDGE_REVIEW):
+        assert "새 결제는 금액이 작아도" in text
+    assert "rereadable" in prompts.JUDGE_REVIEW
+
+
 def test_prompts_tell_use_from_reason():
     assert "동창 모임" in prompts.LABEL and "건전지" in prompts.LABEL and "빠짐없이" in prompts.READ
     assert f"{gates.LABEL_MAX}자 안의 말" in prompts.REVIEW_JUDGE and "{gates" not in prompts.REVIEW_JUDGE
@@ -899,10 +916,43 @@ def test_judge_sends_the_reader_back_to_the_comments():
     assert sv.store.view("2026-12-07").labels["C1"]["reason"] == "야근"
 
 
+def talkative(roles):
+    """배달 말고 카페·식사에도 코멘트가 있다."""
+    sv = with_roles(roles)
+    for n, use in enumerate(("카페", "식사")):
+        sv.add_day([row(f"X{n}", "2026-12-04", use)], "2026-12-04T22:30:00")
+        sv.comment(f"X{n}", "사정", "2026-12-04T23:00:00")
+    return sv
+
+
 def test_rereading_has_a_limit():
+    roles = Roles(judge=[judge(next="reader", reread={"use": u}) for u in ("배달", "카페", "식사")] + [judge()], coach=[coach()])
+    r = talkative(roles).weekly(SUN)
+    assert r["meta"]["rereads"] == 2 and path(r)[-2:] == [("judge", "coach"), ("coach", "user")]
+    assert [x[1]["rereadable"] for x in roles.asked if x[0] == "judge"] == [["배달", "식사", "카페"], ["식사", "카페"], ["식사"]]
+
+
+@pytest.mark.parametrize("use", ["택시", "없는 용도", None, ["배달"]])
+def test_there_is_nothing_to_reread_without_comments(use):
+    r = with_roles(Roles(judge=[judge(next="reader", reread={"use": use})], coach=[coach()])).weekly(SUN)
+    assert r["meta"]["rereads"] == 0 and path(r) == [("judge", "coach"), ("coach", "user")]
+
+
+def test_the_same_use_is_reread_once():
     again = judge(next="reader", reread={"use": "배달"})
-    r = with_roles(Roles(judge=[again] * 9, coach=[coach()])).weekly(SUN)
-    assert r["meta"]["rereads"] == 2 and path(r)[-1] == ("coach", "user")
+    r = with_roles(Roles(judge=[again, again], coach=[coach()])).weekly(SUN)
+    assert r["meta"]["rereads"] == 1 and path(r)[-2:] == [("judge", "coach"), ("coach", "user")]
+
+
+def test_one_context_per_word_of_the_user():
+    """같은 말을 두 번 다듬으면 나중 것만 남는다."""
+    c = lambda text, ref: {"text": text, "start": "2026-12-01", "end": None, "ref": ref}
+    roles = Roles(judge=[judge(next="reader", reread={"use": "배달"}), judge(next="reader", reread={"use": "카페"}), judge()],
+                  reader=[say(contexts=[c("배달: 야근", "C1"), c("배달: 귀찮음", "C2")], labels=[]), say(contexts=[c("배달: 잦은 야근", "C1")], labels=[])],
+                  coach=[coach()])
+    sv = talkative(roles)
+    sv.weekly(SUN)
+    assert [x["text"] for x in sv.store.view("2026-12-07").contexts if x["source"] == "comment"] == ["배달: 귀찮음", "배달: 잦은 야근"]
 
 
 def test_turn_limit_forces_the_coach_to_finish():
@@ -1057,6 +1107,7 @@ def test_real_llm_is_not_wired_into_the_runner():
     assert set(run.BRAINS) == {"oracle", "single-own", "single", "multi", "multi-open"}
     root = pathlib.Path(run.__file__).parents[1]
     texts = {f.name: f.read_text(encoding="utf-8") for f in root.rglob("*.py")}
-    assert [n for n, t in texts.items() if "OpenAIResponses" in t] == ["llms.py"]
+    assert [n for n, t in texts.items() if "OpenAIResponses" in t] == ["gpt.py"]
+    assert [n for n, t in texts.items() if "GPT(" in t and n != "gpt.py"] == ["llms.py"]
     assert sorted(n for n, t in texts.items() if "AnthropicMessages" in t) == ["claude.py", "llms.py"]      # 만드는 곳은 llms.real 하나
     assert [n for n, t in texts.items() if "llms.real(" in t] == ["compare.py"] and texts["compare.py"].count("llms.Budget(llms.real(") == 1

@@ -30,8 +30,8 @@ from ...config import ROOT
 from ..brains import Brain
 from ..brains.multi import MultiBrain
 from ..brains.single import SingleBrain
-from ..claude import EFFORTS
 from ..engine.rules import RuleEngine
+from ..gpt import EFFORTS
 from ..provider import ProviderStop
 from . import llms
 from . import world as W
@@ -66,7 +66,7 @@ ROWS = (
     ("말투가 코드보다 약함 (①)", "own.tone_softer", "낮게"), ("말투가 코드보다 셈 (①)", "own.tone_harder", "낮게"),
     ("되돌린 피드백", "gate.returned", "낮게"), ("안전 문구", "gate.safe", "낮게"),
     ("호출", "cost.calls", "낮게"), ("입력 토큰", "cost.input_tokens", "낮게"), ("캐시에서 읽은 토큰", "cost.cached_tokens", ""),
-    ("출력 토큰", "cost.output_tokens", "낮게"), ("거절·길이 한도", "cost.stopped", "낮게"), ("초", "cost.seconds", "낮게"),
+    ("출력 토큰", "cost.output_tokens", "낮게"), ("그중 생각 토큰", "cost.reasoning_tokens", ""), ("거절·길이 한도", "cost.stopped", "낮게"), ("초", "cost.seconds", "낮게"),
     ("자: 코드 이행이 세계와 같음", "follow.code_same", "참고"), ("자: 코드 이행이 거꾸로", "follow.code_opposite", "참고"),
     ("자: 잘못된 해결", "solved.wrong", "참고"),
 )
@@ -169,7 +169,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--estimate", nargs=2, type=float, metavar=("IN", "OUT"), help="100만 토큰당 단가로 비용만 어림")
     ap.add_argument("--llm", choices=["stub", *llms.PROVIDERS], default="stub")
     ap.add_argument("--model")
-    ap.add_argument("--effort", choices=EFFORTS, default="medium", help="생각의 세기 (Claude 만)")
+    ap.add_argument("--effort", choices=EFFORTS, default="medium", help="생각의 세기. 바꾸면 다른 모델로 본다")
     ap.add_argument("--price", nargs=2, type=float, metavar=("IN", "OUT"), help="100만 토큰당 달러. 확인한 값을 적는다")
     ap.add_argument("--max-usd", type=float, help="이만큼 쓰면 멈춘다")
     ap.add_argument("--out", type=Path, help="기록 폴더 (eval/runs 아래)")

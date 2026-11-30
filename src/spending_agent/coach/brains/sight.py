@@ -146,13 +146,21 @@ def for_coach(board: Board, judged: dict, blind: bool = True) -> dict:
     """코치: 원문과 판정 결과. judged = 이번 차례의 판정 (desk)."""
     v = board.view
     adopted = {x["candidate_id"] for x in judged.get("adopt", []) if x.get("candidate_id")}
-    out = {**_base(board), **_goal(board), "issues": issues(board), "new_issues": candidates(board, adopted),
+    out = {**_base(board), **_goal(board), "issues": _as_judged(issues(board), judged), "new_issues": candidates(board, adopted),
            "judged": judged, "comments": comments(v, board.new_comments, amount=True), "answers": answers(v),
            "contexts": contexts(v, names_only=False), "follow_ups": board.follow_ups, "tone": board.tone,
            "proposals": proposals(v), "resting": resting(board), "protected": gates.protected_text(v), "unknown": board.unknown}
     if board.kind == "onboarding":
         out["cashflow"] = (v.facts or {}).get("cashflow")
     return out if blind else {**out, **_behavior(board), "verdicts": verdicts(v)}
+
+
+def _as_judged(shown: list[dict], judged: dict) -> list[dict]:
+    """이번 차례에 판단이 확정한 것은 확정으로, 종료한 것은 빼고. 저장은 피드백 끝이라 보드에는 아직 없다."""
+    confirm = judged.get("confirm") if isinstance(judged.get("confirm"), list) else []
+    closing = {x.get("issue_id") for x in judged.get("close") or [] if isinstance(x, dict)} if isinstance(judged.get("close"), list) else set()
+    return [{**i, "certainty": "확정" if i["can_confirm"] and i["issue_id"] in confirm else i["certainty"]} for i in shown
+            if i["issue_id"] not in closing]
 
 
 def for_single(board: Board) -> dict:

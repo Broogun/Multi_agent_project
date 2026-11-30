@@ -12,6 +12,7 @@ import pytest
 from spending_agent.baseline.llm import OpenAIResponses, ToolCall
 from spending_agent.coach.brains.loop import MAX_STEPS, NO_MORE, ONLY_JSON, Meter, Tool, talk
 from spending_agent.coach.claude import AnthropicMessages
+from spending_agent.coach.gpt import GPT
 from spending_agent.coach.provider import Guard, ProviderStop
 from spending_agent.coach.sim import compare, llms, stub
 
@@ -195,7 +196,7 @@ def test_cache_changes_the_price():
 def test_real_makes_the_chosen_provider(monkeypatch):
     made = []
     monkeypatch.setattr(llms, "AnthropicMessages", lambda m, effort: made.append(("anthropic", m, effort)))
-    monkeypatch.setattr(llms, "OpenAIResponses", lambda m: made.append(("openai", m)) or SimpleNamespace(model=m))
+    monkeypatch.setattr(llms, "GPT", lambda m, e: made.append(("openai", m, e)) or SimpleNamespace(model=m))
     monkeypatch.setattr(llms, "_openai_errors", lambda: (Boom,))
     monkeypatch.setenv("OPENAI_API_KEY", "k")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
@@ -207,7 +208,7 @@ def test_real_makes_the_chosen_provider(monkeypatch):
     argv = ["--llm", "openai", "--model", "m", "--price", "1", "2", "--max-usd", "1", "--out", str(compare.ROOT / "eval/runs/x")]
     assert compare.main(argv) == 1 and not (compare.ROOT / "eval/runs/x").exists()
     assert isinstance(gpt, Guard) and gpt.model == "gpt-x" and gpt.errors == (Boom,)
-    assert made == [("anthropic", "claude-x", "low"), ("openai", "gpt-x")]
+    assert made == [("anthropic", "claude-x", "low"), ("openai", "gpt-x", "low")]
     with pytest.raises(ValueError, match="연결부가 없는"):
         llms.real("other", "m")
 
@@ -354,3 +355,62 @@ def test_real_sdk_errors_become_stops():
         "type": "invalid_request_error", "message": "Your credit balance is too low to access the Anthropic API."}}))
     with pytest.raises(ProviderStop, match="잔액"):
         c.step("s", [{"role": "user", "text": "일"}], [])
+
+
+# ---------------------------------------------------------------- GPT (생각의 세기)
+def gpt_reply(*items, status="completed", cached=0, reasoning=0):
+    out = [SimpleNamespace(**i) for i in items]
+    usage = SimpleNamespace(input_tokens=100, output_tokens=50, input_tokens_details=SimpleNamespace(cached_tokens=cached),
+                            output_tokens_details=SimpleNamespace(reasoning_tokens=reasoning))
+    return SimpleNamespace(output=out, status=status, usage=usage, output_text="".join(getattr(i, "text", "") for i in out if i.type == "message"))
+
+
+class GPTClient:
+    def __init__(self, *replies):
+        self.replies, self.requests, self.responses = list(replies), [], self
+
+    def create(self, **kw):
+        self.requests.append(copy.deepcopy(kw))
+        return self.replies.pop(0)
+
+
+def test_gpt_sends_effort_and_counts_thinking():
+    c = GPTClient(gpt_reply({"type": "reasoning", "id": "r"}, {"type": "function_call", "call_id": "c1", "name": "t", "arguments": '{"a": 1}'}, cached=30, reasoning=40),
+                  gpt_reply({"type": "message", "text": "{}"}))
+    g = GPT("gpt-x", "high", client=c)
+    s = g.step("규칙", [{"role": "user", "text": "일"}], [TOOL])
+    assert g.model == "gpt-x@high" and c.requests[0]["model"] == "gpt-x" and c.requests[0]["reasoning"] == {"effort": "high"}
+    assert c.requests[0]["tools"][0]["type"] == "function" and c.requests[0]["instructions"] == "규칙"
+    assert s.calls == [ToolCall("c1", "t", {"a": 1})] and s.usage == {"input_tokens": 100, "output_tokens": 50, "cache_read": 30, "reasoning": 40}
+    assert [i.type for i in s.native] == ["reasoning", "function_call"]
+    assert "tools" not in c.requests[0] or g.step("규칙", [{"role": "user", "text": "일"}], []).text == "{}" and "tools" not in c.requests[1]
+    with pytest.raises(ValueError, match="effort"):
+        GPT("gpt-x", "아주 세게", client=c)
+
+
+def test_gpt_cut_answer_is_thrown_away_and_counted():
+    c = GPTClient(gpt_reply({"type": "message", "text": '{"a": 1'}, status="incomplete"), gpt_reply({"type": "message", "text": '{"a": 2}'}, reasoning=7))
+    meter, t = Meter(), [{"role": "user", "text": "일"}]
+    assert talk(GPT("gpt-x", client=c), "judge", "규칙", t, [], meter, []) == {"a": 2}
+    assert meter.stops == {"incomplete": 1} and meter.reasoning_tokens == 7 and meter.meta()["reasoning_tokens"] == 7
+    assert all(i.get("content") for i in c.requests[1]["input"])              # 끊긴 답은 되돌려 보내지 않는다
+
+
+def test_real_openai_sdk_reads_the_shape():
+    """실제 SDK 에 가짜 서버를 물린다 (openai 가 있을 때만)."""
+    openai, httpx = pytest.importorskip("openai"), pytest.importorskip("httpx")
+    got = []
+
+    def handler(request):
+        got.append(json.loads(request.content))
+        return httpx.Response(200, json={
+            "id": "resp_1", "object": "response", "created_at": 1, "model": "gpt-x", "status": "completed", "parallel_tool_calls": True, "tool_choice": "auto",
+            "tools": [], "error": None, "incomplete_details": None, "instructions": None, "metadata": {},
+            "output": [{"type": "reasoning", "id": "rs_1", "summary": []},
+                       {"type": "message", "id": "m_1", "role": "assistant", "status": "completed", "content": [{"type": "output_text", "text": "{}", "annotations": []}]}],
+            "usage": {"input_tokens": 100, "output_tokens": 10, "total_tokens": 110, "input_tokens_details": {"cached_tokens": 60},
+                      "output_tokens_details": {"reasoning_tokens": 8}}})
+    client = openai.OpenAI(api_key="test", max_retries=0, http_client=httpx.Client(transport=httpx.MockTransport(handler)))
+    s = GPT("gpt-x", "high", client=client).step("규칙", [{"role": "user", "text": "일"}], [])
+    assert s.text == "{}" and s.usage == {"input_tokens": 100, "output_tokens": 10, "cache_read": 60, "reasoning": 8} and got[0]["reasoning"] == {"effort": "high"}
+

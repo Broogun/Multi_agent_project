@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 
 from ...baseline.llm import LLM
 from ..engine import Engine
+from ..engine.flows import use_of
 from ..types import Board
 from . import Draft, gates, prompts, sight, toolbox
 from .loop import talk
@@ -142,8 +143,9 @@ class MultiBrain:
             data["reread"] = desk.reread
         got = self._ask(desk, sight.READER, "말 다시 읽기" if desk.reread else "답 읽기", prompts.READ, data)
         said, v = desk.board.view.said_ids(), desk.board.view
-        have = {(c.get("ref"), c.get("text")) for c in desk.contexts}
-        desk.contexts += [c for c in _dicts(got.get("contexts")) if gates.good_context(c, said) and (c.get("ref"), c.get("text")) not in have]
+        new = [c for c in _dicts(got.get("contexts")) if gates.good_context(c, said)]
+        again = {c["ref"] for c in new}                             # 같은 말을 다시 다듬었으면 나중 것만
+        desk.contexts = [*(c for c in desk.contexts if c.get("ref") not in again), *new]
         mine = {c["comment_id"]: c for c in v.comments}
         fixed = gates.clean_labels([mine[x["comment_id"]] for x in _dicts(got.get("labels")) if x.get("comment_id") in mine],
                                    _dicts(got.get("labels")))
@@ -159,6 +161,7 @@ class MultiBrain:
         data = sight.for_judge(desk.board, self.blind)
         # 이번에 유저 이해가 다듬은 것. 아직 저장 전이라 보드에는 없다
         data["contexts"] = [*data["contexts"], *({k: c.get(k) for k in ("text", "start", "end", "ref")} for c in desk.contexts)]
+        data["rereadable"] = self._rereadable(desk)
         if not first:
             data["judged"] = {k: desk.judged.get(k, []) for k in JUDGE_KEYS}
         if waiting:
@@ -184,7 +187,7 @@ class MultiBrain:
             elif n in ok:                                           # 말이 없으면 승인이 아니다
                 desk.approved.add(_key(p))
         use = (got.get("reread") or {}).get("use") if isinstance(got.get("reread"), dict) else None
-        if got.get("next") == sight.READER and use and desk.rereads < MAX_REREADS:
+        if got.get("next") == sight.READER and use in self._rereadable(desk) and desk.rereads < MAX_REREADS:
             desk.rereads += 1
             desk.reread = str(use)
             return sight.READER, f"다시 읽기: {use}"
@@ -197,6 +200,12 @@ class MultiBrain:
         if changed and not first:
             desk.notes.append("판단이 판정을 고쳤다")
         return sight.COACH, "판정" if first else "판정 고침" if changed else "제안 검토"
+
+    @staticmethod
+    def _rereadable(desk: Desk) -> list[str]:
+        """다시 읽어 달라고 할 수 있는 용도: 유저가 코멘트를 달았고 이번에 아직 다시 읽지 않은 것."""
+        use, done = {r["거래ID"]: use_of(r) for r in desk.board.view.rows}, {x["use"] for x in desk.reread_done}
+        return sorted({use[c["tx_id"]] for c in desk.board.view.comments if c["tx_id"] in use} - done)
 
     def _structured(self, p: dict) -> dict:
         """판단에게 가는 제안: 정해진 칸만. 차단을 끈 조건에서는 문장도 간다."""

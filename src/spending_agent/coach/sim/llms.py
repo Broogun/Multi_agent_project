@@ -17,8 +17,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ...baseline.llm import LLM, OpenAIResponses, Step, ToolCall
+from ...baseline.llm import LLM, Step, ToolCall
 from ..claude import AnthropicMessages
+from ..gpt import GPT
 from ..provider import Guard, ProviderStop
 
 
@@ -133,12 +134,12 @@ def _openai_errors() -> tuple[type[Exception], ...]:
 
 
 def real(provider: str, model: str, effort: str = "medium") -> LLM:
-    """실제 LLM. B8 은 GPT 로 잰다 (팀 결정, docs/00). Claude 는 고를 수 있게만 했다. effort 는 Claude 만 쓴다."""
+    """실제 LLM. B8 은 GPT 로 잰다 (팀 결정, docs/00). Claude 는 고를 수 있게만 했다."""
     from ... import config  # noqa: F401  (.env 로딩)
     if provider in KEYS and not (os.environ.get(KEYS[provider]) or "").strip():
         raise ProviderStop(f"{KEYS[provider]} 가 비어 있다 (.env 에 넣고 저장했는지 본다)")
     if provider == "openai":
-        return Guard(OpenAIResponses(model), _openai_errors())
+        return Guard(GPT(model, effort), _openai_errors())
     if provider == "anthropic":
         return AnthropicMessages(model, effort=effort)
     raise ValueError(f"연결부가 없는 제공자: {provider}")

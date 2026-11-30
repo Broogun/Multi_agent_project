@@ -38,6 +38,7 @@ class Meter:
     seconds: float = 0.0
     tools: int = 0
     cached_tokens: int = 0                                          # 입력 토큰 중 캐시에서 읽은 것
+    reasoning_tokens: int = 0                                       # 출력 토큰 중 생각에 쓴 것 (GPT 만 알려 준다)
     by_role: dict = field(default_factory=dict)
     stops: dict = field(default_factory=dict)                       # 거절·길이 한도로 끝난 호출
 
@@ -47,13 +48,14 @@ class Meter:
         self.output_tokens += step.usage.get("output_tokens", 0)
         self.seconds += step.seconds
         self.cached_tokens += step.usage.get("cache_read", 0)
+        self.reasoning_tokens += step.usage.get("reasoning", 0)
         if (stop := step.usage.get("stop")):
             self.stops[stop] = self.stops.get(stop, 0) + 1
         self.by_role[role] = self.by_role.get(role, 0) + 1
 
     def meta(self) -> dict:
         return {"calls": self.calls, "input_tokens": self.input_tokens, "output_tokens": self.output_tokens,
-                "seconds": round(self.seconds, 1), "tool_calls": self.tools, "cached_tokens": self.cached_tokens, "by_role": dict(self.by_role),
+                "seconds": round(self.seconds, 1), "tool_calls": self.tools, "cached_tokens": self.cached_tokens, "reasoning_tokens": self.reasoning_tokens, "by_role": dict(self.by_role),
                 "stops": dict(self.stops)}
 
 

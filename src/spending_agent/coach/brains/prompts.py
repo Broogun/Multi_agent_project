@@ -60,7 +60,7 @@ ADOPT = '"adopt": [{"candidate_id": "K1", "certainty": "잠정"}]'
 
 REVIEW_JUDGE = f"""이번 피드백의 판단을 한다.
 - adopt: 새 후보(candidates) 중 쟁점으로 볼 것. 코멘트가 생겨서 처음 보인 이유라는 것만으로는 고르지 않는다. 설명되는 지출(일·치료·막차 등)의 반복도 고르지 않는다.
-  can_confirm 이 참이고 이유가 분명하면 "확정", 아니면 "잠정".
+  can_confirm 이 참이고 이유가 분명하면 "확정", 아니면 "잠정". 새 결제는 금액이 작아도 잠정으로 올린다 (유저가 알고 쓰는지 확인할 수 있게).
 - confirm: 잠정 쟁점 중 can_confirm 이 참이고 이유를 들어 보니 쟁점이 맞는 것의 issue_id.
 - close: 유저가 유지하기로 했거나 상황(시험·연말·한 번뿐인 결제)이 끝난 것. 계산 코드가 해결이라 해도 저절로 끝난 것이면 종료다. 쟁점이 아니었던 것(대부분 설명됨)도 종료한다.
 - verdicts: 열린 쟁점의 이유마다 그 설명이 그 지출을 설명하면 "인정", 설명하지 못하면 "인정 안 함", 알 수 없으면 "보류".
@@ -75,7 +75,8 @@ PROPOSE = f"""- proposals: 최대 {gates.MAX_PROPOSALS}개. **확정된 열린 �
   action 은 {', '.join(gates.ACTIONS)} 중 하나. target 은 쟁점의 대상이고, 해지는 실제 결제 이름(내역의 이름)이다.
   strength 는 행동에 맞는 칸만: 줄이기 per_week(주 몇 번 줄일지), 상한 정하기·저축 늘리기 amount(월 원), 바꾸기 to, 목표 조정 deadline·amount. 나머지는 빈 사전.
   효과 금액을 말하려면 effect 도구로 본다. resting 에 있는 것은 다시 하지 않는다.
-- questions: 최대 {gates.MAX_QUESTIONS}개. 이유를 모르는 것, 큰 결제부터. target 은 용도나 쟁점 대상, options 는 짧은 보기.
+- questions: 최대 {gates.MAX_QUESTIONS}개. 답에 따라 조언이 달라질 것만: 쟁점의 이유나 사정, 새 결제, 큰 결제 순서다. target 은 용도나 쟁점 대상, options 는 짧은 보기.
+  거래로 이미 아는 것(결제되고 있는지, 몇 번 썼는지), 한 번뿐인 작은 결제, 이미 '모르겠어요'라고 답한 것은 묻지 않는다.
 - addressed: follow_ups 에서 '안 지킴'이나 '일부 지킴'인 제안을 메시지에서 짚었으면 그 proposal_id. 안 지킨 것을 모른 척하지 않는다. 지킨 것은 칭찬한다.
 - message: 유저에게 보낼 글 {gates.MESSAGE_MAX}자까지. tone 단계(level, rule)에 맞춘다. 목표는 forecast 의 judge 를 넘어 단정하지 않는다."""
 REVIEW_COACH = "이번 피드백의 제안·질문·메시지를 쓴다.\n" + PROPOSE
@@ -109,7 +110,7 @@ OWN_JSON = """ "states": [{"issue_id": "I1", "status": "유지 | 해결", "direc
 SINGLE_OWN = f"{OWN_STATES}\n{REVIEW_JUDGE}\n{PROPOSE}\n- contexts: 유저의 새 답에서 앞으로 쓸 사정만. 없으면 빈 목록.\nJSON: {{{OWN_JSON},\n{JUDGE_JSON},\n{CONTEXT_JSON},\n{COACH_JSON}}}"
 
 # ---------------------------------------------------------------- 멀티의 바통
-JUDGE_BATON = """- 누구에게 넘길지 next 로 정한다. 이유 이름이 행동과 안 맞아 원문을 다시 봐야 하면 "reader" 로 넘기고 reread 에 용도를 적는다. 아니면 "coach".
+JUDGE_BATON = """- 누구에게 넘길지 next 로 정한다. 이유 이름이 행동과 안 맞아 원문을 다시 봐야 하면 "reader" 로 넘기고 reread 에 용도를 적는다 (rereadable 에 있는 것만). 아니면 "coach".
 - proposed 가 있으면 코치의 제안이다. 하나씩 approve(번호) 또는 reject(번호와 이유)로 정한다. 쟁점과 이유에 안 맞거나, 이미 지키기 어려웠던 것을
   더 세게 하거나, 효과가 거의 없으면 반려한다.
 - objection 이 있으면 코치의 이의다. 새 근거를 보고 판정을 고치거나 그대로 둔다.
