@@ -9,9 +9,13 @@ Swarm 4명(swarm.py)과 비교하려는 실험 구현이다. swarm.py 는 바꾸
     '검산 없음'을 표시하고 통과시킨다 (핑퐁 대신)
   - 부족분이 남고 제안 안 된 쟁점이 있으면 한 번만 되돌려 후보를 더 보게 한다 (예전 reviewer 의 '후보 남음' 반려)
   - 보호 지출·쿨다운·계산 안 한 절감액은 propose_action 에서 이미 코드가 막는다
+  - 결제 임박: 다음 피드백 전에 결제될 반복결제가 쟁점인데 제안이 없으면 한 번 되돌린다 (P1: 무비온·웹툰패스 해지가
+    결제일 뒤로 밀려 18,400원 차이)
+가입 피드백의 제안은 '결제 임박 해지'만 허용한다 (습관 제안은 다음 주부터, 개선 계획 A1).
 """
 from __future__ import annotations
 
+import calendar
 import datetime as dt
 import json
 
@@ -20,11 +24,12 @@ from ..baseline.single import COMMON, KIND, STATUSES, WEEKDAYS
 from ..demo.generator import ISSUE_TYPES
 from ..demo.responses import ACTIONS
 from .memory import Board, HandoffNote
-from .swarm import CONTROL_SPECS, DOMAIN, RULES, SwarmAgent, _dump
+from .swarm import CONTROL_SPECS, DOMAIN, RULES, SwarmAgent, _dump, _same_target
 
 DUO_DOMAIN = sorted(set(DOMAIN["analyst"]) | set(DOMAIN["strategist"]))
 DUO_CONTROL: dict[str, list[str]] = {
-    "advisor": ["update_issue", "calculate_many", "set_report", "propose_goal", "check_goal", "respond_to_user"],
+    "advisor": ["update_issue", "calculate_many", "set_report", "propose_goal", "check_goal", "propose_action",
+                "drop_action", "respond_to_user"],
     "manager": ["update_issue", "calculate_many", "propose_action", "drop_action", "check_gap_coverage",
                 "respond_to_user", "edit_suggestion_text"],
 }
@@ -39,7 +44,9 @@ DUO_ROLE = {
    계산해 set_report.
 ④ 유저가 말한 목표로 propose_goal (필요 월 저축액은 코드가 계산). 남는 돈으로 못 닿으면 유저가 말한 범위 안에서
    시점·금액을 바꿔 다시 propose_goal.
-⑤ check_goal 로 검산한 뒤 respond_to_user 로 보고서와 목표안을 부담 없이 설명한다. 절약 제안은 다음 주부터라 이번엔 하지 않는다.""",
+⑤ 제안은 '결제 임박' 반복결제 중 유저가 안 쓴다고 답한 것의 해지만 낸다 (다음 결제를 막는다. 절감액은 calculate_many).
+   배달 줄이기·상한·적금 같은 습관 제안은 다음 주부터라 이번엔 내지 않는다.
+⑥ check_goal 로 검산한 뒤 respond_to_user 로 보고서와 목표안(과 해지 제안)을 부담 없이 설명한다.""",
     "manager": """너는 '관리(manager)'다. 매주·말일에 유저의 목표 진행을 관리한다. 유저에게 말하는 유일한 창구다.
 ① 규칙 전처리와 지난 쟁점에서 바뀐 것만 본다 (새 결제·가격 변화·급증·이름 없는 이체·수락한 제안의 이행).
    update_issue 로 상태를 갱신하고, 끝난 쟁점은 '해결'로 바꾼다.
@@ -47,14 +54,46 @@ DUO_ROLE = {
 ③ 부족분 = 필요 월 저축액 − 지금 월 저축 (목표의 '확인된 월 저축'). 부족하면 부족분과 후보별 월 절감액을
    calculate_many 한 번으로 계산하고 propose_action (최대 3개, 줄이기는 주 1~2회로 작게). 보호 지출·쿨다운 중인 제안은
    코드가 거부하니 다른 후보를 찾는다.
+   '결제 임박' 반복결제 중 유저가 안 쓴다고 했거나 원치 않은 결제면, 다음 결제일 전에 해지를 먼저 제안한다.
 ④ 제안을 올렸으면 check_gap_coverage 로 검산한다.
 ⑤ respond_to_user 로 끝낸다. 서비스와 무관한 변화(연말·방학·약정 종료·월급 시기)를 제안의 성과로 말하지 않는다.
    숫자는 도구 결과만 쓴다.""",
 }
 
 
+def _next_charge(last: str) -> str:
+    """지난 결제일 + 한 달 (같은 날, 그 달에 없으면 말일)."""
+    d = dt.date.fromisoformat(last)
+    y, m = (d.year + 1, 1) if d.month == 12 else (d.year, d.month + 1)
+    return dt.date(y, m, min(d.day, calendar.monthrange(y, m)[1])).isoformat()
+
+
 class DuoAgent(SwarmAgent):
     name = "duo"
+
+    def _pre_run(self, ctx: FeedbackCtx) -> dict:
+        """공통 전처리 + 결제 임박 (다음 피드백 전에 결제될 반복결제). swarm.py 의 전처리는 그대로 둔다."""
+        out = super()._pre_run(ctx)
+        rec = next((t["output"].get("value") or {} for t in reversed(ctx.tools.log)
+                    if t["name"] == "recurring_payments"), {})
+        until = ctx.next_feedback or ctx.today
+        due = []
+        for x in rec.get("recurring", []) + rec.get("new_since_onboarding", []):
+            last = x["charges"][-1]
+            nxt = _next_charge(last["date"])
+            if ctx.today <= nxt <= until and not any(d["merchant"] == x["merchant"] for d in due):
+                due.append({"merchant": x["merchant"], "amount": last["amount"], "next_date": nxt,
+                            "calc": f"지난 결제 {last['date']} + 1개월 = {nxt} (다음 피드백 {until} 전)"})
+        out["결제 임박"] = sorted(due, key=lambda d: d["next_date"])[:8]
+        return out
+
+    def _c_propose_action(self, ctx, board: Board, a: dict) -> dict:
+        if ctx.kind == "onboarding":                # 가입 주: 결제 임박 해지만 (습관 제안은 다음 주부터)
+            due = [d["merchant"] for d in board.precomputed.get("결제 임박", [])]
+            if a.get("action") != "해지" or not any(_same_target(str(a.get("target", "")), m) for m in due):
+                return {"ok": False, "error": "가입 피드백에서는 '결제 임박' 반복결제의 해지만 제안할 수 있다 "
+                                              f"(결제 임박: {', '.join(due) or '없음'}). 습관 제안은 다음 주부터."}
+        return super()._c_propose_action(ctx, board, a)
 
     def _swarm(self, ctx: FeedbackCtx, board: Board, meta: dict) -> dict:
         role = "advisor" if ctx.kind == "onboarding" else "manager"
@@ -123,7 +162,12 @@ class DuoAgent(SwarmAgent):
             if not board.goal_check:
                 self._c_check_goal(ctx, board, {})          # 검산은 코드 일이다: 빠졌으면 하네스가 대신 돌린다
             board.review = {"ok": True, "auto": True, "reason": f"코드 검산: {board.goal_check.get('calc', '')}"}
+        if (why := self._due_left(board, nudged)):
+            return {"ok": False, "error": why}
         if not board.proposals:
+            return None
+        if ctx.kind == "onboarding":                # 가입: 목표 검산(check_goal)이 제안 절감까지 본다
+            board.review = board.review or {"ok": True, "auto": True, "reason": "가입: 결제 임박 해지만"}
             return None
         if not board.gap:
             if "gap" not in nudged:
@@ -142,3 +186,19 @@ class DuoAgent(SwarmAgent):
                                           "다시 respond_to_user."}
         board.review = {"ok": True, "auto": True, "reason": f"코드 검산: {board.gap.get('calc', '')}"}
         return None
+
+    def _due_left(self, board: Board, nudged: set[str]) -> str | None:
+        """결제 임박인데 쟁점으로 올라와 있고 아직 제안·수락·보호가 아닌 것이 있으면 한 번 되돌린다."""
+        if "due" in nudged:
+            return None
+        live = [str(i.get("target", "")) for i in board.issues.values() if i.get("status") != "해결"]
+        left = [d for d in board.precomputed.get("결제 임박", [])
+                if any(_same_target(d["merchant"], t) for t in live)
+                and not any(_same_target(d["merchant"], str(p.get("target", ""))) for p in board.proposals)
+                and not self._blocked(d["merchant"], "해지")]
+        if not left:
+            return None
+        nudged.add("due")
+        items = ", ".join(f"{d['merchant']} {d['next_date']}" for d in left[:4])
+        return (f"결제 임박: {items}. 유저가 안 쓴다고 했거나 원치 않은 결제면 결제일 전에 해지를 제안하라. "
+                "계속 쓰는 것이면 그대로 다시 respond_to_user.")

@@ -779,12 +779,48 @@ def test_duo_runs_with_advisor_then_manager():
 
 
 def test_duo_gate_needs_gap_check_once_then_allows():
+    from types import SimpleNamespace
+
     from spending_agent.agent.duo import DuoAgent
     agent = DuoAgent(ScriptedLLM(lambda *a: Step()))
+    ctx = SimpleNamespace(kind="weekly", today="2026-12-13", tools=SimpleNamespace(log=[]))
     board, nudged = Board(), set()
     board.proposals = [{"target": "무비온", "action": "해지", "saving_monthly": 13500}]
-    assert "check_gap_coverage" in agent._gate(_ctx(), board, nudged)["error"]
-    assert agent._gate(_ctx(), board, nudged) is None and board.review["auto"]       # 두 번째는 조건부로 통과
+    assert "check_gap_coverage" in agent._gate(ctx, board, nudged)["error"]
+    assert agent._gate(ctx, board, nudged) is None and board.review["auto"]         # 두 번째는 조건부로 통과
     board.gap = {"remaining_gap": 5000, "calc": "c"}
     board.issues = {"a": {"target": "주말 배달", "status": "그대로"}}
-    assert "주말 배달" in agent._gate(_ctx(), board, set())["error"]                  # 후보 남음 → 한 번 되돌림
+    assert "주말 배달" in agent._gate(ctx, board, set())["error"]                     # 후보 남음 → 한 번 되돌림
+
+
+def test_duo_flags_due_charges_and_onboarding_allows_only_due_cancel():
+    from types import SimpleNamespace
+
+    from spending_agent.agent.duo import DuoAgent, _next_charge
+    assert _next_charge("2026-11-03") == "2026-12-03" and _next_charge("2027-01-31") == "2027-02-28"
+    seen = []
+
+    def policy(system, transcript, tools):
+        if not tools:
+            return _understand_reply()
+        seen.append(transcript[0]["text"])
+        return _call("respond_to_user", {"message": "확인했어요."})
+
+    run("P1", DuoAgent(ScriptedLLM(policy)), ONBOARD)
+    board = json.loads(seen[0].split("[작업판]\n", 1)[1].split("\n[하네스 메모]", 1)[0])["규칙 전처리"]
+    due = {d["merchant"]: d["next_date"] for d in board["결제 임박"]}
+    assert due.get("무비온") == "2026-12-03"                       # 12/1 가입 → 12/6 피드백 전에 결제
+
+    agent = DuoAgent(ScriptedLLM(lambda *a: Step()))
+    agent._today = "2026-12-01"
+    b = Board()
+    b.precomputed = {"결제 임박": [{"merchant": "무비온", "next_date": "2026-12-03"}]}
+    ctx = SimpleNamespace(kind="onboarding", today="2026-12-01", tools=SimpleNamespace(log=[
+        {"name": "calculate", "args": {}, "output": {"status": "ok", "value": {"result": 13500}}}]))
+    args = {"action": "해지", "saving_monthly": 13500, "text": "t"}
+    assert agent._c_propose_action(ctx, b, {**args, "target": "무비온"})["ok"]
+    assert not agent._c_propose_action(ctx, b, {**args, "target": "주말 배달", "action": "줄이기", "per_week": 1})["ok"]
+    b2 = Board()
+    b2.precomputed = b.precomputed
+    b2.issues = {"x": {"target": "무비온 OTT", "status": "새로 생김"}}
+    assert "결제 임박: 무비온 2026-12-03" in agent._gate(ctx, b2, set())["error"]       # 제안 없으면 한 번 되돌림
