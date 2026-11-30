@@ -52,15 +52,12 @@ class Reader:
 
     def label(self, view: View, comments: list[Comment], known_reasons: list[str]) -> list[ReasonLabel]:
         self.start(view.cutoff)
-        out, names, self._at, self._contexts = [], list(known_reasons), view.cutoff, []
+        out, known, self._at, self._contexts = [], sight.intents(view), view.cutoff, []
         for n in range(0, len(comments), LABEL_BATCH):
             part = comments[n:n + LABEL_BATCH]
-            data = {"today": view.today, "known_reasons": names, "comments": sight.comments(view, part, amount=False),
-                    "contexts": sight.contexts(view, names_only=False)}
+            data = {"today": view.today, "uses": sight.by_use(view, part, known), "contexts": sight.contexts(view, names_only=False)}
             got = self._ask("코멘트 읽기", prompts.LABEL, data)
-            labels = [x for x in got.get("labels") or [] if isinstance(x, dict)] if isinstance(got.get("labels"), list) else []
-            names = sorted({*names, *(str(x["reason"]) for x in labels if x.get("reason"))})     # 다음 묶음에서도 같은 이름을 쓰게
-            out += labels
+            out += gates.grouped(got.get("groups"), view, part, known)                  # 새 의도는 known 에 더해 다음 묶음에서도 고르게 한다
             self._contexts += got["contexts"] if isinstance(got.get("contexts"), list) else []
         return out                                                  # type: ignore[return-value]
 

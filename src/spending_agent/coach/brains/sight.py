@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import dataclasses
 
+from ..engine.candidates import BIG, DUPLICATE, NEW, PRICE, REPEAT_MIN, SEP
+from ..engine.flows import use_of
 from ..engine.ledger import can_confirm
 from ..engine.tone import NAMES, RULES
 from ..types import Board, Comment, LedgerEntry, View
@@ -31,6 +33,31 @@ def comments(view: View, items, amount: bool) -> list[dict]:
              "use": r["소분류"] or r["대분류"], "reason": (view.labels.get(c["comment_id"]) or {}).get("reason")}
         out.append({**x, "amount": -r["금액"]} if amount else x)
     return out
+
+
+def intents(view: View, examples: int = 3) -> dict[str, list[dict]]:
+    """용도마다 지금까지의 의도 [{n, name, examples}]. 예문이 유저의 글이라 유저 이해와 싱글만 본다."""
+    use, out = {r["거래ID"]: use_of(r) for r in view.rows}, {}
+    for c in view.comments:
+        name = (view.labels.get(c["comment_id"]) or {}).get("reason")
+        if not name or c["tx_id"] not in use:
+            continue
+        mine = out.setdefault(use[c["tx_id"]], [])
+        x = next((x for x in mine if x["name"] == name), None)
+        if x is None:
+            mine.append(x := {"n": len(mine) + 1, "name": name, "examples": []})
+        if c["text"] not in x["examples"]:
+            x["examples"] = [*x["examples"], c["text"]][-examples:]
+    return out
+
+
+def by_use(view: View, items, known: dict[str, list[dict]]) -> list[dict]:
+    """새 코멘트를 용도마다, 그 용도의 의도와 함께."""
+    out: dict[str, dict] = {}
+    for c in comments(view, items, amount=False):
+        out.setdefault(c["use"], {"use": c["use"], "intents": [dict(x) for x in known.get(c["use"], [])], "comments": []})["comments"].append(
+            {k: c[k] for k in ("comment_id", "text", "date", "time", "shop")})
+    return list(out.values())
 
 
 def answers(view: View) -> list[dict]:
@@ -132,27 +159,78 @@ def for_reader(board: Board, fresh_comments: list[Comment], blind: bool = True) 
 def for_judge(board: Board, blind: bool = True) -> dict:
     """판단: 말은 이유 이름·횟수·ID 로만, 행동은 전부. 월간에는 지난 판정을 보지 않고 다시 판정한다."""
     v = board.view
-    out = {**_base(board), **_behavior(board), **_goal(board), "answers": answer_names(v), "contexts": contexts(v, names_only=True),
-           "proposals": proposals(v), "resting": resting(board)}
-    if board.kind != "monthly":
-        out["verdicts"] = verdicts(v)
-    if not blind:
-        out |= {"comments": comments(v, board.new_comments, amount=True), "answers": answers(v), "contexts": contexts(v, names_only=False),
-                "verdicts": verdicts(v)}
-    return out
+    out = {**_base(board), **_goal(board), "candidates": candidates(board), "resting": resting(board),
+           **cases(board, issues(board), answer_names(v) if blind else answers(v), contexts(v, names_only=blind),
+                   past=board.kind != "monthly" or not blind, words=None if blind else board.new_comments)}
+    return {**out, "facts": facts(v)} if board.kind == "onboarding" else out
 
 
 def for_coach(board: Board, judged: dict, blind: bool = True) -> dict:
     """코치: 원문과 판정 결과. judged = 이번 차례의 판정 (desk)."""
     v = board.view
     adopted = {x["candidate_id"] for x in judged.get("adopt", []) if x.get("candidate_id")}
-    out = {**_base(board), **_goal(board), "issues": _as_judged(issues(board), judged), "new_issues": candidates(board, adopted),
-           "judged": judged, "comments": comments(v, board.new_comments, amount=True), "answers": answers(v),
-           "contexts": contexts(v, names_only=False), "follow_ups": board.follow_ups, "tone": board.tone,
-           "proposals": proposals(v), "resting": resting(board), "protected": gates.protected_text(v), "unknown": board.unknown}
+    out = {**_base(board), **_goal(board), "new_issues": candidates(board, adopted), "judged": judged, "tone": board.tone, "resting": resting(board),
+           "protected": gates.protected_text(v), "unknown": board.unknown,
+           **cases(board, _as_judged(issues(board), judged), answers(v), contexts(v, names_only=False), past=False, words=board.new_comments,
+                   behavior=not blind, judged=judged.get("verdicts"))}
     if board.kind == "onboarding":
         out["cashflow"] = (v.facts or {}).get("cashflow")
-    return out if blind else {**out, **_behavior(board), "verdicts": verdicts(v)}
+    return out if blind else {**out, "candidates": candidates(board), **({"facts": facts(v)} if board.kind == "onboarding" else {})}
+
+
+# ---------------------------------------------------------------- 쟁점별 묶음
+def _keys(issue: dict, view: View) -> set[str]:
+    """그 쟁점을 가리키는 말: 용도와 이름. 정기결제는 그 용도의 결제 이름까지."""
+    target = issue["target"].partition(SEP)[0]
+    if issue["type"] == BIG:                                          # "날짜 가게"
+        return {target.partition(" ")[2] or target}
+    if issue["type"] in (DUPLICATE, NEW, PRICE):
+        return {target} | {r["내용"] for r in view.rows if use_of(r) == target}
+    return {target}
+
+
+def cases(board: Board, shown: list[dict], said: list[dict], ctx: list[dict], *, past: bool, words: list[Comment] | None,
+          behavior: bool = True, judged=None, kept: bool = True) -> dict:
+    """쟁점마다 한 장(cases): 지출 · 의도 · 유저가 한 말 · 사정 · 지난 제안. 어느 쟁점에도 안 들어간 것은 따로 남긴다.
+
+    past 지난 판정을 보이나, words 새 코멘트 원문(없으면 안 보임), behavior 거래와 의도의 횟수를 보이나, judged 이번 판정(코치), kept 이행을 보이나."""
+    v = board.view
+    follow = {f["proposal_id"]: f for f in board.follow_ups}
+    promises = [{**p, **({k: follow[p["proposal_id"]][k] for k in ("state", "calc")} if kept and p["proposal_id"] in follow else {})} for p in proposals(v)]
+    old = {(x["issue_id"], x["reason"]): x for x in verdicts(v)} if past else {}
+    new = comments(v, words, amount=True) if words is not None else []
+    used: dict[str, set] = {"said": set(), "ctx": set(), "promise": set(), "use": set(), "word": set()}
+    out = []
+    for i in shown:
+        keys, use, reason = _keys(i, v), i["target"].partition(SEP)[0], i["target"].partition(SEP)[2]
+        case = dict(i)
+        mine = [a for a in said if any(k in a["target"] or a["target"] in k for k in keys)]
+        about = [c for c in ctx if any(k in c["text"] for k in keys)]
+        done = [p for p in promises if p["issue_id"] == i["issue_id"]]
+        case |= {"said": mine, "contexts": about, "promises": done}
+        used["said"] |= {a["question_id"] for a in mine}
+        used["ctx"] |= {(c["ref"], c["text"]) for c in about}
+        used["promise"] |= {p["proposal_id"] for p in done}
+        if behavior and (p := next((p for p in patterns(board) if p["use"] == use), None)):
+            used["use"].add(use)
+            case["spend"] = {"week": p["week"], "four_weeks": p["four_weeks"], "usual_week": p["base"], "no_reason": p["no_reason"]}
+            case["intents"] = [{**x, "repeated": x["count"] >= REPEAT_MIN, **({"last": {k: old[i["issue_id"], x["reason"]][k] for k in ("verdict", "on")}}
+                                                                             if (i["issue_id"], x["reason"]) in old else {})}
+                               for x in p["reasons"] if not reason or x["reason"] == reason]
+        if isinstance(judged, list):
+            case["verdicts"] = [{"reason": x.get("reason"), "verdict": x.get("verdict")} for x in judged if isinstance(x, dict) and x.get("issue_id") == i["issue_id"]]
+        if words is not None:
+            case["comments"] = [c for c in new if c["use"] in keys or c["shop"] in keys]
+            used["word"] |= {c["comment_id"] for c in case["comments"]}
+        out.append(case)
+    rest = {"cases": out, "answers": [a for a in said if a["question_id"] not in used["said"]],
+            "contexts": [c for c in ctx if (c["ref"], c["text"]) not in used["ctx"]],
+            "proposals": [p for p in promises if p["proposal_id"] not in used["promise"]]}
+    if behavior:
+        rest["other_uses"] = [p for p in patterns(board) if p["use"] not in used["use"]]
+    if words is not None:
+        rest["comments"] = [c for c in new if c["comment_id"] not in used["word"]]
+    return rest
 
 
 def _as_judged(shown: list[dict], judged: dict) -> list[dict]:
@@ -165,10 +243,11 @@ def _as_judged(shown: list[dict], judged: dict) -> list[dict]:
 
 def for_single(board: Board) -> dict:
     v = board.view
-    out = {**_base(board), **_behavior(board), **_goal(board), "comments": comments(v, board.new_comments, amount=True),
-           "answers": answers(v), "contexts": contexts(v, names_only=False), "known_reasons": known_reasons(v), "verdicts": verdicts(v),
-           "proposals": proposals(v), "resting": resting(board), "protected": gates.protected_text(v), "tone": board.tone,
-           "unknown": board.unknown}
+    out = {**_base(board), **_goal(board), "candidates": candidates(board), "resting": resting(board), "protected": gates.protected_text(v),
+           "tone": board.tone, "unknown": board.unknown,
+           **cases(board, issues(board), answers(v), contexts(v, names_only=False), past=True, words=board.new_comments)}
+    if board.kind == "onboarding":
+        out["facts"] = facts(v)
     return {**out, **_own(board)} if board.own_states else out
 
 
@@ -177,8 +256,8 @@ def _own(board: Board) -> dict:
     v, hidden = board.view, dataclasses.replace(board, ledger=[], follow_ups=[])
     shown = dataclasses.replace(hidden, ledger=[LedgerEntry(issue_id=i, feedback_at=v.cutoff, status="유지", direction=None, close_reason=None,
                                                            value=r["value"], base=r["base"]) for i, r in board.readings.items()])
-    return {"issues": [{**i, "now": {k: i["now"][k] for k in ("value", "base")} if i["now"] else None} for i in issues(shown)],
-            "follow_ups": [{k: f[k] for k in ("proposal_id", "issue_id", "target", "action", "accepted_on")} for f in board.follow_ups],
+    mine = [{**i, "now": {k: i["now"][k] for k in ("value", "base")} if i["now"] else None} for i in issues(shown)]
+    return {**cases(hidden, mine, answers(v), contexts(v, names_only=False), past=True, words=board.new_comments, kept=False),
             "tone": {"levels": {n: f"{NAMES[n]}: {RULES[n]}" for n in NAMES}}, "resting": resting(hidden)}
 
 

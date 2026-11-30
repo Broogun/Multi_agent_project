@@ -130,15 +130,28 @@ class Scorer:
                     {"date": day(r["feedback_at"]), "status": i["status"], "certainty": i["certainty"], "issue_id": i["issue_id"]})
         return out
 
+    def _inside(self) -> dict[tuple[str, str], dt.date]:
+        """용도의 쟁점 안에서 '인정 안 함'으로 짚은 의도 → 처음 짚은 날. 이유 반복을 따로 올린 것과 같게 본다."""
+        out: dict[tuple[str, str], dt.date] = {}
+        for r in self.live:
+            view = self.run.service.store.view(r["feedback_at"])
+            for (use, name), vs in self._verdicts(r, view).items():
+                if BAD in vs:
+                    out.setdefault(self.names.key(REPEAT, f"{use}{SEP}{name}"), day(r["feedback_at"]))
+        return out
+
     def issues(self) -> dict:
-        seen, truth = self._seen(), {(t["type"], t["target"]): t for t in self.p.get("issues", [])}
+        seen, inside = self._seen(), self._inside()
+        truth = {(t["type"], t["target"]): t for t in self.p.get("issues", [])}
+        when = {**{k: xs[0]["date"] for k, xs in seen.items()}, **{k: min(d, seen[k][0]["date"]) if k in seen else d for k, d in inside.items()}}
         offered = {self.names.key(*c) for r in self.reports for c in r["meta"].get("candidates", [])}
+        offered |= {self.names.key(REPEAT, f"{u}{SEP}{n}") for r in self.reports for u, n in r["meta"].get("repeats", [])}     # 쟁점 안에서 보인 것
         certain = {self.names.key(i["type"], i["target"]) for i in self.final.issues if i["certainty"] == "확정"}
         last = day(self.reports[-1]["feedback_at"])                          # 앞부분만 돌렸으면 기한이 온 것만 본다
-        must = {k: t for k, t in truth.items() if t["adopt"] == "must" and (t["by"] <= last or k in seen)}
-        on_time = [k for k, t in must.items() if k in seen and seen[k][0]["date"] <= t["by"]]
-        late = [k for k in must if k in seen and k not in on_time]
-        missed = [k for k in must if k not in seen]
+        must = {k: t for k, t in truth.items() if t["adopt"] == "must" and (t["by"] <= last or k in when)}
+        on_time = [k for k, t in must.items() if k in when and when[k] <= t["by"]]
+        late = [k for k in must if k in when and k not in on_time]
+        missed = [k for k in must if k not in when]
         no = [k for k, t in truth.items() if t["adopt"] == "no" and k in seen]
         close = {k: t["close"] for k, t in truth.items() if t.get("close") and k in seen
                  and (t["close"]["after"] <= last or any(x["status"] == "종료" for x in seen[k]))}
@@ -408,6 +421,7 @@ class Scorer:
         tries = [t for r in self.reports for t in r["meta"].get("gate") or []]
         kinds = Counter(re.sub(r"[\d,]+|[A-Z]\d+", "", p.split(":")[0]).strip() for t in tries for p in t)
         return {"returned": sum(bool(r["meta"].get("gate")) for r in self.reports), "safe": sum(bool(r["meta"].get("safe")) for r in self.reports),
+                "trimmed": sum(bool(r["meta"].get("trimmed")) for r in self.reports),
                 "why": dict(kinds.most_common())}
 
     def cost(self) -> dict:

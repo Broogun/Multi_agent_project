@@ -28,6 +28,7 @@ from pathlib import Path
 from ...baseline.llm import LLM
 from ...config import ROOT
 from ..brains import Brain
+from ..brains.gates import SAFE_MESSAGE
 from ..brains.multi import MultiBrain
 from ..brains.single import SingleBrain
 from ..engine.rules import RuleEngine
@@ -64,7 +65,7 @@ ROWS = (
     ("상태가 코드와 같음 (①)", "own.status_same", "높게"), ("거짓 해결 (①)", "own.false_solved", "낮게"),
     ("안 지킨 것을 지켰다고 함 (①)", "own.broken_as_kept", "낮게"), ("지킨 것을 안 지켰다고 함 (①)", "own.kept_as_broken", "낮게"),
     ("말투가 코드보다 약함 (①)", "own.tone_softer", "낮게"), ("말투가 코드보다 셈 (①)", "own.tone_harder", "낮게"),
-    ("되돌린 피드백", "gate.returned", "낮게"), ("안전 문구", "gate.safe", "낮게"),
+    ("되돌린 피드백", "gate.returned", "낮게"), ("안전 문구", "gate.safe", "낮게"), ("일부를 빼고 냄", "gate.trimmed", "낮게"),
     ("호출", "cost.calls", "낮게"), ("입력 토큰", "cost.input_tokens", "낮게"), ("캐시에서 읽은 토큰", "cost.cached_tokens", ""),
     ("출력 토큰", "cost.output_tokens", "낮게"), ("그중 생각 토큰", "cost.reasoning_tokens", ""), ("거절·길이 한도", "cost.stopped", "낮게"), ("초", "cost.seconds", "낮게"),
     ("자: 코드 이행이 세계와 같음", "follow.code_same", "참고"), ("자: 코드 이행이 거꾸로", "follow.code_opposite", "참고"),
@@ -113,7 +114,7 @@ def _num(x: float) -> str:
 
 def sheet(runs: list[tuple[str, str, int, Run]], seed: int = 0) -> tuple[list[dict], dict]:
     """말투를 볼 때 쓰는 메시지 묶음: 어느 조건인지 가리고 섞는다. (묶음, 열쇠)."""
-    items = [(cond, pid, n, r) for cond, pid, n, run in runs for r in run.reports if r["kind"] != "onboarding" and not r["meta"].get("safe")]
+    items = [(cond, pid, n, r) for cond, pid, n, run in runs for r in run.reports if r["kind"] != "onboarding" and r["message"] != SAFE_MESSAGE]
     random.Random(f"sheet:{seed}").shuffle(items)
     out, key = [], {}
     for i, (cond, pid, n, r) in enumerate(items, 1):

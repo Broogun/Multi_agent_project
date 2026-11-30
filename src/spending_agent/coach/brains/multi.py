@@ -141,6 +141,7 @@ class MultiBrain:
         data = {**sight.for_reader(desk.board, [], self.blind), "new_answers": self._fresh_words(desk.board)}
         if desk.reread:
             data["reread"] = desk.reread
+            data["intents"] = sight.intents(desk.board.view).get(desk.reread, [])
         got = self._ask(desk, sight.READER, "말 다시 읽기" if desk.reread else "답 읽기", prompts.READ, data)
         said, v = desk.board.view.said_ids(), desk.board.view
         new = [c for c in _dicts(got.get("contexts")) if gates.good_context(c, said)]

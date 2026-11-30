@@ -527,12 +527,14 @@ def test_quitting_means_all_of_it():
 def test_reason_proposals_count_only_that_reason():
     """수락 앞 운영 기간(2주)의 늦잠과 비교한다. 비 오는 날은 세지 않는다."""
     late = [row(f"2026-12-{d:02d}", -9000, "택시", "택시") for d in (1, 3, 8, 10, 12)]                # 앞 13일에 5번 = 주 2.7
-    rain = [row(f"2026-12-{d:02d}", -9000, "택시", "택시") for d in (15, 17, 22, 24)]
+    rain = [row(f"2026-12-{d:02d}", -9000, "택시", "택시") for d in (15, 17, 22, 24, 26)]
     said = [(r, "늦잠") for r in late] + [(r, "비") for r in rain]
-    got = kept("택시 · 늦잠", "줄이기", late + rain, "2026-12-27T21:00:00", {"per_week": 1}, "2026-12-13", said)
+    got = kept("택시 · 늦잠", "줄이기", late + rain[:1], "2026-12-27T21:00:00", {"per_week": 1}, "2026-12-13", said[:6])
     assert got == ("지킴", "주 2.7번 → 0.0번 (줄이기로 한 것 주 1.0번)")
-    said = [(r, "늦잠") for r in late + rain]
-    assert kept("택시 · 늦잠", "줄이기", late + rain, "2026-12-27T21:00:00", {"per_week": 1}, "2026-12-13", said)[0] == "일부 지킴"
+    hidden = kept("택시 · 늦잠", "줄이기", late + rain, "2026-12-27T21:00:00", {"per_week": 1}, "2026-12-13", said)
+    assert hidden[0] == "아직 모름" and "택시 전체는" in hidden[1]        # 늦잠이 안 보여도 택시를 그대로 타면 지켰다고 하지 않는다
+    said = [(r, "늦잠") for r in late + rain[:4]]
+    assert kept("택시 · 늦잠", "줄이기", late + rain[:4], "2026-12-27T21:00:00", {"per_week": 1}, "2026-12-13", said)[0] == "일부 지킴"
 
 
 def test_cancelling_is_checked_at_the_due_date():

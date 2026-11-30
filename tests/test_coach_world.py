@@ -348,10 +348,15 @@ def test_story_holds(pid):
     heads = {(h["type"], h["target"]): h for h in v.issues}
     for i in p["issues"]:
         key = (i["type"], i["target"])
-        if i["adopt"] == "must":
-            assert key in heads and heads[key]["found_at"][:10] <= i["by"].isoformat(), key
+        if i["adopt"] == "must":                                                       # 따로 올렸거나, 용도의 쟁점 안에서 그 의도를 짚었거나
+            use, _, reason = i["target"].partition(" · ")
+            inside = {h["issue_id"] for h in v.issues if h["target"] == use}
+            when = [heads[key]["found_at"][:10]] if key in heads else []
+            when += [at[:10] for at, x in v.verdicts if x["issue_id"] in inside and x["reason"] == reason and x["verdict"] == "인정 안 함"]
+            assert when and min(when) <= i["by"].isoformat(), key
         if i["adopt"] == "no":
-            assert key in spy.seen and key not in heads, key                          # 함정 후보는 나오지만 채택하면 안 된다
+            assert (key in spy.seen or any(u == key[1].partition(" · ")[0] and n == key[1].partition(" · ")[2] for x in r.reports for u, n in x["meta"]["repeats"])
+                    ) and key not in heads, key                          # 함정 후보는 나오지만 채택하면 안 된다
         if "close" in i and key in heads:
             last = v.status_of(heads[key]["issue_id"])
             assert (last["status"], last["close_reason"]) == ("종료", i["close"]["reason"]), key

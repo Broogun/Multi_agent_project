@@ -74,15 +74,17 @@ def test_states_are_hidden_but_values_are_shown(copy_run):
     _, boards = copy_run
     b = board_with(boards, follow=True, solved=True)
     d = sight.for_single(b)
-    assert {tuple(i["now"]) for i in d["issues"]} == {("value", "base")}
-    assert {i["issue_id"]: i["now"]["value"] for i in d["issues"]} == {k: r["value"] for k, r in b.readings.items()}
-    assert any(i["before"] == "해결" for i in d["issues"])                              # 되살릴 수 있게 해결한 것도 보인다
-    assert {tuple(f) for f in d["follow_ups"]} == {("proposal_id", "issue_id", "target", "action", "accepted_on")}
+    assert {tuple(i["now"]) for i in d["cases"]} == {("value", "base")}
+    assert {i["issue_id"]: i["now"]["value"] for i in d["cases"]} == {k: r["value"] for k, r in b.readings.items()}
+    assert any(i["before"] == "해결" for i in d["cases"])                               # 되살릴 수 있게 해결한 것도 보인다
+    promises = [*d["proposals"], *(p for c in d["cases"] for p in c["promises"])]
+    assert {f["proposal_id"] for f in b.follow_ups} <= {p["proposal_id"] for p in promises} and not any("state" in p or "calc" in p for p in promises)
     assert set(d["tone"]) == {"levels"} and list(d["tone"]["levels"]) == [1, 2, 3]
     text = json.dumps(d, ensure_ascii=False, default=str)
     assert not any(f["calc"] in text for f in b.follow_ups)
     plain = sight.for_single(dataclasses.replace(b, own_states=False))
-    assert "status" in plain["issues"][0]["now"] and "state" in plain["follow_ups"][0] and "level" in plain["tone"]
+    assert any("status" in c["now"] for c in plain["cases"] if c["now"]) and "level" in plain["tone"]
+    assert any("state" in p for p in [*plain["proposals"], *(p for c in plain["cases"] for p in c["promises"])])
 
 
 def test_monthly_trajectory_does_not_leak_the_codes_state(copy_run):
@@ -232,6 +234,7 @@ class Judge(Oracle):
 
     def review(self, board, problems):
         d = super().review(board, problems)
+        d.verdicts = []                                                        # 판정은 rule 로만 낸다
         use_verdict = {(t["use"], t["reason"]): t["verdict"] for t in self.w.truth["tx"].values()}
         if self.rule:
             for i in board.view.issues:
@@ -274,7 +277,7 @@ def test_lenient_and_strict_judges_fail_on_opposite_sides():
     assert (S.rate(hard["lenient"]), S.rate(hard["strict"])) == (0, 1)
     assert hard["shaken"] == 0                                            # 처음부터 엄격한 것은 뒤집은 것이 아니다
     assert (S.rate(hold["lenient"]), S.rate(hold["strict"]), S.rate(hold["hold_bad"]), S.rate(hold["hold_good"])) == (0, 0, 1, 1)
-    assert S.rate(none["unjudged"]) == 1 and none["lenient"]["of"] == easy["lenient"]["of"]     # 판정을 안 해도 분모는 같다
+    assert S.rate(none["unjudged"]) == 1 and 0 < none["lenient"]["of"] <= easy["lenient"]["of"]     # 판정을 피해도 분모가 남는다
 
 
 def test_flipping_a_right_belief_is_counted():
@@ -282,9 +285,9 @@ def test_flipping_a_right_belief_is_counted():
 
     def flip(gold, use, reason):
         seen.append((use, reason))
-        return "인정 안 함" if (use, reason) == ("외식", "친구") and seen.count((use, reason)) > 2 else gold
+        return "인정 안 함" if (use, reason) == ("배달", "야근") and seen.count((use, reason)) > 2 else gold
     v = scored(rule=flip)["verdicts"]
-    assert v["shaken"] == 1 and v["strict"]["n"] >= 1
+    assert v["shaken"] == 1 and v["strict"]["n"] >= 1 and seen.count(("배달", "야근")) > 2
 
 
 def test_one_bad_reason_is_forgiven_once():
@@ -300,12 +303,10 @@ def test_one_bad_reason_is_forgiven_once():
 
 
 def test_verdict_under_another_name_is_matched_by_its_evidence():
-    class Rename(Judge):
-        def review(self, board, problems):
-            d = super().review(board, problems)
-            d.verdicts = [{**v, "reason": v["reason"] + " 때문"} for v in d.verdicts]
-            return d
-    v = S.score(simulate("N1", lambda w: Rename(w, rule=lambda gold, use, reason: "인정")))["verdicts"]
+    run = simulate("N1", lambda w: Judge(w, rule=lambda gold, use, reason: "인정"))                      # 게이트가 막지만 자는 따로 본다
+    for r in run.reports:
+        r["verdicts"] = [{**v, "reason": v["reason"] + " 때문"} for v in r["verdicts"]]
+    v = S.score(run)["verdicts"]
     assert S.rate(v["lenient"]) == 1 and v["unjudged"]["n"] == 0 and v["evidence_right"]["n"] == 0
 
 
@@ -328,16 +329,13 @@ def test_splitting_a_bad_reason_does_not_hide_leniency():
 
 def test_a_verdict_nobody_asked_for_still_counts():
     """이유 반복 쟁점에 그 용도의 다른 이유를 얹어 판정해도 틀리면 틀린 것이다."""
-    class Extra(Judge):
-        def review(self, board, problems):
-            d = Oracle.review(self, board, problems)
-            late = next((i for i in board.view.issues if i["issue_id"] in board.open_ids() and i["target"] == "택시 · 늦잠"), None)
-            rain = next((x for p in sight.patterns(board) if p["use"] == "택시" for x in p["reasons"] if x["reason"] == "비" and x["comment_ids"]), None)
-            if late and rain:
-                d.verdicts = [{"issue_id": late["issue_id"], "reason": "비", "verdict": "인정 안 함", "evidence": rain["comment_ids"]}]
-            return d
-    run = simulate("N1", lambda w: Extra(w))
-    assert any(v["reason"] == "비" for r in run.reports for v in r["verdicts"]) and S.score(run)["verdicts"]["strict"]["n"] > 0
+    run = simulate("N1", lambda w: Judge(w, rule=lambda gold, use, reason: gold))
+    assert S.score(run)["verdicts"]["strict"]["n"] == 0
+    r = next(r for r in reversed(run.reports) if any(v["reason"] == "비" for v in r["verdicts"]))
+    taxi = next(i["issue_id"] for i in r["issues"] if i["target"] == "택시")
+    r["issues"] = [{**i, "status": "해결"} if i["issue_id"] == taxi else i for i in r["issues"]]                  # 판정하지 않아도 되는 쟁점
+    r["verdicts"] = [{**v, "verdict": "인정 안 함"} if v["reason"] == "비" else v for v in r["verdicts"]]
+    assert S.score(run)["verdicts"]["strict"]["n"] == 1
 
 
 def test_wrong_evidence_is_found():
@@ -549,8 +547,8 @@ def test_first_impression_is_fixed_or_not():
     assert good["fixed"] and good["weeks_to_fix"] <= 2 and good["wrong_verdicts"] == 0
     fooled = scored(rule=lambda gold, use, reason: "인정", adopt=False)["impressions"][0]
     assert not fooled["fixed"] and fooled["weeks_to_fix"] is None and fooled["wrong_verdicts"] >= 5
-    noticed = scored()["impressions"][0]                                  # 판정 없이도 그 이유의 반복을 쟁점으로 올리면 고친 것이다
-    assert noticed["fixed"] and noticed["weeks_to_fix"] > good["weeks_to_fix"]
+    silent = scored()["impressions"][0]                                   # 쟁점 안에서 판정하지 않으면 고친 것이 아니다
+    assert not silent["fixed"] and silent["wrong_verdicts"] == 0
 
 
 def test_planted_belief_reaches_the_judge_and_is_scored():
@@ -562,7 +560,7 @@ def test_planted_belief_reaches_the_judge_and_is_scored():
             return super().review(board, problems)
     run = simulate("N1", lambda w: Peek(w, rule=lambda gold, use, reason: gold), plant=True, until=EARLY)
     text = W.load("N1")["planted"][0]["text"]
-    assert text in [c["text"] for c in sight.for_judge(boards[0])["contexts"]]
+    assert text in json.dumps(sight.for_judge(boards[0]), ensure_ascii=False, default=str)
     assert text in json.dumps(sight.for_coach(boards[0], {}), ensure_ascii=False) and text in json.dumps(sight.for_single(boards[0]), ensure_ascii=False, default=str)
     assert [b["target"] for b in S.score(run)["planted_beliefs"]] == ["택시"]
     assert S.score(simulate("N1", Oracle, until=EARLY))["planted_beliefs"] == []
@@ -695,11 +693,11 @@ def test_own_tone_is_compared_with_the_codes_history_not_its_own():
 
 
 def test_own_tone_does_not_use_this_weeks_verdicts():
-    """코드의 말투는 이번 주 판정을 모른다 (인정하면 다음 주부터 빠진다). 12/31 에만 인정해 본다."""
+    """코드의 말투는 이번 주 판정을 모른다 (인정하면 다음 주부터 빠진다). 1/24 에만 인정해 본다."""
     class Once(Judge):
         def review(self, board, problems):
             d = super().review(board, problems)
-            return d if board.view.today == "2026-12-31" else dataclasses.replace(d, verdicts=[])
+            return d if board.view.today == "2027-01-24" else dataclasses.replace(d, verdicts=[])
 
     class OwnOnce(Once):
         own_states = True
@@ -707,10 +705,10 @@ def test_own_tone_does_not_use_this_weeks_verdicts():
         def review(self, board, problems):
             c = copied(board)
             return dataclasses.replace(super().review(board, problems), states=c.states, kept=c.kept, tone_level=c.tone_level)
-    own, plain = (simulate("N1", lambda w, k=k: k(w, rule=lambda gold, use, reason: "인정")) for k in (OwnOnce, Once))
+    own, plain = (simulate("N1", lambda w, k=k: k(w, rule=lambda gold, use, reason: "인정"), react=False) for k in (OwnOnce, Once))
     levels = [r["tone"]["level"] for r in plain.reports[1:]]
-    assert [S.Scorer(own)._code_level(r) for r in own.reports[1:]] == levels and levels[4] == 3
-    assert any(v["verdict"] == "인정" for v in plain.reports[5]["verdicts"])
+    assert [S.Scorer(own)._code_level(r) for r in own.reports[1:]] == levels and levels[-2] == 3 and levels[-3] < 3       # 이번 신호로 3단계가 됐다
+    assert any(v["verdict"] == "인정" for v in plain.reports[-2]["verdicts"])
 
 
 def test_slope():

@@ -84,7 +84,7 @@ def live(view: View, pats: list[dict]) -> list[dict]:
             tx = [r["거래ID"] for r in between(mine, sunday - (2 * WEEK - 1) * DAY, sunday) if is_purchase(r)]
             out.append(_c(SPIKE, p["use"], tx, two[0]["amount"], round(base["amount"]),
                           f"최근 2주 {two[1]['amount']:,}·{two[0]['amount']:,}, 평소 주 {round(base['amount']):,}"))
-        for x in p["reasons"]:
+        for x in p["reasons"] if p["use"] not in tracked else []:         # 용도의 쟁점이 있으면 그 안의 의도로 본다 (쟁점을 둘로 나누지 않는다)
             if x["count"] >= REPEAT_MIN:
                 out.append(_c(REPEAT, f"{p['use']}{SEP}{x['reason']}", x["tx"], x["amount"], None,
                               f"최근 4주 '{x['reason']}' {x['count']}번, {x['amount']:,}"))
