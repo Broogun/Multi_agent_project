@@ -40,11 +40,13 @@ class UserMemory(TypedDict, total=False):
     last_goal: dict | None
     recent_decisions: list[dict]    # 제안과 유저 반응
     qa: list[dict]                  # 질문과 답
+    answered: list[dict]            # 받은 답 (같은 질문 막기용, 대상·답만. 프롬프트에는 넣지 않는다)
+    transfers: dict                 # 이체 용도 ("출금|200000" → {purpose, is_saving, evidence}). 상한 없이 남긴다
 
 
 def new_memory() -> UserMemory:
     return UserMemory(fixed_answers=None, goal=None, profile={}, patterns=[], queued_questions=[], active_issues=[],
-                      last_goal=None, recent_decisions=[], qa=[])
+                      last_goal=None, recent_decisions=[], qa=[], answered=[], transfers={})
 
 
 @dataclass
