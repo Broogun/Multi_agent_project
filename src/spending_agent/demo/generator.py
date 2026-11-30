@@ -343,13 +343,16 @@ def _scripted(p: dict, groups: dict) -> list[Event]:
 
 
 def _caps(p: dict, events: list[Event]) -> list[Event]:
-    """월 상한 (caps: 반응 규칙으로만 생김). from 이후 이 용도 결제가 그달 합계를 상한 위로 올리면 그 결제는 안 한다."""
+    """월 상한 (caps: 반응 규칙으로만 생김). from~until 동안 이 용도 결제가 그달 합계를 상한 위로 올리면 그 결제는 안 한다.
+    상한을 다시 받으면 앞 상한은 until 로 끝나고, 그달 합계는 이어서 센다."""
     drop: set[str] = set()
-    for c in p.get("caps", []):
+    caps = p.get("caps", [])
+    for category in dict.fromkeys(c["category"] for c in caps):
         spent: dict[str, int] = {}
-        for e in sorted((e for e in events if e.kind == "purchase" and e.category == c["category"]), key=_order):
-            ym = f"{e.at:%Y-%m}"
-            if e.at.date() >= c["from"] and spent.get(ym, 0) + e.amount > c["amount"]:
+        for e in sorted((e for e in events if e.kind == "purchase" and e.category == category), key=_order):
+            ym, day = f"{e.at:%Y-%m}", e.at.date()
+            cap = next((c for c in caps if c["category"] == category and c["from"] <= day <= c.get("until", day)), None)
+            if cap and spent.get(ym, 0) + e.amount > cap["amount"]:
                 drop.add(e.id)
                 continue
             spent[ym] = spent.get(ym, 0) + e.amount
