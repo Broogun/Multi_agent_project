@@ -1,0 +1,348 @@
+"""실행 흐름 (docs/12 §3.2). 화면과 평가가 같은 것을 부른다.
+
+    connect → questions / answer … → onboarding → set_goal → (add_day · comment) … → weekly / monthly → react
+
+- 숫자와 상태는 계산 코드(Engine), 판단은 판단 구간(Brain), 저장은 Store 가 맡는다. 여기서는 순서만 정한다.
+- 코멘트를 받을 때는 판단 구간을 부르지 않는다. 피드백 때 한 번에 읽는다.
+- 피드백은 계산과 판단을 먼저 끝내고 마지막에 한 번에 저장한다. 중간에 오류가 나면 아무것도 남지 않는다.
+- 같은 시점의 피드백을 다시 부르면 저장된 리포트를 그대로 돌려준다.
+- 이미 나간 리포트보다 앞선 시각의 입력은 받지 않는다. 그 리포트가 본 세계가 나중에 바뀌면 안 되기 때문이다.
+"""
+from __future__ import annotations
+
+import dataclasses
+import datetime as dt
+from collections.abc import Callable, Iterable
+
+from . import schedule
+from .brains import Brain, Draft, gates
+from .engine import Engine
+from .store import Store
+from .types import (
+    DECISIONS,
+    Account,
+    Answer,
+    Board,
+    Comment,
+    Context,
+    Goal,
+    Issue,
+    LedgerEntry,
+    Proposal,
+    Question,
+    Reaction,
+    ReasonLabel,
+    Report,
+    View,
+    stamp,
+)
+
+REQUIRED_CONSENTS = {"거래"}
+CONSENTS = {"거래", "가맹점", "적요", "주문내역"}      # 거래 말고는 별도 동의
+UNKNOWN = "모르겠어요"                                  # 어느 질문에나 고를 수 있다
+MAX_REASON = 5                                          # 온보딩 질문 한도 8 = 이유 5 + 목표 2 + 예비 1 (docs/11 §5.2)
+FIXED = (("생활", "평소 생활을 알려 주세요. (직장·학교, 출퇴근·통학, 근무 시간 등)"),
+         ("지키고 싶은 지출", "줄이고 싶지 않은 소비가 있나요?"),
+         ("고민", "요즘 돈 때문에 가장 신경 쓰이는 것은 무엇인가요?"))
+GOAL = (("목표", "무엇을 위해, 얼마를, 언제까지 모으고 싶으세요?"),
+        ("목표 조정", "금액이나 시점을 바꿀 여지가 있나요?"))
+CONFIRM = ["맞아요", "아니에요"]
+
+
+class FlowError(RuntimeError):
+    """순서가 맞지 않거나 받을 수 없는 입력."""
+
+
+class CoachService:
+    """유저 한 명의 흐름."""
+
+    def __init__(self, store: Store, user_id: str, engine: Engine, brain: Brain):
+        self.store, self.engine, self.brain = store.user(user_id), engine, brain
+
+    # ================================================================ 온보딩
+    def connect(self, consents: Iterable[str], accounts: Iterable[Account], rows: Iterable[dict], at: str) -> dict:
+        """동의를 저장하고 계좌와 지난 내역을 넣는다 → 사실표."""
+        at, scopes, rows = stamp(at), set(consents), list(rows)
+        self._need("new")
+        if not REQUIRED_CONSENTS <= scopes:
+            raise FlowError(f"동의가 필요하다: {', '.join(sorted(REQUIRED_CONSENTS - scopes))}")
+        if scopes - CONSENTS:
+            raise FlowError(f"모르는 동의 항목: {', '.join(sorted(scopes - CONSENTS))}")
+        with self.store.transaction():
+            self.store.add_consents(scopes, at)
+            for a in accounts:
+                self.store.put_account(a)
+            self.store.add_rows(rows, at)
+            view = self.store.view(at)
+            if len(view.rows) != len(rows):
+                raise FlowError("연결 시점 뒤의 거래나 겹치는 거래가 있다")
+            facts = self.engine.facts(view)
+            self.store.add_facts(facts, at)
+            self.store.set_phase("connected", at)
+        return facts
+
+    def questions(self, at: str) -> list[Question]:
+        """지금 답할 온보딩 질문. 고정 → 이유 → 확인 → 목표 순서이고, 다 답했으면 빈 목록."""
+        at = stamp(at)
+        self._need("connected")
+        answered = {a["question_id"] for a in self.store.answers(at)}
+        have: dict[str, list[Question]] = {}
+        for q in self.store.questions(at):
+            have.setdefault(q["kind"], []).append(q)
+        makers: dict[str, Callable[[], list[dict]]] = {
+            "fixed": lambda: [{"target": t, "text": x} for t, x in FIXED],
+            "reason": lambda: self._reason_questions(at),
+            "confirm": lambda: [{**s, "options": CONFIRM} for s in self.brain.confirm_statements(self.store.view(at))],
+            "goal": lambda: [{"target": t, "text": x} for t, x in GOAL],
+        }
+        kinds = list(makers)
+        for i, kind in enumerate(kinds):
+            if kind not in have:
+                if any(k in have for k in kinds[i + 1:]):
+                    continue                             # 이 단계는 물을 것이 없어서 지나갔다
+                drafts = makers[kind]()
+                with self.store.transaction():
+                    have[kind] = [self._add_question(kind, d, at) for d in drafts]
+            if (left := [q for q in have[kind] if q["question_id"] not in answered]):
+                return left
+        return []
+
+    def _reason_questions(self, at: str) -> list[dict]:
+        view = self.store.view(at)
+        items = self.engine.pick_questions(view, MAX_REASON)[:MAX_REASON]
+        return self.brain.question_options(view, items)[:MAX_REASON] if items else []
+
+    def _add_question(self, kind: str, d: dict, at: str) -> Question:
+        q: Question = {"question_id": self.store.next_id("questions", "Q"), "kind": kind,       # type: ignore[typeddict-item]
+                       "target": str(d["target"]), "text": str(d["text"]), "options": list(d.get("options") or []),
+                       "multi": bool(d.get("multi", False)), "asked_at": at}
+        self.store.add_question(q)
+        return q
+
+    def answer(self, question_id: str, at: str, choices: Iterable[str] = (), text: str = "") -> Answer:
+        """질문의 답. 이유·생활·주간 답은 생활 맥락(확정)이 된다."""
+        at, choices, text = self._fresh(at), list(choices), " ".join(text.split())
+        q = self.store.question(question_id)
+        if q is None or q["asked_at"] > at:
+            raise FlowError(f"묻지 않은 질문이다: {question_id}")
+        if not choices and not text:
+            raise FlowError("답이 비었다")
+        if (odd := [c for c in choices if c not in (*q["options"], UNKNOWN)]):
+            raise FlowError(f"보기에 없는 답: {', '.join(odd)}")
+        if len(choices) > 1 and not q["multi"]:
+            raise FlowError("하나만 고르는 질문이다")
+        a: Answer = {"question_id": question_id, "choices": choices, "text": text, "answered_at": at}
+        with self.store.transaction():
+            self.store.add_answer(a)
+            said = ", ".join([c for c in choices if c != UNKNOWN] + ([text] if text else []))
+            if said and q["kind"] in ("fixed", "reason", "weekly"):
+                self._add_context({"text": f"{q['target']}: {said}", "start": at[:10], "end": None, "ref": question_id},
+                                  "fixed" if q["kind"] == "fixed" else "answer", "확정", at)
+        return a
+
+    def onboarding(self, at: str) -> Report:
+        """보고서(사실 / 잠정 쟁점 / 모르는 것)와 목표안."""
+        at = stamp(at)
+        if self.store.phase != "new" and (done := next((r for r in self.store.reports() if r["kind"] == "onboarding"), None)):
+            return done
+        self._need("connected")
+        if self.questions(at):
+            raise FlowError("아직 답하지 않은 온보딩 질문이 있다")
+        view = self.store.view(at)
+        patterns = self.engine.patterns(view)
+        board = Board(kind="onboarding", view=view, next_feedback=schedule.next_feedback(_day(at)).isoformat(),
+                      patterns=patterns, candidates=self.engine.candidates(view, patterns), unknown=self.engine.unknown(view))
+        draft = self._judge(self.brain.onboarding, board)
+        return self._save(board, draft, [], phase="onboarded")
+
+    def set_goal(self, name: str, amount: int, deadline: str, current_saved: int, at: str) -> Goal:
+        """목표 생성 버튼. 유저가 목표안을 확인·수정한 값이다. 운영 중에 다시 정할 수도 있다."""
+        at = self._fresh(at)
+        self._need("onboarded", "live")
+        dt.date.fromisoformat(deadline)
+        if not all(isinstance(x, int) and not isinstance(x, bool) for x in (amount, current_saved)):
+            raise FlowError("금액은 정수여야 한다")
+        if not 0 <= current_saved < amount or deadline <= at[:10] or not name.strip():
+            raise FlowError("목표 이름·금액·시점이 맞지 않는다")
+        g: Goal = {"name": name.strip(), "amount": amount, "deadline": deadline, "current_saved": current_saved,
+                   "monthly_target": None, "created_at": at}
+        g["monthly_target"] = self.engine.monthly_target(g, at[:10])
+        with self.store.transaction():
+            self.store.add_goal(g)
+            self.store.set_phase("live", at)
+        return g
+
+    # ================================================================ 매일
+    def add_day(self, rows: Iterable[dict], at: str) -> int:
+        """새 거래를 넣는다. 같은 거래를 또 받으면 무시한다."""
+        self._need("connected", "onboarded", "live")
+        at = self._fresh(at)
+        with self.store.transaction():
+            return self.store.add_rows(rows, at)
+
+    def comment(self, tx_id: str, text: str, at: str) -> Comment:
+        """코멘트를 저장만 한다. 판단 구간을 부르지 않는다."""
+        self._need("live")
+        return self.store.add_comment(tx_id, text, self._fresh(at))
+
+    def react(self, proposal_id: str, decision: str, at: str) -> Reaction:
+        at = self._fresh(at)
+        p = next((x for x in self.store.view(at).proposals if x["proposal_id"] == proposal_id), None)
+        if p is None:
+            raise FlowError(f"모르는 제안이다: {proposal_id}")
+        if decision not in DECISIONS:
+            raise FlowError(f"{', '.join(DECISIONS)} 중 하나여야 한다")
+        r: Reaction = {"proposal_id": proposal_id, "decision": decision, "reacted_at": at}
+        self.store.add_reaction(r)
+        return r
+
+    # ================================================================ 주간·월간
+    def weekly(self, day: dt.date) -> Report:
+        return self._feedback("weekly", day)
+
+    def monthly(self, day: dt.date) -> Report:
+        return self._feedback("monthly", day)
+
+    def feedback(self, day: dt.date) -> Report | None:
+        """그날이 피드백 날이면 주간이나 월간을 돌린다."""
+        kind = schedule.kind_on(day)
+        return self._feedback(kind, day) if kind else None
+
+    def _feedback(self, kind: str, day: dt.date) -> Report:
+        self._need("live")
+        if schedule.kind_on(day) != kind:
+            raise FlowError(f"{day} 은(는) {kind} 날이 아니다")
+        at = schedule.cutoff_on(day)
+        reports = self.store.reports()
+        if (done := next((r for r in reports if r["feedback_at"] == at), None)):
+            return done
+        if reports and reports[-1]["feedback_at"] > at:
+            raise FlowError("지난 피드백보다 앞선 날이다")
+
+        # 1~2. 그 시점까지로 고정하고, 지난 피드백 뒤에 쓴 코멘트에 이유를 붙인다
+        view = self.store.view(at)
+        new = self.store.comments(at, after=reports[-1]["feedback_at"] if reports else None)
+        labels = self._label(view, new)
+        view = dataclasses.replace(view, labels={**view.labels, **{x["comment_id"]: x for x in labels}})
+        # 3~4. 계산: 집계, 장부 상태, 예상. 이번 주 코멘트에서 나온 맥락은 맨 끝에 저장하므로 view 에는 지난주까지만 있다
+        patterns = self.engine.patterns(view)
+        board = Board(kind=kind, view=view, next_feedback=schedule.next_feedback(day).isoformat(),     # type: ignore[arg-type]
+                      patterns=patterns, candidates=self.engine.candidates(view, patterns),
+                      ledger=self._checked(self.engine.ledger(view, kind), view), forecast=self.engine.forecast(view))
+        if kind == "monthly":
+            board.achievement, board.trajectory = self.engine.achievement(view), self.engine.trajectory(view)
+        # 5~7. 판단 → 게이트 → 저장
+        return self._save(board, self._judge(self.brain.review, board), labels)
+
+    def _label(self, view: View, new: list[Comment]) -> list[ReasonLabel]:
+        """코멘트마다 이유 하나. 판단 구간이 빠뜨리거나 모르는 코멘트를 내면 여기서 맞춘다."""
+        if not new:
+            return []
+        known = sorted({x["reason"] for x in view.labels.values() if x["reason"]})
+        got = {x["comment_id"]: x for x in self.brain.label(view, new, known)}
+        return [ReasonLabel(comment_id=c["comment_id"], purpose=(x := got.get(c["comment_id"], {})).get("purpose") or None,
+                            reason=x.get("reason") or None) for c in new]
+
+    @staticmethod
+    def _checked(entries: list[LedgerEntry], view: View) -> list[LedgerEntry]:
+        """계산 코드가 열린 쟁점마다 정확히 한 번 상태를 냈는지 본다. 해결된 쟁점은 다시 늘었을 때만 '유지'로 돌아온다."""
+        need = {i["issue_id"] for i in view.open_issues()}
+        got = [e["issue_id"] for e in entries]
+        if len(got) != len(set(got)) or need - set(got):
+            raise ValueError("장부: 열린 쟁점마다 상태가 하나씩 있어야 한다")
+        for e in entries:
+            last = view.status_of(e["issue_id"])
+            back = last is not None and last["status"] == "해결" and e["status"] == "유지"
+            if e["status"] not in ("유지", "해결") or (e["issue_id"] not in need and not back):
+                raise ValueError(f"장부: {e['issue_id']} 의 상태 {e['status']} 를 계산 코드가 정할 수 없다")
+        return entries
+
+    # ================================================================ 판단·저장
+    def _judge(self, call: Callable[[Board, list[str]], Draft], board: Board) -> Draft:
+        """게이트를 통과하지 못하면 이유를 알려 한 번 되돌리고, 그래도 안 되면 고정 문구로 낸다."""
+        problems: list[str] = []
+        tried: list[list[str]] = []
+        draft = Draft()
+        for _ in range(2):
+            draft = call(board, problems)
+            problems = gates.check(draft, board)
+            if not problems:
+                draft.meta = {**draft.meta, "gate": tried}
+                return draft
+            tried.append(problems)
+        out = gates.safe(draft)
+        out.meta["gate"] = tried
+        return out
+
+    def _save(self, board: Board, d: Draft, labels: list[ReasonLabel], phase: str | None = None) -> Report:
+        """한 번의 피드백을 통째로 저장한다. 같은 시점의 리포트가 이미 있으면 DB 가 막는다."""
+        at, view = board.view.cutoff, board.view
+        heads = {i["issue_id"]: i for i in view.issues}
+        with self.store.transaction():
+            self.store.add_labels(labels, at)
+            entries = [dict(e) for e in board.ledger]
+            closing = {x["issue_id"]: str(x["reason"]) for x in d.close}
+            for e in entries:
+                if e["issue_id"] in closing:
+                    e |= {"status": "종료", "direction": None, "close_reason": closing[e["issue_id"]]}
+            for iid in d.confirm:
+                if heads[iid]["certainty"] != "확정":
+                    heads[iid] = {**heads[iid], "certainty": "확정"}
+                    self.store.add_issue(heads[iid], at)
+            found = {c["candidate_id"]: c for c in board.candidates}
+            for x in d.adopt:
+                c = found.get(x.get("candidate_id"))                        # 숫자는 계산 코드가 만든 후보에서만 온다
+                src = c or x
+                head: Issue = {"issue_id": self.store.next_id("issues", "I"), "type": str(src["type"]), "target": str(src["target"]),
+                               "found_at": at, "certainty": x["certainty"], "evidence": [str(v) for v in src["evidence"]]}
+                heads[head["issue_id"]] = head
+                self.store.add_issue(head, at)
+                entries.append({"issue_id": head["issue_id"], "feedback_at": at, "status": "추가", "direction": None,
+                                "value": c.get("value") if c else None, "base": c.get("base") if c else None, "close_reason": None})
+            self.store.add_ledger(entries)                                  # type: ignore[arg-type]
+            verdicts = [{k: x.get(k) for k in ("issue_id", "reason", "verdict", "evidence")} for x in d.verdicts]
+            self.store.add_verdicts(verdicts, at)                           # type: ignore[arg-type]
+            proposals: list[Proposal] = []
+            for x in d.proposals:
+                p: Proposal = {"proposal_id": self.store.next_id("proposals", "S"), "issue_id": x["issue_id"],
+                               "target": str(x.get("target", "")), "action": str(x.get("action", "")),
+                               "strength": dict(x.get("strength") or {}), "text": str(x.get("text", "")), "proposed_at": at}
+                self.store.add_proposal(p)
+                proposals.append(p)
+            asked = [self._add_question("weekly", q, at) for q in d.questions]
+            for c in d.contexts:                                            # 이번 주 코멘트에서 나온 맥락은 다음 피드백부터 쓴다
+                self._add_context(c, "comment", "추정", at)
+            report: Report = {
+                "kind": board.kind, "feedback_at": at, "facts": view.facts if board.kind == "onboarding" else None,
+                "issues": [{**heads[e["issue_id"]], **{k: e[k] for k in ("status", "direction", "value", "base", "close_reason")}}
+                           for e in entries],
+                "unknown": list(board.unknown), "goal_proposal": d.goal_proposal if board.kind == "onboarding" else None,
+                "forecast": board.forecast, "achievement": board.achievement, "trajectory": board.trajectory,
+                "verdicts": verdicts, "proposals": proposals, "questions": asked, "message": d.message,    # type: ignore[typeddict-item]
+                "meta": {"brain": self.brain.name, **d.meta},
+            }
+            self.store.add_report(report)
+            if phase:
+                self.store.set_phase(phase, at)
+        return report
+
+    def _add_context(self, c: dict, source: str, certainty: str, at: str) -> None:
+        ctx: Context = {"context_id": self.store.next_id("contexts", "X"), "text": str(c["text"]), "start": str(c["start"])[:10],
+                        "end": c.get("end"), "source": source, "ref": str(c.get("ref", "")),
+                        "certainty": certainty, "created_at": at}           # type: ignore[typeddict-item]
+        self.store.add_context(ctx)
+
+    def _fresh(self, at: str) -> str:
+        """이미 나간 리포트보다 뒤의 시각인지 본다."""
+        at, reports = stamp(at), self.store.reports()
+        if reports and at <= reports[-1]["feedback_at"]:
+            raise FlowError(f"{at} 은(는) 이미 나간 리포트({reports[-1]['feedback_at']})보다 앞선다")
+        return at
+
+    def _need(self, *phases: str) -> None:
+        if self.store.phase not in phases:
+            raise FlowError(f"지금 단계({self.store.phase})에서는 할 수 없다. 필요한 단계: {', '.join(phases)}")
+
+
+def _day(at: str) -> dt.date:
+    return dt.date.fromisoformat(at[:10])

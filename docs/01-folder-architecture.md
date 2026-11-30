@@ -39,7 +39,8 @@ Multi_agent_project/
 │  ├─ agent/                 # A: 에이전트 흐름 (LangGraph)
 │  ├─ baseline/              # 싱글 에이전트 기준선 + 비교 하네스 (docs/10, 담당 임시 C)
 │  ├─ data/                  # B: 사용자 데이터·계산
-│  └─ demo/                  # C: 데모 거래 생성기 (통합 거래내역, personas/*.toml)
+│  ├─ demo/                  # C: 데모 거래 생성기 (통합 거래내역, personas/*.toml)
+│  └─ coach/                 # 마이데이터 통합 전제 + 매일 코멘트 흐름 (types·store·engine·brains·service·sim)
 ├─ app/                      # C: 웹 UI
 ├─ tests/                    # pytest (가짜 LLM, 네트워크 없음. 데모 데이터: test_demo_data·test_demo_live_period·test_demo_publish)
 ├─ eval/                     # B: 평가셋·채점 기록
