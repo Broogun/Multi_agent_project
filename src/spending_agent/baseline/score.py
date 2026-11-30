@@ -13,7 +13,8 @@
   기댓값(expected_feedback_effect: 습관 지출을 확률 × 평균 금액으로 바꾼 값). 실제 거래 값은 참고로 같이 남긴다
 - 비용: LLM 호출 수, 토큰, 시간
 - 온보딩 보고서: 월 남는 돈(수입 − 지출)을 정답(facts.cashflow)과 비교. 할부를 결제한 달에 전액으로 본 값과 회차로 나눈 값
-  중 가까운 쪽과 견주고, 오차가 월 수입의 10% 안이면 맞은 것으로 본다. 수입·지출을 내역에서 걸러 내는 것은 에이전트 몫이다.
+  중 가까운 쪽과 견주고, 오차가 max(정답 남는 돈의 10%, 10,000원) 안이면 맞은 것으로 본다 (261130 변경: 예전 기준인
+  월 수입의 10%는 P1 에서 233,000원까지 허용해 남는 돈의 절반 가까이 틀려도 통과였다). 걸러 내는 것은 에이전트 몫이다.
 - 목표: 목표안을 냈는지, 유저가 고친 칸, 목표 질문(about = goal / goal_flex 숨은 사실)을 했는지, 만든 목표의 필요 월 저축액.
 - 목표 달성: 만든 목표 기준 끝난 달의 부족분(필요 − 진척, 기댓값)을 ②와 ③에서 비교한 메운 비율과 목표 궤도 여부.
 
@@ -85,7 +86,8 @@ def match_issues(agent_issues: list[dict], items: dict[str, dict]) -> dict[str, 
     return found
 
 
-REPORT_TOLERANCE = 0.1   # 월 남는 돈 오차 / 월 평균 수입
+REPORT_TOLERANCE = 0.1      # 월 남는 돈 오차 / |정답 월 남는 돈|
+REPORT_TOLERANCE_MIN = 10000   # 남는 돈이 0 근처·음수여도 이만큼은 허용 (원, 구독 하나 정도의 차이)
 
 
 def score_report(fb: dict | None, truth: dict) -> dict:
@@ -99,15 +101,19 @@ def score_report(fb: dict | None, truth: dict) -> dict:
     basis = min(bases, key=lambda b: abs(agent - bases[b]["avg_net"]))
     t = bases[basis]
     err = abs(agent - t["avg_net"])
-    ratio = round(err / t["avg_income"], 3) if t["avg_income"] else None
+    tol = max(REPORT_TOLERANCE_MIN, round(abs(t["avg_net"]) * REPORT_TOLERANCE))
+    ratio = round(err / abs(t["avg_net"]), 3) if t["avg_net"] else None
+    income_ratio = round(err / t["avg_income"], 3) if t["avg_income"] else None      # 예전 기준 (참고)
     by_month = {m["month"]: m["net"] for m in t["months"]}
     months = [{"month": m.get("month"), "leftover": m.get("leftover"), "truth": by_month.get(m.get("month")),
                "error": abs(m["leftover"] - by_month[m["month"]])}
               for m in rep.get("months", []) if isinstance(m, dict) and m.get("month") in by_month
               and isinstance(m.get("leftover"), (int, float))]
     return {"given": True, "monthly_leftover": agent, "truth": t["avg_net"], "basis": basis, "error": err,
-            "error_ratio": ratio, "ok": ratio is not None and ratio <= REPORT_TOLERANCE, "months": months,
-            "calc": f"|{agent:,} − {t['avg_net']:,}| = {err:,} ÷ 월 평균 수입 {t['avg_income']:,} = {ratio}"}
+            "error_ratio": ratio, "error_ratio_income": income_ratio, "tolerance": tol, "ok": err <= tol,
+            "months": months,
+            "calc": (f"|{agent:,} − {t['avg_net']:,}| = {err:,} (허용 max({REPORT_TOLERANCE:g} × |{t['avg_net']:,}|, "
+                     f"{REPORT_TOLERANCE_MIN:,}) = {tol:,})")}
 
 
 def score_goal(run: dict, p: dict, truth: dict) -> dict:
