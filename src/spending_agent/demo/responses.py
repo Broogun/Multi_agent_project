@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import copy
 import datetime as dt
+from collections.abc import Callable
 
 from spending_agent.demo.generator import (
     _active,
@@ -263,6 +264,15 @@ def _change(items: list[dict], tag: str, start: dt.date, factor: float, hold_day
         items.append({"from": hold_end + DAY, "until": FOREVER, "factor": 1 - (1 - factor) * keep_after, "tag": tag})
 
 
+def _end_before(rules: list[dict], same: Callable[[dict], bool], start: dt.date) -> None:
+    """같은 규칙을 다시 받으면 앞 규칙을 start 전날로 끝낸다. 지우면 이미 지난 거래가 바뀐다 (_change 와 같은 방식)."""
+    for r in [r for r in rules if same(r)]:
+        if r["from"] >= start:
+            rules.remove(r)
+        else:
+            r["until"] = min(r.get("until", FOREVER), start - DAY)
+
+
 def _habit(q: dict, habit_id: str) -> dict:
     return next(h for h in q["habits"] if h["id"] == habit_id)
 
@@ -300,13 +310,14 @@ def apply(p: dict, accepted: list[dict]) -> dict:
                         rule.setdefault("amount_by_month", {})[ym] = (old + acc["amount"] if eff["change"] == "add"
                                                                        else eff["amount"])
             elif "new_monthly" in eff:                 # 새 정기 이체 (다시 받으면 새 금액으로)
-                q["monthly"] = [m for m in q["monthly"] if m["id"] != eff["new_monthly"]]
+                _end_before(q["monthly"], lambda m, key=eff["new_monthly"]: m["id"] == key, start)
                 q["monthly"].append({"id": eff["new_monthly"], "kind": "transfer_out", "day": eff["day"],
                                      "amount": acc["amount"], "category": eff["category"], "from": start,
                                      "hours": eff.get("hours", [9, 12])})
             elif "cap" in eff:
-                q["caps"] = [c for c in q.get("caps", []) if c["category"] != eff["cap"]]
-                q["caps"].append({"category": eff["cap"], "from": start, "amount": acc["amount"]})
+                caps = q.setdefault("caps", [])
+                _end_before(caps, lambda c, key=eff["cap"]: c["category"] == key, start)
+                caps.append({"category": eff["cap"], "from": start, "amount": acc["amount"]})
             elif "reimburse" in eff:
                 if not any(x["habit"] == eff["reimburse"] for x in q.get("reimbursements", [])):
                     q.setdefault("reimbursements", []).append(
