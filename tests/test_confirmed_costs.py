@@ -100,7 +100,7 @@ def test_unknown_own_cost_does_not_call_external_plan_search():
         {"category": "휴대폰", "charges": [{"amount": 132000}]}]}}}]
     out = agent._c_compare_plans(ctx, Board(), {"activities": ["sns_web"], "lines": 4})
     assert out["status"] == "needs_info" and not out["ok"]
-    assert called == [] and agent.memory.get("plan_check") is None
+    assert called == [] and agent.memory["plan_check"]["status"] == "질문 대기"     # 쿨다운이 아니라 다음에 다시 확인
 
 
 def test_same_amount_for_multiple_outflows_in_one_month_is_ambiguous():
