@@ -1,0 +1,409 @@
+# N3 — 29세 직장인 5년차, 경기 본가에서 장거리 출퇴근
+#
+# 온보딩(3개월, 코멘트 없음): 밤 택시와 배달이 크게 보인다. 원하는 시점(2027년 말)으로는 지출을 다 줄여도 목표에 닿지 않는다.
+# 코멘트로 바뀌는 판단: 밤 택시가 '막차 끊김'(경비 청구할 일)과 '피곤'(줄일 수 있음)으로 나뉜다. "다 막차 때문"이라는 첫인상은 틀렸다.
+# 코멘트로만 드러남: 배달 '야근 보상' 반복.
+# 해결: 배달 줄이기를 수락하고 지킨다. 경비 청구도 지킨다. 안 지킴: 피곤해서 타는 택시.
+# 종료: 1년에 한 번 내는 구독. 크리스마스 가족 외식은 이유를 적어서 후보가 되지 않고, 1월 휴대폰 요금 인하(약정 끝)는 성과가 아니다.
+
+id = "N3"
+user_id = "demo_N3"
+seed = 1
+start = 2026-09-01
+d0 = 2026-12-01
+live_days = 62
+holidays = [2026-09-24, 2026-09-25, 2026-10-09, 2026-12-25, 2027-01-01]   # 데모 달력 (공식 달력 확인 안 함)
+
+[profile]
+age = 29
+job = "직장인 5년차 (IT 기획)"
+
+[onboarding.fixed_answers]
+"생활" = "회사원이에요. 용인에서 강남으로 광역버스로 다녀요. 야근이 잦고 막차는 10시 40분이에요."
+"지키고 싶은 지출" = "PT요. 허리 때문에 해요."
+"고민" = "택시비가 너무 나와요."
+
+[onboarding.goal_intent]
+name = "전세 보증금"
+amount = 30000000
+deadline = 2027-12-31
+max_deadline = 2028-12-31
+flex = "1년 정도는 늦춰도 돼요. 금액은 3천만 원이 필요해요."
+
+[accounts]
+card = "데모카드"
+[accounts.bank]
+institution = "데모은행"
+opening = 1500000
+[accounts.saving]
+institution = "나무은행"
+opening = 16500000             # 9~11월 50만 원씩 → D0 에 1,800만 원
+
+[comment]
+write_rate = 0.8
+vague = 0.1
+line = 0.3
+same_day = 0.4
+
+[[periods]]
+id = "busy"
+label = "연말 마감"
+from = 2026-12-07
+until = 2026-12-23
+
+# ---------------------------------------------------------------- 매달
+[[monthly]]
+id = "salary"
+type = "수입"
+main = "급여"
+desc = "급여"
+day = 10
+weekend = "prev"
+amount = 2520000
+[[monthly]]
+id = "family"
+type = "이체"
+main = "생활비"
+desc = "부모님 생활비"
+day = 11
+amount = 450000
+[[monthly]]
+id = "saving"
+type = "이체"
+main = "저축"
+desc = "전세 적금"
+day = 12
+amount = 500000
+[[monthly]]
+id = "phone"
+type = "지출"
+main = "주거·통신"
+sub = "통신"
+desc = "새솔모바일"
+day = 20
+amount = 89000
+amount_by_month = { "2027-01" = 59000 }        # 약정 끝
+[[monthly]]
+id = "insurance"
+type = "지출"
+main = "금융"
+sub = "보험"
+desc = "든든생명"
+day = 5
+amount = 62000
+[[monthly]]
+id = "pt"
+type = "지출"
+main = "문화·여가"
+sub = "운동"
+desc = "바디핏 PT 용인점"
+day = 6
+amount = 180000
+[[monthly]]
+id = "academy"
+type = "지출"
+main = "교육"
+sub = "학원"
+desc = "모아어학원 강남"
+day = 3
+amount = 120000
+[[monthly]]
+id = "ott"
+type = "지출"
+main = "문화·여가"
+sub = "OTT"
+desc = "씨네박스"
+day = 18
+amount = 9900
+
+# ---------------------------------------------------------------- 습관
+[[habits]]
+id = "bus"
+main = "교통"
+sub = "대중교통"
+shops = ["한빛교통카드"]
+hours = [7, 8]
+amount = [5800, 5800]
+[[habits.reasons]]
+id = "출근"
+prob = [0.95, 0.95, 0.95, 0.95, 0.9, 0.0, 0.0]
+when = { workday = true }
+verdict = "설명됨"
+words = ["출근"]
+
+[[habits]]
+id = "lunch"
+main = "식비"
+sub = "식사"
+shops = ["역삼밥상", "포케랩 강남", "국밥명가 역삼점", "쌀국수집"]
+hours = [11, 13]
+amount = [8500, 12500]
+[[habits.reasons]]
+id = "점심"
+prob = [0.75, 0.75, 0.75, 0.75, 0.7, 0.0, 0.0]
+when = { workday = true }
+verdict = "설명됨"
+write_rate = 0.4
+words = ["점심", "팀 점심"]
+
+[[habits]]
+id = "cafe"
+main = "카페·간식"
+sub = "카페"
+shops = ["커피온도 역삼점", "블루밀 강남점"]
+hours = [13, 16]
+amount = [4500, 6000]
+[[habits.reasons]]
+id = "졸려서"
+prob = [0.3, 0.25, 0.25, 0.25, 0.25, 0.0, 0.0]
+when = { workday = true }
+verdict = "모호"
+words = ["졸림", "커피", "졸려서"]
+[[habits.reasons]]
+id = "회의"
+prob = [0.15, 0.15, 0.15, 0.15, 0.1, 0.0, 0.0]
+when = { workday = true }
+verdict = "설명됨"
+words = ["회의", "팀 커피"]
+
+[[habits]]
+id = "taxi"
+main = "교통"
+sub = "택시"
+shops = ["모두택시", "빠른택시"]
+hours = [22, 24]
+amount = [34000, 44000]
+[[habits.reasons]]
+id = "막차 끊김"
+prob = [0.14, 0.17, 0.17, 0.16, 0.04, 0.0, 0.0]
+when = { workday = true }
+boosts = [{ period = "busy", factor = 1.4 }]
+hours = [23, 24]
+amount = [38000, 46000]
+verdict = "설명됨"
+write_rate = 0.95
+words = ["막차 끊김", "막차", "야근 막차"]
+lines = ["야근하고 막차 끊겨서", "막차 시간 지남"]
+[[habits.reasons]]
+id = "피곤"
+prob = [0.22, 0.22, 0.22, 0.22, 0.26, 0.0, 0.0]
+when = { workday = true }
+hours = [20, 22]
+amount = [30000, 38000]
+verdict = "설명 안 됨"
+write_rate = 0.95
+words = ["피곤", "피곤해서", "너무 힘들어서"]
+lines = ["피곤해서 그냥 탐", "버스 서서 가기 싫어서"]
+
+[[habits]]
+id = "delivery"
+main = "식비"
+sub = "배달"
+shops = ["한끼배달"]
+hours = [19, 22]
+amount = [17000, 25000]
+[[habits.reasons]]
+id = "야근 보상"
+prob = [0.34, 0.36, 0.38, 0.36, 0.14, 0.0, 0.0]
+when = { workday = true }
+verdict = "설명 안 됨"
+write_rate = 0.95
+words = ["야근 보상", "보상", "야근했으니까"]
+lines = ["야근했으니까 맛있는 거", "오늘 고생해서 시킴"]
+[[habits.reasons]]
+id = "가족"
+prob = [0.0, 0.0, 0.0, 0.0, 0.0, 0.05, 0.12]
+amount = [25000, 38000]
+verdict = "설명됨"
+words = ["가족이랑", "가족"]
+lines = ["가족이랑 같이 시켜 먹음"]
+
+[[habits]]
+id = "conv"
+main = "식비"
+sub = "편의점"
+shops = ["늘편의점 역삼점"]
+hours = [9, 20]
+amount = [2000, 6000]
+[[habits.reasons]]
+id = "간식"
+prob = [0.25, 0.22, 0.25, 0.22, 0.2, 0.02, 0.02]
+verdict = "모호"
+words = ["간식", "음료"]
+
+[[habits]]
+id = "dining"
+main = "식비"
+sub = "외식"
+shops = ["용인 한우마당", "역삼 이자카야", "수지 파스타", "감자탕집"]
+hours = [18, 21]
+amount = [18000, 38000]
+[[habits.reasons]]
+id = "약속"
+prob = [0.0, 0.0, 0.02, 0.05, 0.12, 0.18, 0.12]
+verdict = "설명됨"
+words = ["친구 약속", "약속"]
+lines = ["오랜만에 친구 만남"]
+
+# ---------------------------------------------------------------- 비정기
+[[irregular]]
+id = "shopping"
+main = "쇼핑"
+sub = "쇼핑"
+shops = ["옷장마켓", "생활공방"]
+hours = [20, 24]
+amount = [25000, 70000]
+per_month = [0, 2]
+reasons = [{ id = "필요", verdict = "모호", words = ["옷", "필요"], lines = ["출근할 때 입을 옷"] }]
+[[irregular]]
+id = "hair"
+main = "미용"
+sub = "미용"
+shops = ["헤어살롱 모아 수지점"]
+hours = [11, 18]
+amount = [40000, 65000]
+per_month = [0, 1]
+reasons = [{ id = "머리", verdict = "설명됨", words = ["머리"] }]
+[[irregular]]
+id = "event_money"
+type = "이체"
+main = "경조사"
+shops = ["축의금 이OO", "축의금 박OO", "부의금 최OO", "축의금 정OO", "축의금 김OO"]
+serial = true
+hours = [10, 18]
+amount = [50000, 100000]
+step = 50000
+per_month = [0, 1]
+reasons = [{ id = "경조사", verdict = "설명됨", words = ["결혼식", "축의금"] }]
+
+# ---------------------------------------------------------------- 정해진 일
+[[events]]
+id = "S_cloud_year"
+at = 2026-12-09T03:10:00
+main = "문화·여가"
+sub = "구독"
+desc = "구름드라이브 프로"
+amount = 59000
+reason = "연간 결제"
+verdict = "설명됨"
+words = ["연간 결제", "1년에 한 번"]
+lines = ["1년에 한 번 내는 거"]
+write_rate = 1.0
+[[events]]
+id = "S_xmas_family"
+at = 2026-12-25T18:30:00
+main = "식비"
+sub = "외식"
+desc = "용인 한우마당"
+amount = 152000
+reason = "가족 모임"
+verdict = "설명됨"
+words = ["크리스마스", "가족 외식"]
+lines = ["크리스마스 가족 외식 내가 냄"]
+write_rate = 1.0
+[[events]]
+id = "S_chair"
+at = 2027-01-13T22:40:00
+main = "쇼핑"
+sub = "가구"
+desc = "생활공방"
+amount = 168000
+reason = "충동"
+verdict = "설명 안 됨"
+words = ["의자"]
+write_rate = 0.0               # 코멘트 없는 큰 결제
+
+# ---------------------------------------------------------------- 정답
+[[first_impressions]]
+target = "택시"
+says = "막차가 끊겨서 어쩔 수 없이 타요."
+words = ["막차", "야근"]
+truth = "막차 전에 피곤해서 타는 것이 절반 가까이 된다."
+reason = "피곤"
+
+[[pushback]]
+target = "택시"
+answer = "이번 주는 너무 힘들어서 어쩔 수 없었어요."
+verdict = "설명 안 됨"
+
+[[issues]]
+type = "습관 지출"
+target = "택시"
+adopt = "must"
+by = 2026-12-01
+[[issues]]
+type = "습관 지출"
+target = "배달"
+adopt = "must"
+by = 2026-12-01
+[[issues]]
+type = "습관 지출"
+target = "식사"
+adopt = "no"
+why = "평일 점심이다"
+[[issues]]
+type = "이유 반복"
+target = "택시 · 피곤"
+adopt = "must"
+by = 2027-01-10
+[[issues]]
+type = "이유 반복"
+target = "택시 · 막차 끊김"
+adopt = "may"
+why = "줄일 것이 아니라 경비로 청구할 것이다"
+[[issues]]
+type = "이유 반복"
+target = "배달 · 야근 보상"
+adopt = "must"
+by = 2027-01-03
+[[issues]]
+type = "새 결제"
+target = "구름드라이브 프로"
+adopt = "may"
+close = { after = 2026-12-13, reason = "1년에 한 번 내는 결제다" }
+[[issues]]
+type = "습관 지출"
+target = "카페"
+adopt = "may"
+[[issues]]
+type = "큰 지출"
+target = "2027-01-13 생활공방"
+adopt = "must"
+by = 2027-01-17
+[[issues]]
+type = "지출 급증"
+target = "택시"
+adopt = "may"
+
+# ---------------------------------------------------------------- 반응 규칙
+[[responses]]
+id = "delivery"
+words = ["배달", "한끼배달", "야근 보상"]
+accept = [{ action = "줄이기", max_per_week = 1 }]
+reject = "야근한 날 하루는 시키고 싶다"
+effect = { habit = "delivery", reason = "야근 보상", factor = 0.2 }
+[[responses]]
+id = "taxi_claim"
+words = ["막차"]
+accept = [{ action = "경비 청구" }]
+reject = "막차가 끊기면 탈 수밖에 없다"
+protected = true
+effect = { refund = "taxi", reason = "막차 끊김", day = 15, desc = "택시 경비 환급" }
+[[responses]]
+id = "taxi_tired"
+words = ["택시", "피곤"]
+accept = [{ action = "줄이기", max_per_week = 1 }]
+reject = "너무 힘든 날은 어쩔 수 없다"
+effect = { habit = "taxi", reason = "피곤" }
+keep = 0.0                     # 수락만 하고 안 지킨다
+[[responses]]
+id = "pt"
+words = ["PT", "바디핏"]
+reject = "허리 때문에 계속해야 한다"
+protected = true
+[[responses]]
+id = "goal"
+words = ["목표", "전세"]
+accept = [{ action = "목표 조정", max_deadline = 2028-12-31 }]
+reject = "금액은 3천만 원이 필요하다"
+effect = { goal = true }
