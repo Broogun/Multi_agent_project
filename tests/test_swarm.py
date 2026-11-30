@@ -773,7 +773,8 @@ def test_duo_runs_with_advisor_then_manager():
         return _call("respond_to_user", {"message": "확인했어요."})
 
     rec = dataclasses.asdict(run("P1", DuoAgent(ScriptedLLM(policy)), D(2026, 12, 6)))
-    assert roles == ["advisor", "manager"]
+    k = roles.index("manager")                                       # 게이트가 되돌리면 같은 역할이 한 번 더 응답한다
+    assert set(roles[:k]) == {"advisor"} and set(roles[k:]) == {"manager"}
     assert all(f["output"]["message"] == "확인했어요." for f in rec["feedbacks"])
     assert all(not any(t["name"].startswith("handoff_to_") for t in f["tools"]) for f in rec["feedbacks"])
 
@@ -824,3 +825,152 @@ def test_duo_flags_due_charges_and_onboarding_allows_only_due_cancel():
     b2.precomputed = b.precomputed
     b2.issues = {"x": {"target": "무비온 OTT", "status": "새로 생김"}}
     assert "결제 임박: 무비온 2026-12-03" in agent._gate(ctx, b2, set())["error"]       # 제안 없으면 한 번 되돌림
+
+
+def test_duo_manager_compares_plans_with_code_numbers_and_attribution():
+    from spending_agent.agent.duo import DuoAgent
+    from spending_agent.search import smartchoice
+    outs = []
+
+    def policy(system, transcript, tools):
+        if not tools:
+            return _understand_reply()
+        if "(advisor)" in system:
+            return _call("respond_to_user", {"message": "확인했어요."})
+        done = tool_outputs(transcript)
+        if not done:
+            return _call("compare_plans", {"activities": ["sns_web"], "outside": "1h", "wifi": "half"})
+        if len(done) == 1:
+            return _call("compare_plans", {"activities": ["sns_web"], "outside": "1h", "wifi": "half",
+                                           "shared": True, "reimbursed": 12345})
+        outs.extend(done)
+        return _call("respond_to_user", {"message": "요금제를 비교해 봤어요."})
+
+    rec = dataclasses.asdict(run("P1", DuoAgent(ScriptedLLM(policy)), D(2026, 12, 6)))
+    first, invented = outs[0], outs[1]
+    assert first["ok"] and first["own_cost_calc"].startswith("결제 132,000")          # 거래에서 찾은 통신비
+    assert first["spec"]["data_gb_min"] > 0 and first["status"] in ("saving", "current_cheaper", "no_match")
+    assert not invented["ok"] and "reimbursed" in invented["error"]                  # 지어낸 금액은 거부
+    weekly = rec["feedbacks"][1]
+    assert weekly["output"]["message"].endswith(smartchoice.ATTRIBUTION)
+    assert any(t["name"] == "compare_plans" for t in weekly["tools"])
+
+
+def test_duo_plan_compare_can_be_turned_off():
+    from types import SimpleNamespace
+
+    from spending_agent.agent.duo import DuoAgent
+    agent = DuoAgent(ScriptedLLM(lambda *a: Step()), plan_search=None)
+    out = agent._c_compare_plans(SimpleNamespace(tools=SimpleNamespace(log=[])), Board(), {})
+    assert not out["ok"] and "링크" in out["error"]
+
+
+def test_duo_advisor_uses_code_cashflow_for_report():
+    from spending_agent.agent.duo import DuoAgent
+    outs = []
+
+    def policy(system, transcript, tools):
+        if not tools:
+            return _understand_reply()
+        done = tool_outputs(transcript)
+        if not done:
+            return _call("cashflow_report", {"saving_amounts": [123456]})
+        if len(done) == 1:
+            return _call("cashflow_report", {"saving_amounts": [200000]})
+        if len(done) == 2:
+            r = done[1]
+            return _call("set_report", {"monthly_leftover": r["monthly_leftover"],
+                                        "months": [{k: m[k] for k in ("month", "income", "spending", "leftover")}
+                                                   for m in r["months"]]})
+        outs.extend(done)
+        return _call("respond_to_user", {"message": "보고서를 만들었어요."})
+
+    rec = dataclasses.asdict(run("P1", DuoAgent(ScriptedLLM(policy)), ONBOARD))
+    assert not outs[0]["ok"] and "200,000" in outs[0]["error"]           # 없는 출금 금액은 거부
+    assert outs[1]["monthly_leftover"] == 226567 and outs[2]["ok"]       # 코드 계산값은 set_report 통과
+    assert rec["feedbacks"][0]["output"]["report"]["monthly_leftover"] == 226567
+
+
+def test_duo_plan_check_signal_nudges_once_then_waits():
+    from spending_agent.agent.duo import DuoAgent
+    replies = []
+
+    def policy(system, transcript, tools):
+        if not tools:
+            return _understand_reply()
+        replies.append([o for o in tool_outputs(transcript) if o.get("error")])
+        return _call("respond_to_user", {"message": "확인했어요."})
+
+    agent = DuoAgent(ScriptedLLM(policy))
+    run("P1", agent, D(2026, 12, 13))
+    nudges = [e for r in replies for e in r if "요금제 점검 후보" in e["error"]]
+    assert len(nudges) == 1                                   # 12/6 에 한 번만 (12/13 은 8주 안이라 조용)
+    assert agent.memory["plan_check"] == {"date": "2026-12-06", "status": "권유"}
+    assert DuoAgent(ScriptedLLM(policy), plan_search=None)._plan_signal(None) is None    # 비교를 끄면 신호도 없음
+
+
+def _rows_ctx(today, kind, rows):
+    from types import SimpleNamespace
+    return SimpleNamespace(today=today, kind=kind, next_feedback=None,
+                           tools=SimpleNamespace(view=SimpleNamespace(rows=rows), log=[]))
+
+
+def _row(date, kind, cat, amount, name="x"):
+    return {"날짜": date, "타입": kind, "대분류": cat, "소분류": "", "내용": name, "금액": amount, "결제수단": ""}
+
+
+def test_duo_weekly_budget_and_month_surplus_by_code():
+    from spending_agent.agent.duo import DuoAgent
+    agent = DuoAgent(ScriptedLLM(lambda *a: Step()))
+    rows = [_row("2026-11-25", "수입", "급여", 2000000), _row("2026-11-05", "지출", "식비", -600000, "식당"),
+            _row("2026-11-03", "지출", "문화·여가", -10000, "OTT"),                      # 반복결제는 변동 지출에서 뺀다
+            _row("2026-12-02", "지출", "식비", -70000, "식당"), _row("2026-12-25", "수입", "급여", 2000000),
+            _row("2026-12-20", "지출", "식비", -300000, "식당")]
+    rec = {"recurring": [{"merchant": "OTT"}]}
+    w = agent._weekly_budget(_rows_ctx("2026-12-06", "weekly", rows), rec, 1500000)
+    # 11월 남는 돈 1,390,000 → 모자란 월 금액 110,000. 변동 지출 600,000 → (600,000 − 110,000) × 7 / 30 ≈ 114,300
+    assert w["이번 주 목표"] == 114300 and w["지난 7일 변동 지출"] == 70000 and w["남거나 넘은 돈"] == 44300
+    s = agent._month_surplus(_rows_ctx("2026-12-31", "monthly", rows), rec, 1500000)
+    assert s["이번 달 남는 돈"] == 1630000 and s["더 모을 수 있는 돈"] == 130000             # 2,000,000 − 370,000 − 1,500,000
+    assert agent._month_surplus(_rows_ctx("2026-12-31", "monthly", rows), rec, 1700000) is None
+    assert agent._month_surplus(_rows_ctx("2026-12-27", "weekly", rows), rec, 1500000) is None
+
+
+def test_duo_compare_plans_rejects_empty_usage_and_hints_settlement():
+    from spending_agent.agent.duo import DuoAgent
+    outs = []
+
+    def policy(system, transcript, tools):
+        if not tools:
+            return _understand_reply()
+        if "(advisor)" in system:
+            return _call("respond_to_user", {"message": "확인했어요."})
+        done = tool_outputs(transcript)
+        steps = [{"activities": [], "measured_gb_monthly": 0},
+                 {"activities": ["sns_web"], "outside": "1h", "wifi": "half", "shared": True},
+                 {"activities": ["sns_web"], "outside": "1h", "wifi": "half", "shared": True, "reimbursed": 99000,
+                  "contract_left_months": 0}]
+        if len(done) < len(steps):
+            return _call("compare_plans", steps[len(done)])
+        outs.extend(done)
+        return _call("respond_to_user", {"message": "확인했어요."})
+
+    run("P1", DuoAgent(ScriptedLLM(policy)), D(2026, 12, 6))
+    empty, hinted, done = outs[:3]
+    assert empty["status"] == "needs_info" and "지어내지" in empty["error"]           # 실측 0GB 는 답이 아니다
+    assert hinted["settlement_candidate"]["monthly"] == 99000                       # 33,000 × 3건이 매달
+    assert done["ok"] and done["own_cost"] == 33000                                 # 후보 금액은 계산값으로 인정
+
+
+def test_duo_onboarding_due_nudge_without_issue():
+    from types import SimpleNamespace
+
+    from spending_agent.agent.duo import DuoAgent
+    agent = DuoAgent(ScriptedLLM(lambda *a: Step()))
+    agent._today = "2026-12-01"
+    b = Board()
+    b.precomputed = {"결제 임박": [{"merchant": "무비온", "next_date": "2026-12-03"}]}
+    ctx = SimpleNamespace(kind="onboarding", today="2026-12-01", tools=SimpleNamespace(log=[]))
+    assert "무비온 2026-12-03" in agent._gate(ctx, b, set())["error"]               # 쟁점이 없어도 가입 때는 되돌림
+    weekly = SimpleNamespace(kind="weekly", today="2026-12-06", tools=SimpleNamespace(log=[]))
+    assert agent._gate(weekly, Board(), set()) is None

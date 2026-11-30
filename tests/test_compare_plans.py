@@ -1,0 +1,49 @@
+from test_smartchoice import FAKE
+
+from spending_agent.search import smartchoice as sc
+from spending_agent.search.compare_plans import compare, own_cost
+
+RESULT = sc.parse(FAKE)            # 가짜플랜 15 (47,000·15GB·400kbps), 8 청년 (37,000·8GB), 26 (55,000·26GB·1Mbps), 무제한 69,000
+SPEC_10 = {"data_gb_min": 10, "throttle_mbps_min": None}
+
+
+def test_p1_family_bundle_compares_own_share_not_card_charge():
+    # P1: 가족결합 4회선 132,000원을 대표결제, 3명이 33,000원씩 돌려준다 → 본인 몫 33,000원
+    c = compare({"charged": 132000, "reimbursed": 99000, "shared": True, "contract_left_months": 0}, RESULT, SPEC_10)
+    assert c["own_cost"] == 33000 and "132,000 − 돌려받는 돈 99,000" in c["own_cost_calc"]
+    assert c["status"] == "current_cheaper" and c["candidates"] == []          # 3사 요금제가 더 비싸다
+    assert any("결합 할인" in x for x in c["needs_confirm"])
+    assert c["attribution"].startswith("[자료 출처: 스마트초이스") and "알뜰폰" in c["note"]
+
+
+def test_solo_user_saving_is_calculated_with_formula():
+    c = compare({"charged": 69000, "shared": False, "contract_left_months": 0}, RESULT, SPEC_10)
+    assert c["status"] == "saving"
+    first = c["candidates"][0]
+    assert first["name"] == "가짜플랜 15" and first["saving_monthly"] == 22000
+    assert first["calc"] == "본인 몫 69,000 − 가사 가짜플랜 15 47,000 = 월 22,000"
+    assert all(x["name"] != "가짜플랜 8 청년" for x in c["candidates"])         # 8GB 는 조건 미달
+
+
+def test_shared_without_amount_needs_info_and_lines_estimate():
+    c = compare({"charged": 132000, "shared": True}, RESULT, SPEC_10)
+    assert c["status"] == "needs_info" and c["own_cost"] is None
+    assert own_cost({"charged": 132000, "lines": 4})[0] == 33000
+
+
+def test_throttle_shortfall_goes_to_near_with_reason():
+    c = compare({"charged": 80000, "shared": False, "contract_left_months": 0}, RESULT,
+                {"data_gb_min": 10, "throttle_mbps_min": 3})
+    assert [x["name"] for x in c["candidates"]] == ["가짜 무제한"]              # 무제한은 속도 하한을 안 따진다
+    assert [x["name"] for x in c["near"]] == ["가짜플랜 15", "가짜플랜 26"]
+    assert "0.4Mbps < 필요 3Mbps" in c["near"][0]["why"]
+
+
+def test_api_error_is_passed_through_with_links_note():
+    c = compare({"charged": 50000, "shared": False}, sc.parse("<root><result_code>002</result_code></root>"), SPEC_10)
+    assert c["status"] == "error" and "10,000" in c["note"] and "알뜰폰" in c["note"]
+
+
+def test_small_saving_is_not_a_candidate():
+    c = compare({"charged": 49000, "shared": False, "contract_left_months": 0}, RESULT, SPEC_10)
+    assert c["status"] == "current_cheaper"                                    # 2,000원 차이는 후보 아님
