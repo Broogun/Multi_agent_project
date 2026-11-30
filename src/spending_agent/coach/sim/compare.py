@@ -183,7 +183,11 @@ def main(argv: list[str] | None = None) -> int:
         if (ROOT / "eval" / "runs").resolve() not in a.out.resolve().parents:
             ap.error("기록은 git 에 올라가지 않는 eval/runs 아래에만 둔다")
     spend = llms.Spend(a.max_usd, *a.price) if a.llm != "stub" else None
-    base = llms.Budget(llms.real(a.llm, a.model, a.effort), spend) if spend else None
+    try:
+        base = llms.Budget(llms.real(a.llm, a.model, a.effort), spend) if spend else None
+    except ProviderStop as e:
+        print(f"멈춤: {e}", file=sys.stderr)
+        return 1
     scores, runs, stopped = [], [], ""
     tag = ("-nocomment" if a.no_comments else "") + ("-planted" if a.plant else "") + (f"-{a.until}" if a.until else "")
     for cond, pid, n in jobs(a.conditions, a.persona, a.repeat):

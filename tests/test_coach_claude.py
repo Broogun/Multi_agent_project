@@ -197,8 +197,15 @@ def test_real_makes_the_chosen_provider(monkeypatch):
     monkeypatch.setattr(llms, "AnthropicMessages", lambda m, effort: made.append(("anthropic", m, effort)))
     monkeypatch.setattr(llms, "OpenAIResponses", lambda m: made.append(("openai", m)) or SimpleNamespace(model=m))
     monkeypatch.setattr(llms, "_openai_errors", lambda: (Boom,))
+    monkeypatch.setenv("OPENAI_API_KEY", "k")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
     llms.real("anthropic", "claude-x", "low")
     gpt = llms.real("openai", "gpt-x", "low")
+    monkeypatch.setenv("OPENAI_API_KEY", " ")
+    with pytest.raises(ProviderStop, match="OPENAI_API_KEY 가 비어"):
+        llms.real("openai", "gpt-x")
+    argv = ["--llm", "openai", "--model", "m", "--price", "1", "2", "--max-usd", "1", "--out", str(compare.ROOT / "eval/runs/x")]
+    assert compare.main(argv) == 1 and not (compare.ROOT / "eval/runs/x").exists()
     assert isinstance(gpt, Guard) and gpt.model == "gpt-x" and gpt.errors == (Boom,)
     assert made == [("anthropic", "claude-x", "low"), ("openai", "gpt-x")]
     with pytest.raises(ValueError, match="연결부가 없는"):
