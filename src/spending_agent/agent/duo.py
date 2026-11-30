@@ -80,7 +80,8 @@ DUO_ROLE = {
 ① 작업판의 '규칙 전처리'로 거래 함정(카드대금·충전·정산 입금·환불)을 걷어내고 쟁점을 update_issue 로 정리한다.
 ② ask_user 로 꼭 필요한 것만 묻는다: 목표(무엇을 위해·얼마·언제까지)와 바꿀 여지(시점·금액), 목표 '용도 확인 필요'의
    정기 출금이 저축인지, 지키고 싶은 지출. 목표 대화 몫으로 질문 2개는 남겨 둔다.
-③ cashflow_report 로 달마다 남는 돈을 코드에게 계산받는다. 매달 나가는 이름 없는 출금(unknown_outflows) 중 유저가
+③ cashflow_report 로 달마다 남는 돈을 코드에게 계산받는다. 용도를 모르는 출금은 결과의 ask_targets 문구를 ask_user 의
+   target 으로 그대로 써서 묻는다 (금액·날짜가 없으면 답을 거래에 연결할 수 없다). 매달 나가는 이름 없는 출금(unknown_outflows) 중 유저가
    ask_user 로 금액과 저축 목적을 분명히 확인한 뒤 saving_amounts 로 넣어 다시 부른다. 그 결과의 달별 month·income·spending·leftover 와
    monthly_leftover 를 그대로 set_report 한다 (직접 다시 계산하지 않는다).
 ④ 유저가 말한 목표로 propose_goal (필요 월 저축액은 코드가 계산). 남는 돈으로 못 닿으면 유저가 말한 범위 안에서
@@ -113,6 +114,17 @@ def _next_charge(last: str) -> str:
     d = dt.date.fromisoformat(last)
     y, m = (d.year + 1, 1) if d.month == 12 else (d.year, d.month + 1)
     return dt.date(y, m, min(d.day, calendar.monthrange(y, m)[1])).isoformat()
+
+
+def _ask_targets(rows: list[dict], amounts) -> list[str]:
+    """용도를 물을 출금을 금액·날짜가 들어간 문구로 (답을 거래에 연결하려면 질문 대상에 둘 다 있어야 한다)."""
+    out = []
+    for amount in sorted(amounts, reverse=True):
+        days = sorted({int(r["날짜"][8:10]) for r in rows if r.get("타입") == "이체" and r.get("대분류") == "미분류"
+                       and -int(r["금액"]) == amount})
+        if days:
+            out.append(f"매달 {'·'.join(map(str, days))}일 {amount:,}원 출금")
+    return out
 
 
 PlanSearch = Callable[[smartchoice.PlanQuery], smartchoice.PlanResult]
@@ -193,10 +205,11 @@ class DuoAgent(SwarmAgent):
         known = self._confirm_savings(ctx)
         unconfirmed = set(asked) - set(known)
         if unconfirmed:
-            return {"ok": False, "status": "needs_info", "error": "저축이라는 사용자 확인 근거가 없다. ask_user 로 "
-                    "해당 출금의 금액과 저축 목적을 확인한 뒤 다시 계산하라: "
-                    + ", ".join(f"{x:,}원" for x in sorted(unconfirmed))}
+            return {"ok": False, "status": "needs_info", "ask_targets": _ask_targets(rows, unconfirmed),
+                    "error": "저축이라는 사용자 확인 근거가 없다. ask_user 의 target 을 ask_targets 문구 그대로 써서 "
+                             "해당 출금이 저축인지 확인한 뒤 다시 계산하라: " + ", ".join(f"{x:,}원" for x in sorted(unconfirmed))}
         rep_ = monthly_report(rows, ctx.today, sorted(set(asked) | ({*known} & allowed)))
+        rep_ = {**rep_, "ask_targets": _ask_targets(rows, allowed - set(known))}   # 아직 용도를 모르는 출금: 물을 문구
         ctx.tools.log.append({"name": "cashflow_report", "args": a,
                               "output": {"status": "ok", "value": rep_, "calc": {"avg": rep_["calc"],
                                          **{m["month"]: m["calc"] for m in rep_["months"]}},

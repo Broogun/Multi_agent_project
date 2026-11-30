@@ -125,3 +125,28 @@ def test_saved_confirmation_cannot_exclude_new_same_amount_outflows():
     ctx.tools.view.rows.append({"날짜": "2026-11-27", "타입": "이체", "대분류": "미분류", "금액": -200000})
     out = agent._c_cashflow_report(ctx, Board(), {"saving_amounts": [200000]})
     assert not out["ok"] and agent._savings() == []
+
+
+def test_later_sentence_without_amount_does_not_flip_saving():
+    # 리뷰 #33: "한 번도 빠진 적 없어요" 의 "없" 이 앞 문장의 "적금" 을 뒤집으면 안 된다
+    ctx = _ctx([{"target": "매달 26일 200,000원 출금", "question": "이건 뭔가요?", "answer": "적금이에요. 한 번도 빠진 적 없어요."}])
+    agent = _agent()
+    out = agent._c_cashflow_report(ctx, Board(), {"saving_amounts": [200000]})
+    assert out["ok"] and agent._savings() == [200000]
+
+
+def test_mixed_saving_and_negation_in_one_answer_stays_unconfirmed():
+    ctx = _ctx([{"target": "매달 26일 200,000원 출금", "question": "이건 뭔가요?", "answer": "적금이요. 아 근데 저축은 아니에요."}])
+    out = _agent()._c_cashflow_report(ctx, Board(), {"saving_amounts": [200000]})
+    assert not out["ok"] and out["status"] == "needs_info"
+
+
+def test_cashflow_gives_ask_targets_with_amount_and_day():
+    agent = _agent()
+    out = agent._c_cashflow_report(_ctx(), Board(), {})
+    assert out["ok"] and "매달 26일 200,000원 출금" in out["ask_targets"] and "매달 27일 650,000원 출금" in out["ask_targets"]
+    need = agent._c_cashflow_report(_ctx(), Board(), {"saving_amounts": [200000]})
+    assert need["ask_targets"] == ["매달 26일 200,000원 출금"]
+    # 그 문구로 물으면 답이 거래에 연결된다
+    ctx = _ctx([{"target": need["ask_targets"][0], "question": "이 돈은 뭔가요?", "answer": "여행 적금이에요."}])
+    assert agent._c_cashflow_report(ctx, Board(), {"saving_amounts": [200000]})["ok"]
