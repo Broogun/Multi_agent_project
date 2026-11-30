@@ -416,7 +416,7 @@ def test_verdict_needs_what_the_user_said():
     def verdict(evidence):
         return lambda board: Draft(message="m", verdicts=[{"issue_id": "I1", "reason": "비", "verdict": "인정", "evidence": evidence}])
 
-    sv = live(Brain(onboarding=Draft(message="m", adopt=[adopt()]),
+    sv = live(Brain(onboarding=Draft(message="m", adopt=[{**adopt(), "target": "식비"}]),
                     reviews=[verdict(["H1"]), verdict(["H1"]), verdict(["C1", "T1"])]))
     sv.add_day([row("T1", "2026-12-02")], "2026-12-02T21:00:00")
     sv.comment("T1", "비와서", "2026-12-06T21:30:00")

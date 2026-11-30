@@ -2,7 +2,7 @@
 
 - 고정 질문: 페르소나의 답.
 - 이유 질문: 3개월 내역에서 실제 이유의 비율대로 보기를 고른다. 낱말이 같거나 뜻이 비슷한 말(페르소나의 hints)이 들어 있으면 맞는 보기다.
-  맞는 보기가 하나도 없으면 가장 큰 이유 하나만 직접 적는다 (보기가 나쁠수록 정보가 더 들어오면 안 된다).
+  가장 큰 이유에 맞는 보기가 없으면 그것 하나만 직접 적는다 (보기가 나쁠수록 정보가 더 들어오면 안 되고, 큰 이유를 빼고 말하지도 않는다).
   틀린 첫인상이 있는 용도는 실제와 다르게 답한다 (본인이 그렇게 믿는다).
 - 확인 문장: 문장에 나온 이유가 본인이 믿는 것과 맞으면 "맞아요", 아니면 "아니에요". 이유가 없는 문장은 "맞아요".
   틀린 첫인상이 있는 용도는 실제와 다른 이유를 믿는다. 문장의 숫자는 코드가 낸 것이라 따지지 않는다.
@@ -53,15 +53,18 @@ class User:
         return any(w in option or option in w for w in words) or any(h in option for h in hints)
 
     def _choose(self, q: Question, spoken: list[tuple[list[str], list[str]]]) -> dict:
-        """spoken = 말하고 싶은 이유마다 (낱말, 비슷한 말). 보기에서 찾고, 하나도 없으면 첫 이유만 직접 적는다."""
+        """spoken = 말하고 싶은 이유마다 (낱말, 비슷한 말), 큰 것부터. 보기에서 찾고, 가장 큰 이유가 보기에 없으면 그것만 직접 적는다."""
         picks: list[str] = []
-        for words, hints in spoken:
+        free = ""
+        for n, (words, hints) in enumerate(spoken):
             opt = next((o for o in q["options"] if self.fits(o, words, hints)), None)
             if opt and opt not in picks:
                 picks.append(opt)
-        if not picks:
-            return {"choices": [], "text": spoken[0][0][0]}
-        return {"choices": picks if q["multi"] else picks[:1], "text": ""}
+            elif not opt and n == 0:
+                free = words[0]
+        if not q["multi"]:
+            return {"choices": [], "text": free} if free else {"choices": picks[:1], "text": ""}
+        return {"choices": picks, "text": free}
 
     def believes(self, q: Question) -> bool:
         """확인 문장에 나온 이유를 본인이 맞다고 여기나."""

@@ -26,6 +26,7 @@ from ..types import (
     VERDICTS,
     Board,
     Comment,
+    Issue,
     LedgerEntry,
     ReasonLabel,
     View,
@@ -206,6 +207,8 @@ def ledger_problems(d: Draft, board: Board) -> list[str]:
             bad.append(f"이유 판정은 {', '.join(VERDICTS)} 중 하나이고 이유는 이유 이름({LABEL_MAX}자까지)이어야 한다: {str(x.get('reason') or '')[:30]}")
         if not set(x.get("evidence") or []) & said or not set(x["evidence"]) <= ids:
             bad.append("이유 판정에는 코멘트나 답의 ID 가 있어야 한다")
+        elif x.get("issue_id") in known and not about(known[x["issue_id"]], x["evidence"], view):
+            bad.append(f"판정의 근거가 그 쟁점의 지출에 단 코멘트가 아니다: {x['issue_id']} {str(x.get('reason') or '')[:LABEL_MAX]}")
     seen = [(x.get("issue_id"), x.get("reason")) for x in d.verdicts]
     if len(seen) != len(set(seen)):
         bad.append("같은 쟁점·이유의 판정이 두 번 있다")
@@ -250,6 +253,14 @@ def with_own_states(d: Draft, board: Board) -> Board:
     n = d.tone_level or 1
     return dataclasses.replace(board, ledger=entries, follow_ups=[{**f, "state": state[f["proposal_id"]], "calc": ""} for f in board.follow_ups],
                                tone={"level": n, "name": NAMES[n], "rule": RULES[n], "why": [], "recent": []})
+
+
+def about(issue: Issue, evidence: list[str], view: View) -> bool:
+    """근거로 든 코멘트 중 그 쟁점의 지출에 단 것이 있나. 코멘트 없이 답만 들었으면 따지지 않는다."""
+    tx = {c["comment_id"]: c["tx_id"] for c in view.comments}
+    mine = {tx[e] for e in evidence if e in tx}
+    use = issue["target"].partition(SEP)[0]
+    return not mine or any(r["거래ID"] in mine and (use_of(r) == use or r["내용"] in issue["target"]) for r in view.rows)
 
 
 def good_context(x: dict, said: set[str]) -> bool:

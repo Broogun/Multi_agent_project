@@ -312,6 +312,9 @@ def test_verdicts_contexts_and_relabels(board):
     assert any("판정은" in x for x in ok(Draft(message="m", verdicts=[{**v, "reason": "가" * (gates.LABEL_MAX + 1)}]), board))
     assert ok(Draft(message="m", verdicts=[{**v, "reason": "가" * gates.LABEL_MAX}]), board) == []
     assert any("코멘트나 답" in x for x in ok(Draft(message="m", verdicts=[{**v, "evidence": ["H0"]}]), board))
+    taxi = {**v, "issue_id": "I2"}                                          # 배달의 코멘트를 택시 쟁점의 근거로
+    assert any("그 쟁점의 지출" in x for x in ok(Draft(message="m", verdicts=[taxi]), board))
+    assert ok(Draft(message="m", verdicts=[{**taxi, "evidence": ["Q4"]}]), board) == []           # 답만 들었으면 따지지 않는다
     c = {"text": "시험기간", "start": "2026-12-01", "end": "2026-12-18", "ref": "C1"}
     assert ok(Draft(message="m", contexts=[c, {**c, "ref": "Q1", "end": None}]), board) == []
     for change in ({"ref": "C99"}, {"text": ""}, {"text": "가" * 61}, {"start": "어제"}, {"start": None}, {"end": "곧"}, {"text": "試験"}):

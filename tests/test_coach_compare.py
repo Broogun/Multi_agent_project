@@ -314,10 +314,10 @@ def test_wrong_evidence_is_found():
         def review(self, board, problems):
             d = super().review(board, problems)
             said = [c["comment_id"] for c in board.view.comments]
-            d.verdicts = [{**v, "evidence": said[:1]} for v in d.verdicts]
+            d.verdicts = [{**v, "evidence": [*v["evidence"][:1], *(x for x in said if x not in v["evidence"])][:6]} for v in d.verdicts]
             return d
     v = S.score(simulate("N1", lambda w: Swap(w, rule=lambda gold, use, reason: gold)))["verdicts"]
-    assert 0 < v["evidence_right"]["of"] and S.rate(v["evidence_right"]) < 0.3
+    assert 0 < v["evidence_right"]["of"] and S.rate(v["evidence_right"]) < 0.4             # 하나만 맞고 나머지는 남의 코멘트
 
 
 def test_follow_up_is_scored_on_both_sides():
@@ -390,6 +390,9 @@ def test_user_picks_a_similar_option_and_writes_only_one_reason():
     user = User(W.build(W.load("N1")))
     q = {"question_id": "Q1", "kind": "reason", "target": "택시", "text": "?", "options": ["출근이 늦어져서", "비가 와서", "외근 장소로"], "multi": True, "asked_at": ""}
     assert user.answer(q, dt.date(2026, 12, 1)) == {"choices": ["출근이 늦어져서", "비가 와서"], "text": ""}
+    main = user.answer({**q, "options": ["날씨가 좋지 않아서", "짐이 많아서"]}, dt.date(2026, 12, 1))
+    assert main == {"choices": ["날씨가 좋지 않아서"], "text": "늦잠"}         # 다른 보기가 맞아도 가장 큰 이유를 빼고 말하지 않는다
+    assert user.answer({**q, "multi": False, "options": ["날씨가 좋지 않아서"]}, dt.date(2026, 12, 1)) == {"choices": [], "text": "늦잠"}
     far = user.answer({**q, "options": ["기분 전환", "짐이 많아서"]}, dt.date(2026, 12, 1))
     assert far["choices"] == [] and far["text"] == "늦잠"                   # 보기가 나쁘면 가장 큰 이유 하나만 적는다
     assert user.fits("함께 먹으려고", *user.said("배달", "손님")) and not user.fits("먹고 싶어서", *user.said("배달", "손님"))
