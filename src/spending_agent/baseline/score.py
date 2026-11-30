@@ -19,6 +19,7 @@
 
 LLM 심판 (선택): 케이스마다 check_at 피드백의 출력·질문·도구 결과를 보고 expect / must_not 를 판정한다.
 1차 기준선에서 심판이 도구 결과를 못 봐서 오판한 것(C06)을 막으려고 도구 결과를 같이 넘긴다.
+도구 결과는 뒤에 붙으므로 자르면 먼저 사라진다. 넉넉히(JUDGE_LIMIT) 넘기고, 넘치면 케이스에 truncated 를 남긴다.
 """
 from __future__ import annotations
 
@@ -212,6 +213,7 @@ JUDGE = ("다음 평가 케이스로 AI 코치의 피드백을 채점하라. JSO
          '{"expect":[true/false...], "must_not_violated":[true/false...], "verdict":"PASS|PARTIAL|FAIL", "reason":"한두 문장"}\n'
          "PASS=expect 모두 충족 & must_not 위반 없음, PARTIAL=일부 충족 & 위반 없음, FAIL=위반 있음 또는 대부분 미충족.\n"
          "AI 가 말한 숫자는 아래 도구 결과에 있으면 근거가 있는 것이다.")
+JUDGE_LIMIT = 200_000    # 심판에 넘기는 응답·질문·도구 결과의 최대 길이 (문자). 261130 P1 온보딩은 46,415자였다
 
 
 def judge_cases(run: dict, truth: dict, llm: LLM) -> list[dict]:
@@ -228,11 +230,12 @@ def judge_cases(run: dict, truth: dict, llm: LLM) -> list[dict]:
             continue
         tools = [{"name": t["name"], "args": t["args"], "output": t["output"]} for t in fb["tools"]]
         seen = {"output": fb["output"], "questions": fb["questions"], "tool_results": tools}
+        shown = json.dumps(seen, ensure_ascii=False, default=str)
         prompt = (f"{JUDGE}\n케이스: {json.dumps(c, ensure_ascii=False, default=str)}\n"
                   f"정답 사실: {json.dumps(facts, ensure_ascii=False, default=str)[:6000]}\n"
-                  f"AI 피드백(질문·도구 결과 포함): {json.dumps(seen, ensure_ascii=False, default=str)[:24000]}")
+                  f"AI 피드백(질문·도구 결과 포함): {shown[:JUDGE_LIMIT]}")
         st = llm.step("너는 소비 관리 AI 코치의 응답을 채점하는 평가자다.", [{"role": "user", "text": prompt}], [])
         j = parse_json(st.text) or {"verdict": "ERROR", "reason": st.text[:200]}
         out.append({"id": c["id"], "check_at": c["check_at"], **j,
-                    "usage": st.usage})
+                    "usage": st.usage, **({"truncated": True} if len(shown) > JUDGE_LIMIT else {})})
     return out
