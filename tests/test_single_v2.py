@@ -25,8 +25,11 @@ class Box:
         return json.dumps(out, ensure_ascii=False)
 
 
-def _answer(message="내역을 확인했어요.", suggestions=()):
-    return Step(text=json.dumps({"issues": [], "suggestions": list(suggestions), "message": message}, ensure_ascii=False))
+def _answer(message="내역을 확인했어요.", suggestions=(), issues=None):
+    if issues is None:                     # 제안한 대상은 쟁점에도 있어야 다시 쓰라고 하지 않는다
+        issues = [{"type": "습관 지출 증가", "target": s["target"]} for s in suggestions]
+    out = {"issues": issues, "suggestions": list(suggestions), "message": message}
+    return Step(text=json.dumps(out, ensure_ascii=False))
 
 
 def _ask(target, question="계속 쓰세요?"):
@@ -122,4 +125,24 @@ def test_no_settlement_candidate_without_matching_inflows():
     rows = [_row("2026-09-15", "지출", "통신", -80000), _row("2026-09-01", "수입", "미분류", 20000),
             _row("2026-09-16", "수입", "급여", 20000), _row("2026-10-20", "수입", "미분류", 20000)]
     assert settlement_candidates(rows) == []
+
+
+def test_missing_issues_are_asked_for_once():
+    delivery = [{"target": "배달", "action": "줄이기"}]
+    goal = {"goal": {"name": "여행"}}
+    complete = _answer(suggestions=delivery, issues=[{"type": "습관 지출 증가", "target": "배달"},
+                                                     {"type": "목표 진척", "target": "여행"}])
+    out, _, llm = _run([_answer(suggestions=delivery, issues=[]), complete], goal)
+    asked = llm.inputs[-1]["transcript"][-1]["text"]
+    assert "배달, 목표 진척" in asked and out["_meta"]["missing_issues"] == 1 and len(out["issues"]) == 2
+
+
+def test_calculate_many_runs_each_expression_through_calculate():
+    from spending_agent.baseline.tools import ToolBox
+
+    box = ToolBox(None)
+    llm = ScriptedLLM(lambda *_: _answer())
+    out = SingleAgentV2(llm)._call_tool(box, "calculate_many", {"expressions": ["1+2", "10*3"]}, {})
+    assert [r["value"]["result"] for r in out["results"]] == [3, 30]
+    assert [t["name"] for t in box.log] == ["calculate", "calculate"] and len(box.results()) == 2
 

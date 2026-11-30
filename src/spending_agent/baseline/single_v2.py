@@ -7,6 +7,9 @@
 - 같은 질문: 지난 피드백에서 답을 받은 대상은 다시 묻지 않고 그 답을 돌려준다 (질문 한도를 쓰지 않는다).
   단, 그 대상의 제안을 유저가 수락한 뒤에는 진행 확인을 한 번 더 물을 수 있다.
 - 나눠 낸 결제 후보: 이름 없는 입금이 어느 결제의 정산일 수 있는지 코드가 찾아 알려 준다 (확정은 유저에게 묻는다).
+- 쟁점 빠뜨림: 제안한 대상과 목표 진척이 issues 에 없으면 다시 쓰게 한다.
+- 설명: 유저가 기록에 남긴 궁금증, 새로 시작된 결제, 확인할 수 없는 것을 메시지에서 말하게 한다.
+- 계산 여러 개를 한 번에: calculate_many (식마다 calculate 로 남아 숫자 검증 기준은 같다).
 - 같은 제안: 쿨다운 안의 제안은 빼게 하고, 남아 있으면 코드가 뺀다.
 
 LLM 하나를 두 가지 방식으로 부른다 (docs/10 §2).
@@ -48,6 +51,12 @@ FEEDBACK = """지금은 {kind} 시간이다. 도구로 내역을 확인하고, �
 - 월간: 한 달을 정리하고 목표 달성도를 도구 결과로 말한다.
 질문은 ask_user 로 하고, 이번 피드백에서 최대 {max_q}개다. 제안은 최대 3개, 크기 순서로 낸다.
 목표는 온보딩에서 유저가 만든 것이다 (유저 정보의 '목표'). 진척은 goal_progress 로 본다.
+계산이 여러 개면 calculate_many 로 한 번에 한다.
+issues 에는 제안하는 대상을 모두 쟁점으로 적고, 목표(안)가 있으면 '목표 진척' 쟁점도 적는다.
+message 에서 빠뜨리지 않는다:
+- 유저가 기록에 남긴 궁금증에는 답한다. 금액이 어떻게 나왔는지 물었으면 도구의 계산식을 그대로 보여 준다.
+- 온보딩 뒤 처음 보인 결제는 새로 시작됐다고 알리고 계속 쓸지 묻는다.
+- 도구가 내역으로 확인할 수 없다고 한 것은 그렇다고 말한다.
 쟁점 유형: {issue_types}
 쟁점 상태: {statuses}
 제안 행동: {actions}.
@@ -170,6 +179,13 @@ def settlement_candidates(rows: list[dict], limit: int = 5) -> list[dict]:
     return sorted(found[:limit], key=lambda c: c["paid_date"])
 
 
+CALC_MANY = {
+    "name": "calculate_many",
+    "description": "사칙연산 식 여러 개(최대 10개)를 한 번에 계산한다. 계산이 둘 이상이면 이걸 쓴다.",
+    "parameters": {"type": "object", "properties": {"expressions": {"type": "array", "items": {"type": "string"}}},
+                   "required": ["expressions"]}}
+
+
 def parse_json(text: str) -> dict | None:
     if not text or "{" not in text:
         return None
@@ -281,6 +297,11 @@ class SingleAgentV2:
         return None
 
     def _call_tool(self, tools, name: str, args: dict, meta: dict) -> dict:
+        if name == "calculate_many":          # 식마다 calculate 로 남겨 숫자 검증·채점이 원본과 같게 본다
+            expressions = args.get("expressions")
+            if not isinstance(expressions, list) or not expressions:
+                return {"ok": False, "error": "expressions 는 식 목록이다"}
+            return {"results": [tools.call("calculate", {"expression": str(e)}) for e in expressions[:10]]}
         if name == "ask_user":
             # 막은 질문은 도구 로그에 남지 않으므로 실행 기록(meta)에 따로 남긴다 (과하게 막았는지 사람이 본다)
             asked = {"target": args.get("target"), "question": args.get("question")}
@@ -294,6 +315,17 @@ class SingleAgentV2:
                                             "asked_on": past["asked_on"], "answer": past["user_answer"]})
                 return past
         return tools.call(name, args)
+
+    def _missing_issues(self, out: dict) -> list[str]:
+        """issues 에 빠진 것: 제안한 대상, 목표(안)가 있을 때의 목표 진척."""
+        issues = [i for i in out.get("issues") or [] if isinstance(i, dict)]
+        texts = [f"{i.get('target', '')} {i.get('summary', '')}" for i in issues]
+        missing = [str(s.get("target")) for s in out.get("suggestions") or []
+                   if isinstance(s, dict) and not self._cooling(s) and target_keys(s.get("target", ""))
+                   and not any(same_target(str(s.get("target")), t) for t in texts)]
+        if (self.memory["goal"] or out.get("goal_proposal")) and not any(i.get("type") == "목표 진척" for i in issues):
+            missing.append("목표 진척")
+        return missing
 
     def _problems(self, out: dict, verify, meta: dict) -> list[str]:
         """다시 쓰게 할 이유 (숫자 검증, 한국어, 쿨다운 제안). 유저 이해(verify 없음)는 보지 않는다."""
@@ -309,14 +341,19 @@ class SingleAgentV2:
             found.append("유저에게 보이는 글에 일본어·한자가 있다. 모두 한국어로 써라.")
         if repeated := [r for x in out.get("suggestions") or [] if (r := self._cooling(x))]:
             found.append(f"다시 낼 수 없는 제안이 있다: {'; '.join(repeated)}. suggestions 에서 빼라.")
+        if missing := self._missing_issues(out):
+            meta["missing_issues"] += 1
+            found.append(f"issues 에 빠진 쟁점이 있다: {', '.join(missing)}. 근거 거래ID 와 함께 더해라.")
         return found
 
     def _loop(self, system: str, user: str, tools, verify) -> tuple[dict | None, dict]:
         specs = tools.specs() if tools else []
+        if any(t.get("name") == "calculate" for t in specs):
+            specs = specs + [CALC_MANY]
         transcript: list[dict] = [{"role": "user", "text": user}]
         meta = {"llm_calls": 0, "tool_calls": 0, "input_tokens": 0, "output_tokens": 0, "llm_seconds": 0.0,
                 "retries": 0, "parse_errors": 0, "foreign_questions": 0, "foreign_outputs": 0,
-                "blocked_questions": 0, "blocked_suggestions": 0, "blocked_log": []}
+                "blocked_questions": 0, "blocked_suggestions": 0, "blocked_log": [], "missing_issues": 0}
         retries = 0
         for _ in range(self.max_steps):
             st: Step = self.llm.step(system, transcript, specs)
