@@ -47,7 +47,7 @@ class Context(TypedDict):
     text: str
     start: str                   # YYYY-MM-DD
     end: str | None
-    source: str                  # CONTEXT_SOURCES
+    source: str                  # CONTEXT_SOURCES. comment = 코멘트나 답을 판단 구간이 짧게 다듬은 것
     ref: str                     # 질문·코멘트 ID 등 근거
     certainty: Certainty
     created_at: str
@@ -138,6 +138,7 @@ class Proposal(TypedDict):
     action: str
     strength: dict               # per_week | amount | deadline | to
     text: str
+    effect: dict | None          # 지키면 한 달에 덜 쓰는 돈 (계산 코드)
     proposed_at: str
 
 
@@ -157,10 +158,13 @@ class Report(TypedDict):
     facts: dict | None           # 온보딩: 사실표
     issues: list[dict]           # 쟁점 머리 + 이번 장부 상태
     unknown: list[str]           # 온보딩: 아직 모르는 것
-    goal_proposal: dict | None   # 온보딩: 목표안
+    goal_proposal: dict | None   # 온보딩: 목표안 {name, amount, deadline} + plan(계산 코드)
     forecast: dict | None        # 주간·월간: 이번 달 예상
     achievement: dict | None     # 월간: 달성 정도
     trajectory: dict | None      # 월간: 쟁점 궤적
+    follow_ups: list[dict]       # 수락한 제안을 지켰나 (계산 코드)
+    addressed: list[str]         # 그중 이번 메시지에서 짚은 제안 ID (판단 구간)
+    tone: dict | None            # 말투 단계 (계산 코드)
     verdicts: list[Verdict]
     proposals: list[Proposal]
     questions: list[Question]
@@ -185,6 +189,7 @@ class View:
     ledger: tuple[LedgerEntry, ...]
     proposals: tuple[Proposal, ...]
     reactions: tuple[Reaction, ...]
+    verdicts: tuple[tuple[str, Verdict], ...] = ()      # (피드백 시각, 판정)
 
     @property
     def today(self) -> str:
@@ -218,6 +223,7 @@ class Board:
     kind: ReportKind
     view: View
     next_feedback: str | None
+    since: str | None = None                                # 지난 피드백 시각 (온보딩이면 None)
     patterns: list[dict] = field(default_factory=list)      # 이유별 집계
     candidates: list[dict] = field(default_factory=list)    # 새 쟁점 후보
     ledger: list[LedgerEntry] = field(default_factory=list)  # 이번에 계산한 상태
@@ -225,6 +231,13 @@ class Board:
     achievement: dict | None = None
     trajectory: dict | None = None
     unknown: list[str] = field(default_factory=list)
+    follow_ups: list[dict] = field(default_factory=list)    # 수락한 제안의 이행 (코드)
+    tone: dict | None = None                                # 말투 단계 (코드)
+    new_comments: list[Comment] = field(default_factory=list)   # 지난 피드백 뒤에 쓴 코멘트
+
+    def open_ids(self) -> set[str]:
+        """판단이 다룰 수 있는 쟁점: 열린 것과 이번에 계산 코드가 되살린 것."""
+        return {i["issue_id"] for i in self.view.open_issues()} | {e["issue_id"] for e in self.ledger if e["status"] == "유지"}
 
 
 def stamp(x: str | dt.datetime | dt.date) -> str:

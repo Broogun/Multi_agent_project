@@ -3,7 +3,8 @@
 - 고정 질문: 페르소나의 답.
 - 이유 질문: 3개월 내역에서 실제 이유의 비율대로 보기를 고른다. 보기에 없으면 직접 적는다.
   틀린 첫인상이 있는 용도는 실제와 다르게 답한다 (본인이 그렇게 믿는다).
-- 확인 문장: 틀린 첫인상과 어긋나지 않으면 "맞아요". 문장을 따져 보는 것은 B4 에서 더한다.
+- 확인 문장: 문장에 나온 이유가 본인이 믿는 것과 맞으면 "맞아요", 아니면 "아니에요". 이유가 없는 문장은 "맞아요".
+  틀린 첫인상이 있는 용도는 실제와 다른 이유를 믿는다. 문장의 숫자는 코드가 낸 것이라 따지지 않는다.
 - 주간 질문: 밀어붙이는 답(pushback)이 있으면 그대로, 없으면 최근 이유.
 - 목표: 원하는 목표를 말한다. 목표안이 받아들일 수 있는 범위면 그대로, 아니면 고친다.
 """
@@ -17,6 +18,7 @@ from ..types import Question
 from . import world as W
 
 SHARE = 0.2                  # 이 비율 이상인 이유만 말한다
+RARE = 0.1                   # 이 비율이 안 되는 이유를 주된 이유처럼 말하면 "아니에요"
 
 
 class User:
@@ -54,6 +56,18 @@ class User:
             picks, free = picks[:1], []
         return {"choices": picks, "text": ", ".join(free)}
 
+    def believes(self, q: Question) -> bool:
+        """확인 문장에 나온 이유를 본인이 맞다고 여기나."""
+        use = self._use_in(q)
+        if use is None:
+            return True
+        share = dict(self.reason_share(use, self.w.start, self.w.d0))
+        said = {r for r in share if any(w in q["text"] for w in self.words(use, r))}
+        wrong = next((x for x in self.p.get("first_impressions", []) if x["target"] == use), None)
+        if wrong:                                            # 믿는 이유가 나오거나, 실제 이유만 짚지 않으면 맞다고 한다
+            return any(w in q["text"] for w in wrong["words"]) or wrong["reason"] not in said
+        return not said or any(share[r] >= RARE for r in said)
+
     # ------------------------------------------------------------ 답
     def answer(self, q: Question, today: dt.date) -> dict:
         """{choices, text}. 답할 것이 없으면 모르겠어요."""
@@ -63,7 +77,7 @@ class User:
             said = ob["fixed_answers"].get(q["target"])
             return {"choices": [], "text": said} if said else dunno
         if q["kind"] == "confirm":
-            return {"choices": [CONFIRM[0]], "text": ""}
+            return {"choices": [CONFIRM[0] if self.believes(q) else CONFIRM[1]], "text": ""}
         if q["kind"] == "goal":
             g = ob["goal_intent"]
             if q["target"] == "목표":

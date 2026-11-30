@@ -289,11 +289,14 @@ class UserStore:
         accounts: dict[str, Account] = {a["account_id"]: a for a in self._bodies("accounts", cutoff)}   # 마지막 잔액
         return View(
             cutoff=cutoff, rows=tuple(txs), accounts=tuple(accounts.values()), comments=tuple(comments), labels=labels,
-            contexts=tuple(self._bodies("contexts", cutoff)),
+            contexts=tuple({(c["source"], c["ref"]) if c["source"] in ("fixed", "answer") else c["context_id"]: c
+                            for c in self._bodies("contexts", cutoff)}.values()),      # 다시 답한 질문은 마지막 답만
             answers=tuple((qs[k], a) for k, a in last.items() if k in qs),
             goal=goals[-1] if goals else None, facts=facts[-1] if facts else None, issues=tuple(issues.values()),
             ledger=tuple(self._bodies("ledger", cutoff)), proposals=tuple(self._bodies("proposals", cutoff)),
-            reactions=tuple(self._bodies("reactions", cutoff)))
+            reactions=tuple(self._bodies("reactions", cutoff)),
+            verdicts=tuple((r["at"], json.loads(r["body"])) for r in self._all(
+                "SELECT at, body FROM verdicts WHERE user_id = ? AND at <= ? ORDER BY at, n", cutoff)))
 
     def erase(self) -> None:
         """탈퇴: 이 유저의 것을 모두 지운다."""

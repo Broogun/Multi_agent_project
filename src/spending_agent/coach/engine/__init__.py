@@ -1,6 +1,6 @@
 """계산 (LLM 없음). 금액·횟수·상태·예상은 모두 여기서 만든다 (docs/05 §3).
 
-B1 에서는 약속(Engine)과 빈 구현(NullEngine)만 있다. B2 에서 사실표·반복결제·질문 고르기·패턴·장부·예상을 채운다.
+약속(Engine)과 빈 구현(NullEngine). 실제 계산은 rules.RuleEngine 이 모듈을 묶어 낸다.
 """
 from __future__ import annotations
 
@@ -41,6 +41,22 @@ class Engine(Protocol):
         """아직 모르는 것 (온보딩 보고서)."""
         ...
 
+    def follow_ups(self, view: View) -> list[dict]:
+        """수락한 제안을 지켰나 [{proposal_id, issue_id, target, action, accepted_on, state, calc}]."""
+        ...
+
+    def tone(self, view: View, ledger: list[LedgerEntry], follow_ups: list[dict]) -> dict | None:
+        """말투 단계 {level, name, rule, why}."""
+        ...
+
+    def effect(self, view: View, proposal: dict) -> dict | None:
+        """제안을 지키면 한 달에 덜 쓰는 돈 {monthly, calc}."""
+        ...
+
+    def goal_plan(self, view: View, amount: int, deadline: str) -> dict | None:
+        """목표 금액·시점의 필요 월 저축액과 부족분 {monthly_target, leftover, gap, calc}."""
+        ...
+
     def forecast(self, view: View) -> dict | None:
         """이번 달 예상 남는 돈 (범위). 1주차는 판정하지 않는다."""
         ...
@@ -78,6 +94,18 @@ class NullEngine:
 
     def unknown(self, view: View) -> list[str]:
         return []
+
+    def follow_ups(self, view: View) -> list[dict]:
+        return []
+
+    def tone(self, view: View, ledger: list[LedgerEntry], follow_ups: list[dict]) -> dict | None:
+        return None
+
+    def effect(self, view: View, proposal: dict) -> dict | None:
+        return None
+
+    def goal_plan(self, view: View, amount: int, deadline: str) -> dict | None:
+        return None
 
     def forecast(self, view: View) -> dict | None:
         return None

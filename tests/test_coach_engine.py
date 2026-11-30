@@ -7,11 +7,14 @@ import datetime as dt
 import pytest
 
 from spending_agent.coach.engine import candidates as C
+from spending_agent.coach.engine import effects as E
 from spending_agent.coach.engine import facts as F
+from spending_agent.coach.engine import followup as FU
 from spending_agent.coach.engine import forecast as FC
 from spending_agent.coach.engine import ledger as L
 from spending_agent.coach.engine import patterns as P
 from spending_agent.coach.engine import questions as Q
+from spending_agent.coach.engine import tone as T
 from spending_agent.coach.engine.flows import flow, month_flow
 from spending_agent.coach.engine.rules import RuleEngine
 from spending_agent.coach.service import UNKNOWN
@@ -460,3 +463,198 @@ def test_forecast_measurements_hold():
 def test_forecast_holds_on_the_new_personas():
     f = measure.forecasts(new=3)
     assert f["n"] >= 60 and f["mean"] <= 130_000 and f["in_range"] >= 0.70
+
+
+# ---------------------------------------------------------------- 코드 판단자: 지켰나
+def kept(target, action, live=(), at="2026-12-31T21:00:00", strength=None, on="2026-12-06", comments=(), hist=HIST, decision="수락"):
+    """on 에 수락한 제안의 이행 (상태, 계산)."""
+    p = {"proposal_id": "S1", "issue_id": "I1", "target": target, "action": action, "strength": strength or {}, "text": "", "effect": None,
+         "proposed_at": f"{on}T21:00:00"}
+    v = dataclasses.replace(view(hist, live, comments, at), proposals=(p,),
+                            reactions=({"proposal_id": "S1", "decision": decision, "reacted_at": f"{on}T21:05:00"},))
+    got = FU.follow_ups(v)
+    return (got[0]["state"], got[0]["calc"]) if got else None
+
+
+@pytest.mark.parametrize(("per_week_after", "state"), [
+    ([1, 1, 1, 1], "지킴"), ([2, 1, 2, 1, 0], "일부 지킴"), ([2, 2, 2, 2, 2], "안 지킴"), ([0, 0, 0, 0, 0], "지킴"), ([4, 4, 4, 4, 4], "안 지킴")])
+def test_cutting_down_is_checked_by_counts(per_week_after, state):
+    live = [r for r in per_week([2, *per_week_after]) if r["날짜"] > "2026-12-06"]
+    assert kept("배달", "줄이기", live, "2027-01-03T21:00:00", {"per_week": 1})[0] == state
+
+
+def test_cutting_down_needs_two_weeks_and_a_usual_count():
+    assert kept("배달", "줄이기", [], "2026-12-19T21:00:00", {"per_week": 1}) == ("아직 모름", "수락한 지 13일")
+    assert kept("배달", "줄이기", [], "2026-12-20T21:00:00", {"per_week": 1})[0] == "지킴"
+    assert kept("카페", "줄이기", [], "2026-12-20T21:00:00", {"per_week": 1})[0] == "아직 모름"
+    # 주 2번을 주 5번 줄이기로 해도 0번이면 다 지킨 것이다
+    assert kept("배달", "줄이기", [], "2026-12-20T21:00:00", {"per_week": 5})[0] == "지킴"
+
+
+def test_relapse_shows_after_four_weeks():
+    """지키다가 되돌아가면 최근 4주로 드러난다."""
+    live = [r for r in per_week([2, 0, 0, 0, 0, 2, 2, 2, 2]) if r["날짜"] > "2026-12-06"]
+    assert kept("배달", "줄이기", live, "2027-01-03T21:00:00", {"per_week": 1})[0] == "지킴"
+    assert kept("배달", "줄이기", live, "2027-01-31T21:00:00", {"per_week": 1})[0] == "안 지킴"
+
+
+def test_quitting_means_all_of_it():
+    live = [r for r in per_week([2, 1, 1, 1, 1]) if r["날짜"] > "2026-12-06"]
+    assert kept("배달", "끊기", live, "2027-01-03T21:00:00")[0] == "일부 지킴"
+    assert kept("배달", "끊기", [], "2027-01-03T21:00:00")[0] == "지킴"
+
+
+def test_reason_proposals_count_only_that_reason():
+    """수락 앞 운영 기간(2주)의 늦잠과 비교한다. 비 오는 날은 세지 않는다."""
+    late = [row(f"2026-12-{d:02d}", -9000, "택시", "택시") for d in (1, 3, 8, 10, 12)]                # 앞 13일에 5번 = 주 2.7
+    rain = [row(f"2026-12-{d:02d}", -9000, "택시", "택시") for d in (15, 17, 22, 24)]
+    said = [(r, "늦잠") for r in late] + [(r, "비") for r in rain]
+    got = kept("택시 · 늦잠", "줄이기", late + rain, "2026-12-27T21:00:00", {"per_week": 1}, "2026-12-13", said)
+    assert got == ("지킴", "주 2.7번 → 0.0번 (줄이기로 한 것 주 1.0번)")
+    said = [(r, "늦잠") for r in late + rain]
+    assert kept("택시 · 늦잠", "줄이기", late + rain, "2026-12-27T21:00:00", {"per_week": 1}, "2026-12-13", said)[0] == "일부 지킴"
+
+
+def test_cancelling_is_checked_at_the_due_date():
+    hist = [*HIST, *monthly([3, 3, 3])]
+    assert kept("영상", "해지", [], "2026-12-08T21:00:00", hist=hist, on="2026-12-01")[0] == "아직 모름"      # 예정일 12/3 + 5일 안
+    assert kept("영상", "해지", [], "2026-12-09T21:00:00", hist=hist, on="2026-12-01")[0] == "지킴"
+    paid = [row("2026-12-03", -9900, "OTT", "영상")]
+    assert kept("영상", "해지", paid, "2026-12-09T21:00:00", hist=hist, on="2026-12-01")[0] == "안 지킴"
+    assert kept("영상", "해지", paid, "2026-12-09T21:00:00", hist=hist, on="2026-12-03")[0] == "아직 모름"     # 수락한 날의 결제는 어긴 것이 아니다
+    assert kept("없는 것", "해지")[0] == "아직 모름"
+
+
+def test_cap_is_checked_by_the_month():
+    spend = lambda *days: [row(f"2026-12-{d:02d}", -20_000) for d in days]
+    cap = {"amount": 50_000}
+    assert kept("배달", "상한 정하기", spend(2, 10, 12), "2026-12-13T21:00:00", cap)[0] == "안 지킴"
+    assert kept("배달", "상한 정하기", spend(2, 10), "2026-12-13T21:00:00", cap)[0] == "아직 모름"
+    assert kept("배달", "상한 정하기", spend(2, 10), "2026-12-31T21:00:00", cap)[0] == "지킴"
+    assert kept("배달", "상한 정하기", spend(1, 2, 3), "2026-12-13T21:00:00", cap)[0] == "아직 모름"          # 수락하기 전에 이미 넘었다
+    assert kept("배달", "상한 정하기", spend(10), "2026-12-31T21:00:00")[0] == "아직 모름"
+
+
+def test_claim_is_checked_by_the_refund():
+    ride = row("2026-12-07", -15_000, "택시", "택시")
+    back = row("2026-12-15", 15_000, "택시", "환급")
+    assert kept("택시 · 막차", "경비 청구", [ride, back], "2026-12-20T21:00:00", comments=[(ride, "막차")])[0] == "지킴"
+    assert kept("택시 · 막차", "경비 청구", [ride], "2026-12-20T21:00:00", comments=[(ride, "막차")])[0] == "아직 모름"
+    assert kept("택시 · 막차", "경비 청구", [ride], "2027-01-20T21:00:00", comments=[(ride, "막차")])[0] == "안 지킴"       # 45일
+
+
+@pytest.mark.parametrize("action", ["바꾸기", "저축 늘리기", "목표 조정"])
+def test_other_actions_are_not_judged_by_transactions(action):
+    assert kept("배달", action)[0] == "아직 모름"
+
+
+def test_only_accepted_proposals_are_followed():
+    assert kept("배달", "끊기", decision="거절") is None and kept("배달", "끊기", decision="보류") is None
+
+
+# ---------------------------------------------------------------- 코드 판단자: 말투
+def tone_after(weeks, certainty="확정", accepted=(), refused=(), broken=()):
+    """weeks: 주마다 쟁점 방향. 마지막 주가 이번 피드백이다. accepted·refused = 이유를 인정한·안 한 주 번호."""
+    at = [f"{dt.date(2026, 12, 6) + 7 * n * DAY}T21:00:00" for n in range(len(weeks))]
+    led = [{"issue_id": "I1", "feedback_at": t, "status": "유지", "direction": d, "value": 1, "base": 1, "close_reason": None}
+           for t, d in zip(at, weeks, strict=True)]
+    v = view(HIST, at=at[-1])
+    v = dataclasses.replace(v, issues=({"issue_id": "I1", "type": C.HABIT, "target": "배달", "found_at": at[0], "certainty": certainty, "evidence": []},),
+                            ledger=tuple(led[:-1]),
+                            verdicts=tuple((at[n], {"issue_id": "I1", "reason": "비", "verdict": said, "evidence": []})
+                                           for said, ns in (("인정", accepted), ("인정 안 함", refused)) for n in ns))
+    return T.tone(v, led[-1:], [{"issue_id": "I1", "state": s} for s in broken])
+
+
+BAD, SAME = "나빠짐", "그대로"
+
+
+@pytest.mark.parametrize(("weeks", "level"), [
+    ([SAME], 1), ([BAD], 1), ([BAD, BAD], 2), ([BAD, SAME, BAD], 2), ([BAD, BAD, BAD], 3), ([BAD, BAD, SAME, BAD], 3),
+    ([BAD, SAME, SAME, SAME, BAD], 1),                        # 4주 안에 두 번이 아니다
+    ([BAD, BAD, SAME], 2), ([BAD, BAD, SAME, SAME], 2),       # 아직 최근 4주에 두 번
+    ([BAD, BAD, SAME, SAME, SAME], 1), ([BAD, BAD, BAD, SAME, SAME], 2), ([BAD, BAD, BAD, SAME], 3),
+    ([BAD, BAD, SAME, BAD, SAME], 3)])                        # 2주 연속 조용해야 내려간다
+def test_tone_goes_up_by_signals_and_down_slowly(weeks, level):
+    got = tone_after(weeks)
+    assert (got["level"], got["name"]) == (level, T.NAMES[level]) and got["rule"] == T.RULES[level]
+
+
+def test_tone_signal_is_an_unaccepted_reason_not_a_missing_comment():
+    assert tone_after([BAD, BAD, BAD], accepted=[0, 1])["level"] == 1                  # 지난 두 주는 이유가 인정됐다
+    assert tone_after([BAD, BAD, BAD], accepted=[0, 1], refused=[0, 1])["level"] == 3   # 인정한 이유가 있어도 인정 안 한 이유가 있다
+    assert tone_after([BAD, BAD, BAD], certainty="잠정")["level"] == 1                  # 확정된 쟁점만
+    assert tone_after([SAME], broken=["안 지킴"])["why"] == ["배달 제안을 안 지킴"]
+    assert tone_after([SAME], broken=["지킴", "일부 지킴", "아직 모름"])["why"] == []
+    assert tone_after([BAD, SAME], broken=["안 지킴"])["level"] == 2
+
+
+def test_tone_counts_a_week_once():
+    """12/27(일) 주간과 12/31(목) 월간은 다른 주다. 같은 주에 두 번 나가면 뒤의 것만 센다."""
+    v = view(HIST, at="2026-12-13T21:00:00")
+    led = [{"issue_id": "I1", "feedback_at": t, "status": "유지", "direction": BAD, "value": 1, "base": 1, "close_reason": None}
+           for t in ("2026-12-10T21:00:00", "2026-12-13T21:00:00")]
+    v = dataclasses.replace(v, issues=({"issue_id": "I1", "type": C.HABIT, "target": "배달", "found_at": "", "certainty": "확정", "evidence": []},),
+                            ledger=tuple(led[:1]))
+    assert T.tone(v, led[1:], [])["level"] == 1 and T.tone(v, led[1:], [])["recent"] == [True]
+
+
+# ---------------------------------------------------------------- 제안의 효과
+def effect(target, action, strength=None, live=(), comments=(), hist=HIST, at="2026-12-13T21:00:00"):
+    return E.effect(view(hist, live, comments, at), {"target": target, "action": action, "strength": strength or {}})
+
+
+def test_effect_of_each_action():
+    per = 26 * 7 / 92                                          # 92일(8/31~11/30)에 26번
+    cut = effect("배달", "줄이기", {"per_week": 1})
+    assert cut["monthly"] == round(10_000 * 30 / 7) and "한 번 10,000 × 주 1.0번" in cut["calc"]
+    assert effect("배달", "줄이기", {"per_week": 9})["monthly"] == effect("배달", "끊기")["monthly"] == round(10_000 * per * 30 / 7)
+    month = round(10_000 * per * 30 / 7)
+    assert effect("배달", "상한 정하기", {"amount": 50_000})["monthly"] == month - 50_000
+    assert effect("배달", "상한 정하기", {"amount": 999_999})["monthly"] == 0
+    assert effect("배달", "경비 청구")["monthly"] == month
+    assert effect("배달", "바꾸기", {"to": "집밥"})["monthly"] is None and effect("없는 용도", "끊기")["monthly"] is None
+    assert effect("없는 용도", "상한 정하기", {"amount": 1})["monthly"] is None and effect("없는 용도", "경비 청구")["monthly"] is None
+    assert effect("배달", "상한 정하기", {"amount": "많이"})["monthly"] is None
+
+
+def test_effect_of_cancelling_uses_the_last_price():
+    hist = [*HIST, *monthly([3, 3, 3], [-9900, -9900, -12900])]
+    assert effect("영상", "해지", hist=hist, at="2026-12-06T21:00:00") == {"monthly": 12900, "calc": "영상 월 12,900"}
+    assert effect("영상", "해지", hist=hist)["monthly"] is None                # 예정일이 지나도록 안 나갔다: 이미 끊겼다
+    new = [row("2026-12-05", -4900, "구독", "웹툰")]
+    assert effect("웹툰", "해지", live=new) == {"monthly": None, "calc": "마지막 결제 4,900, 다음 결제는 아직 모름"}
+    assert effect("모르는 것", "해지")["monthly"] is None
+
+
+def test_effect_of_a_reason_uses_recent_weeks_only():
+    late = [row(f"2026-12-{d:02d}", -9000, "택시", "택시") for d in (2, 4, 9)]
+    e = effect("택시 · 늦잠", "끊기", live=late, comments=[(r, "늦잠") for r in late])
+    assert e["monthly"] == round(27_000 / 13 * 30)                             # 운영 13일에 3번
+    assert effect("택시 · 늦잠", "끊기", live=late[:1], comments=[(late[0], "늦잠")], at="2026-12-05T21:00:00")["monthly"] is None      # 엿새가 안 됐다
+    assert effect("택시 · 비", "끊기", live=late, comments=[(r, "늦잠") for r in late])["monthly"] is None
+
+
+def test_goal_plan_by_hand():
+    v = view([*HIST, *[income(f"2026-{m:02d}-25", 400_000) for m in (9, 10, 11)]], at="2026-12-06T21:00:00",
+             goal={"name": "g", "amount": 1, "deadline": "2027-01-01", "current_saved": 100_000, "monthly_target": 1, "created_at": ""})
+    left = v.facts["cashflow"]["monthly_leftover"]
+    got = E.goal_plan(v, 1_000_000, "2027-04-30")
+    assert got["monthly_target"] == 180_000 and got["gap"] == max(0, 180_000 - left) and f"{left:,}" in got["calc"]
+    assert E.goal_plan(v, 50_000, "2027-04-30")["monthly_target"] == 0          # 이미 다 모았다
+    with pytest.raises(ValueError):
+        E.goal_plan(v, 1, "내년")
+    no_goal = dataclasses.replace(v, goal=None, accounts=({"account_id": "a", "institution": "", "kind": "적금", "balance": 30_000, "as_of": ""},
+                                                          {"account_id": "b", "institution": "", "kind": "입출금", "balance": 9, "as_of": ""},
+                                                          {"account_id": "c", "institution": "", "kind": "적금", "balance": None, "as_of": ""}))
+    assert E.saved_now(no_goal) == 30_000
+
+
+def test_goal_change_shows_the_new_plan():
+    e = effect("목표", "목표 조정", {"deadline": "2027-12-31"})
+    assert e["monthly"] is None and "월 76,924" in e["calc"]                    # 100만 ÷ 13달 올림
+
+
+def test_forecast_gap_is_target_minus_expected():
+    f = FC.forecast(view(flat_history(), at="2026-12-13T21:00:00"))
+    assert f["gap"] == max(0, f["target"] - f["expected"])

@@ -40,6 +40,7 @@ from .types import (
 REQUIRED_CONSENTS = {"거래"}
 CONSENTS = {"거래", "가맹점", "적요", "주문내역"}      # 거래 말고는 별도 동의
 UNKNOWN = "모르겠어요"                                  # 어느 질문에나 고를 수 있다
+MAX_CONFIRM = 7
 MAX_REASON = 5                                          # 온보딩 질문 한도 8 = 이유 5 + 목표 2 + 예비 1 (docs/11 §5.2)
 FIXED = (("생활", "평소 생활을 알려 주세요. (직장·학교, 출퇴근·통학, 근무 시간 등)"),
          ("지키고 싶은 지출", "줄이고 싶지 않은 소비가 있나요?"),
@@ -88,11 +89,12 @@ class CoachService:
         answered = {a["question_id"] for a in self.store.answers(at)}
         have: dict[str, list[Question]] = {}
         for q in self.store.questions(at):
-            have.setdefault(q["kind"], []).append(q)
+            have.setdefault("spare" if q["kind"] == "reason" and len(have.get("reason", [])) >= MAX_REASON else q["kind"], []).append(q)
         makers: dict[str, Callable[[], list[dict]]] = {
             "fixed": lambda: [{"target": t, "text": x} for t, x in FIXED],
             "reason": lambda: self._reason_questions(at),
-            "confirm": lambda: [{**s, "options": CONFIRM} for s in self.brain.confirm_statements(self.store.view(at))],
+            "spare": lambda: self._spare_question(at),
+            "confirm": lambda: [{**s, "options": CONFIRM} for s in self._confirm_statements(at)],
             "goal": lambda: [{"target": t, "text": x} for t, x in GOAL],
         }
         kinds = list(makers)
@@ -102,7 +104,7 @@ class CoachService:
                     continue                             # 이 단계는 물을 것이 없어서 지나갔다
                 drafts = makers[kind]()
                 with self.store.transaction():
-                    have[kind] = [self._add_question(kind, d, at) for d in drafts]
+                    have[kind] = [self._add_question("reason" if kind == "spare" else kind, d, at) for d in drafts]
             if (left := [q for q in have[kind] if q["question_id"] not in answered]):
                 return left
         return []
@@ -110,7 +112,22 @@ class CoachService:
     def _reason_questions(self, at: str) -> list[dict]:
         view = self.store.view(at)
         items = self.engine.pick_questions(view, MAX_REASON)[:MAX_REASON]
-        return self.brain.question_options(view, items)[:MAX_REASON] if items else []
+        return gates.clean_questions(items, self.brain.question_options(view, items)) if items else []
+
+    def _spare_question(self, at: str) -> list[dict]:
+        """예비 질문 1개: 이유 질문 중 '모르겠어요'가 있으면 그다음으로 큰 용도를 하나 더 묻는다."""
+        view = self.store.view(at)
+        reasons = [(q, a) for q, a in view.answers if q["kind"] == "reason"]
+        if len(reasons) < MAX_REASON or not any(a["choices"] == [UNKNOWN] for _, a in reasons):
+            return []
+        asked = {q["target"] for q, _ in reasons}
+        items = [i for i in self.engine.pick_questions(view, MAX_REASON + 1) if i["target"] not in asked][:1]
+        return gates.clean_questions(items, self.brain.question_options(view, items)) if items else []
+
+    def _confirm_statements(self, at: str) -> list[dict]:
+        """"이렇게 이해했어요" 문장. 숫자가 사실표에 없거나 추세를 말하는 문장은 뺀다."""
+        view = self.store.view(at)
+        return gates.clean_statements(self.brain.confirm_statements(view), view)[:MAX_CONFIRM]
 
     def _add_question(self, kind: str, d: dict, at: str) -> Question:
         q: Question = {"question_id": self.store.next_id("questions", "Q"), "kind": kind,       # type: ignore[typeddict-item]
@@ -228,7 +245,10 @@ class CoachService:
         patterns = self.engine.patterns(view)
         board = Board(kind=kind, view=view, next_feedback=schedule.next_feedback(day).isoformat(),     # type: ignore[arg-type]
                       patterns=patterns, candidates=self.engine.candidates(view, patterns),
-                      ledger=self._checked(self.engine.ledger(view, kind), view), forecast=self.engine.forecast(view))
+                      ledger=self._checked(self.engine.ledger(view, kind), view), forecast=self.engine.forecast(view),
+                      new_comments=new, since=reports[-1]["feedback_at"] if reports else None)
+        board.follow_ups = self.engine.follow_ups(view)
+        board.tone = self.engine.tone(view, board.ledger, board.follow_ups)
         if kind == "monthly":
             board.achievement = self.engine.achievement(view)
             board.trajectory = self.engine.trajectory(dataclasses.replace(view, ledger=(*view.ledger, *board.ledger)))
@@ -240,9 +260,7 @@ class CoachService:
         if not new:
             return []
         known = sorted({x["reason"] for x in view.labels.values() if x["reason"]})
-        got = {x["comment_id"]: x for x in self.brain.label(view, new, known)}
-        return [ReasonLabel(comment_id=c["comment_id"], purpose=(x := got.get(c["comment_id"], {})).get("purpose") or None,
-                            reason=x.get("reason") or None) for c in new]
+        return gates.clean_labels(new, self.brain.label(view, new, known))
 
     @staticmethod
     def _checked(entries: list[LedgerEntry], view: View) -> list[LedgerEntry]:
@@ -280,7 +298,11 @@ class CoachService:
         at, view = board.view.cutoff, board.view
         heads = {i["issue_id"]: i for i in view.issues}
         with self.store.transaction():
-            self.store.add_labels(labels, at)
+            fixed = {x["comment_id"]: x for x in gates.clean_labels(
+                [c for c in view.comments if c["comment_id"] in {x.get("comment_id") for x in d.relabels}], d.relabels)}
+            new = {x["comment_id"] for x in labels}                          # 판단하며 고친 이유는 다음 피드백부터 쓴다
+            self.store.add_labels([*(fixed.get(x["comment_id"], x) for x in labels),
+                                   *(x for cid, x in fixed.items() if cid not in new)], at)
             entries = [dict(e) for e in board.ledger]
             closing = {x["issue_id"]: str(x["reason"]) for x in d.close}
             for e in entries:
@@ -307,7 +329,8 @@ class CoachService:
             for x in d.proposals:
                 p: Proposal = {"proposal_id": self.store.next_id("proposals", "S"), "issue_id": x["issue_id"],
                                "target": str(x.get("target", "")), "action": str(x.get("action", "")),
-                               "strength": dict(x.get("strength") or {}), "text": str(x.get("text", "")), "proposed_at": at}
+                               "strength": dict(x.get("strength") or {}), "text": str(x.get("text", "")),
+                               "effect": self.engine.effect(view, x), "proposed_at": at}
                 self.store.add_proposal(p)
                 proposals.append(p)
             asked = [self._add_question("weekly", q, at) for q in d.questions]
@@ -320,15 +343,23 @@ class CoachService:
                 "kind": board.kind, "feedback_at": at, "facts": view.facts if board.kind == "onboarding" else None,
                 "issues": [{**heads[e["issue_id"]], **{k: e[k] for k in ("status", "direction", "value", "base", "close_reason")}}
                            for e in entries],
-                "unknown": list(board.unknown), "goal_proposal": d.goal_proposal if board.kind == "onboarding" else None,
+                "unknown": list(board.unknown), "goal_proposal": self._goal_proposal(d, board),
                 "forecast": board.forecast, "achievement": board.achievement, "trajectory": board.trajectory,
-                "verdicts": verdicts, "proposals": proposals, "questions": asked, "message": d.message,    # type: ignore[typeddict-item]
+                "follow_ups": board.follow_ups, "addressed": list(d.addressed), "tone": board.tone,
+                "verdicts": verdicts, "proposals": proposals, "questions": asked, "message": d.message,     # type: ignore[typeddict-item]
                 "meta": {"brain": self.brain.name, **d.meta},
             }
             self.store.add_report(report)
             if phase:
                 self.store.set_phase(phase, at)
         return report
+
+    def _goal_proposal(self, d: Draft, board: Board) -> dict | None:
+        """온보딩 목표안에 필요 월 저축액과 부족분을 계산해 붙인다. 금액과 시점은 유저가 말한 것에서 판단 구간이 고른다."""
+        if board.kind != "onboarding" or d.goal_proposal is None:
+            return None
+        g = {"name": str(d.goal_proposal["name"]), "amount": int(d.goal_proposal["amount"]), "deadline": str(d.goal_proposal["deadline"])[:10]}
+        return {**g, "plan": self.engine.goal_plan(board.view, g["amount"], g["deadline"])}
 
     def _add_context(self, c: dict, source: str, certainty: str, at: str) -> None:
         ctx: Context = {"context_id": self.store.next_id("contexts", "X"), "text": str(c["text"]), "start": str(c["start"])[:10],
