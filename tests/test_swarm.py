@@ -824,3 +824,41 @@ def test_duo_flags_due_charges_and_onboarding_allows_only_due_cancel():
     b2.precomputed = b.precomputed
     b2.issues = {"x": {"target": "무비온 OTT", "status": "새로 생김"}}
     assert "결제 임박: 무비온 2026-12-03" in agent._gate(ctx, b2, set())["error"]       # 제안 없으면 한 번 되돌림
+
+
+def test_duo_manager_compares_plans_with_code_numbers_and_attribution():
+    from spending_agent.agent.duo import DuoAgent
+    from spending_agent.search import smartchoice
+    outs = []
+
+    def policy(system, transcript, tools):
+        if not tools:
+            return _understand_reply()
+        if "(advisor)" in system:
+            return _call("respond_to_user", {"message": "확인했어요."})
+        done = tool_outputs(transcript)
+        if not done:
+            return _call("compare_plans", {"activities": ["sns_web"], "outside": "1h", "wifi": "half"})
+        if len(done) == 1:
+            return _call("compare_plans", {"activities": ["sns_web"], "outside": "1h", "wifi": "half",
+                                           "shared": True, "reimbursed": 12345})
+        outs.extend(done)
+        return _call("respond_to_user", {"message": "요금제를 비교해 봤어요."})
+
+    rec = dataclasses.asdict(run("P1", DuoAgent(ScriptedLLM(policy)), D(2026, 12, 6)))
+    first, invented = outs[0], outs[1]
+    assert first["ok"] and first["own_cost_calc"].startswith("결제 132,000")          # 거래에서 찾은 통신비
+    assert first["spec"]["data_gb_min"] > 0 and first["status"] in ("saving", "current_cheaper", "no_match")
+    assert not invented["ok"] and "reimbursed" in invented["error"]                  # 지어낸 금액은 거부
+    weekly = rec["feedbacks"][1]
+    assert weekly["output"]["message"].endswith(smartchoice.ATTRIBUTION)
+    assert any(t["name"] == "compare_plans" for t in weekly["tools"])
+
+
+def test_duo_plan_compare_can_be_turned_off():
+    from types import SimpleNamespace
+
+    from spending_agent.agent.duo import DuoAgent
+    agent = DuoAgent(ScriptedLLM(lambda *a: Step()), plan_search=None)
+    out = agent._c_compare_plans(SimpleNamespace(tools=SimpleNamespace(log=[])), Board(), {})
+    assert not out["ok"] and "링크" in out["error"]

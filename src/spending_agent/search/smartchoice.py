@@ -212,3 +212,31 @@ def search(q: PlanQuery, *, key: str | None = None, fetch: Fetch = _http_get, ti
     except (urllib.error.URLError, TimeoutError, OSError) as e:     # 메시지에 주소(키)가 들어갈 수 있어 이름만 남긴다
         return _error(f"연결 실패 ({e.__class__.__name__})")
     return parse(body.decode("utf-8", "replace"))
+
+
+# ------------------------------------------------------------------ 평가·테스트용 가짜 (실제 응답을 저장하지 않으므로 직접 만든 값)
+FAKE_CATALOG = [  # (통신사, 요금제, 월 요금, 데이터 표시, 추천 구분)  ⚠️ 실제 요금제가 아니다
+    ("가상통신A", "예시 라이트 7", 39000, "7GB + 400kbps 속도제어", "2"),
+    ("가상통신B", "예시 베이직 12", 45000, "12GB + 400kbps 속도제어", "1"),
+    ("가상통신C", "예시 데이터 20", 52000, "20GB + 1Mbps 속도제어", "1"),
+    ("가상통신A", "예시 데이터 50", 62000, "50GB + 1Mbps 속도제어", "3"),
+    ("가상통신B", "예시 플러스 100", 69000, "100GB + 3Mbps 속도제어", "3"),
+    ("가상통신C", "예시 무제한", 85000, "무제한", "3"),
+]
+
+
+def fake_search(q: PlanQuery, **_kw) -> PlanResult:
+    """실제 API 대신 가상 요금제 표로 같은 형식의 결과를 만든다 (평가 실행이 매번 같게). 데이터 요청량 근처만 돌려준다."""
+    try:
+        to_params(q)
+    except ValueError as e:
+        return _error(str(e))
+    items = "".join(
+        f"<item><v_tel>{t}</v_tel><v_plan_price>{p}</v_plan_price><v_dis_price>0</v_dis_price>"
+        f"<v_plan_name>{n}</v_plan_name><v_plan_display_voice>유무선 기본</v_plan_display_voice>"
+        f"<v_plan_display_data>{d}</v_plan_display_data><v_plan_display_sms>기본제공</v_plan_display_sms><rn>{r}</rn></item>"
+        for t, n, p, d, r in FAKE_CATALOG)
+    out = parse(f"<root><result_code>100</result_code><result_date>가상 데이터</result_date><items>{items}</items></root>")
+    out["source"] = {**SOURCE, "id": "SMARTCHOICE_FAKE", "name": "가상 요금제 표 (평가용, 실제 요금 아님)"}
+    out["caveats"] = ["평가용 가상 요금제다. 실제 요금이 아니다", *out["caveats"]]
+    return out

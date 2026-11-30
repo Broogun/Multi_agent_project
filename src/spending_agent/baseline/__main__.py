@@ -24,13 +24,15 @@ def _llm(kind: str, model: str):
     return dry_run_llm() if kind == "dry" else OpenAIResponses(model)
 
 
-def _agent(kind: str, llm_kind: str, model: str):
+def _agent(kind: str, llm_kind: str, model: str, plans: str = "fake"):
     if kind == "swarm":                       # 에이전트 구조만 바꾸고 하네스·도구·채점은 같다
         from ..agent import swarm
         return swarm.SwarmAgent(swarm.dry_run_llm() if llm_kind == "dry" else OpenAIResponses(model))
     if kind == "duo":                         # LLM 2명 (상담·관리) + 코드 게이트. 실험용
         from ..agent import duo, swarm
-        return duo.DuoAgent(swarm.dry_run_llm() if llm_kind == "dry" else OpenAIResponses(model))
+        from ..search import smartchoice
+        search = {"fake": smartchoice.fake_search, "live": smartchoice.search, "off": None}[plans]
+        return duo.DuoAgent(swarm.dry_run_llm() if llm_kind == "dry" else OpenAIResponses(model), plan_search=search)
     return SingleAgent(_llm(llm_kind, model))
 
 
@@ -73,6 +75,8 @@ def main(argv: list[str] | None = None) -> None:
     r.add_argument("--llm", choices=["dry", "openai"], required=True, help="dry: API 안 부르는 연습용")
     r.add_argument("--agent", choices=["single", "swarm", "duo"], default="single",
                    help="single: 싱글 에이전트 기준선, swarm: 압축 메모리 Swarm (agent.swarm)")
+    r.add_argument("--plans", choices=["fake", "live", "off"], default="fake",
+                   help="duo 요금제 비교: fake 가상 표(평가 기본, 매번 같음) / live 스마트초이스 실제 API / off")
     r.add_argument("--model", default=os.environ.get("BASELINE_MODEL", DEFAULT_MODEL))
     r.add_argument("--until", type=dt.date.fromisoformat, help="이 날짜까지만 (예: 시연 기간 2026-12-14)")
     r.add_argument("--self-scale", choices=list(SELF_SCALES), default="중간",
@@ -86,7 +90,7 @@ def main(argv: list[str] | None = None) -> None:
 
     judge = OpenAIResponses(a.judge_model) if a.judge else None
     if a.cmd == "run":
-        rec = dataclasses.asdict(run(a.persona, _agent(a.agent, a.llm, a.model), a.until, SELF_SCALES[a.self_scale]))
+        rec = dataclasses.asdict(run(a.persona, _agent(a.agent, a.llm, a.model, a.plans), a.until, SELF_SCALES[a.self_scale]))
         result = score(rec, judge)
         RUNS.mkdir(parents=True, exist_ok=True)
         path = RUNS / f"baseline_{a.persona}_{rec['agent']}_{rec['model']}_{dt.datetime.now():%y%m%d-%H%M%S}.json"
