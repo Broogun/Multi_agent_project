@@ -11,7 +11,7 @@ from . import Draft, gates, prompts, sight, toolbox
 from .loop import Meter, talk
 
 LABEL_BATCH = 40
-DRAFT_KEYS = ("adopt", "confirm", "close", "verdicts", "proposals", "questions", "contexts", "relabels", "addressed")
+DRAFT_KEYS = ("adopt", "confirm", "close", "verdicts", "proposals", "questions", "contexts", "relabels", "addressed", "states", "kept", "tone_level")
 
 
 def to_draft(data: dict, **more) -> Draft:
@@ -73,8 +73,10 @@ class Reader:
 class SingleBrain:
     name = "single"
 
-    def __init__(self, llm: LLM, engine: Engine):
-        self.llm, self.engine = llm, engine
+    def __init__(self, llm: LLM, engine: Engine, own_states: bool = False):
+        self.llm, self.engine, self.own_states = llm, engine, own_states
+        if own_states:
+            self.name = "single-own"                                # 상태·이행·말투도 스스로 정하는 조건 (docs/12 §4.2 ①)
         self.reader = Reader(llm, sight.SINGLE)
         self.question_options, self.confirm_statements, self.label = self.reader.question_options, self.reader.confirm_statements, self.reader.label
         self._talk: list[dict] = []
@@ -86,7 +88,7 @@ class SingleBrain:
 
     def review(self, board: Board, problems: list[str]) -> Draft:
         self.reader.start(board.view.cutoff)
-        return self._judge(board, problems, board.kind, prompts.SINGLE_REVIEW)
+        return self._judge(board, problems, board.kind, prompts.SINGLE_OWN if board.own_states else prompts.SINGLE_REVIEW)
 
     def _judge(self, board: Board, problems: list[str], name: str, how: str) -> Draft:
         if problems:
@@ -94,7 +96,7 @@ class SingleBrain:
         else:
             data = sight.for_single(board)
             self._talk, self._seen = [{"role": "user", "text": prompts.task(name, how, data)}], []
-        got = talk(self.llm, sight.SINGLE, prompts.system(sight.SINGLE), self._talk,
+        got = talk(self.llm, sight.SINGLE, prompts.system(sight.SINGLE, board.own_states), self._talk,
                    toolbox.build(sight.SINGLE, board, self.engine), self.reader.meter, self._seen)
         d = to_draft(got, seen=list(self._seen))
         have = {(x.get("ref"), x.get("text")) for x in d.contexts if isinstance(x, dict)} if isinstance(d.contexts, list) else set()

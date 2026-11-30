@@ -67,6 +67,29 @@ def judge(d: dict, reasons: dict | None = None) -> dict:
     return {"adopt": adopt, "confirm": confirm, "close": close, "verdicts": verdicts}
 
 
+def own(d: dict) -> dict:
+    """상태도 스스로 정하는 조건: 이번 주 값만 보고 정한다 (코드와 다를 수 있다)."""
+    states = []
+    for i in d["issues"]:
+        v, b = (i["now"] or {}).get("value"), (i["now"] or {}).get("base")
+        low, high = bool(b) and v is not None and v <= 0.75 * b, bool(b) and v is not None and v >= 1.25 * b
+        if i["before"] == "해결":
+            states += [{"issue_id": i["issue_id"], "status": "유지", "direction": "나빠짐"}] if high else []
+        elif low and i["before"] == "유지":
+            states.append({"issue_id": i["issue_id"], "status": "해결", "direction": None})
+        else:
+            states.append({"issue_id": i["issue_id"], "status": "유지", "direction": "좋아짐" if low else "나빠짐" if high else "그대로"})
+    return {"states": states, "kept": [{"proposal_id": f["proposal_id"], "state": "지킴"} for f in d["follow_ups"]], "tone_level": 1}
+
+
+def with_own(d: dict, got: dict) -> dict:
+    """자기가 정한 상태로 바꾼 자료 (나머지 규칙은 조건마다 같다)."""
+    state, kept = {x["issue_id"]: x for x in got["states"]}, {x["proposal_id"]: x["state"] for x in got["kept"]}
+    return {**d, "issues": [{**i, "now": {**i["now"], **state[i["issue_id"]]}} for i in d["issues"] if i["issue_id"] in state],
+            "follow_ups": [{**f, "state": kept[f["proposal_id"]]} for f in d["follow_ups"]], "tone": {"name": ""},
+            "resting": [*d["resting"], *(f["target"] for f in d["follow_ups"] if kept[f["proposal_id"]] in ("지킴", "아직 모름"))]}
+
+
 def propose(d: dict, confirmed: set[str]) -> list[dict]:
     rest, out = " ".join(d["resting"]), []
     for i in d["issues"]:
@@ -115,7 +138,11 @@ def policy(system: str, transcript: list[dict], tools: list[dict]) -> Step:
         out = {"goal_proposal": goal(d), "message": "3개월 내역을 확인했어요.", "next": "user", **(judge(d) if role == "single" else {})}
         out |= {"confirm": [], "verdicts": []} if role == "single" else {}
     else:
-        mine = judge(d) if role == "single" else {}
+        extra = {}
+        if "levels" in (d.get("tone") or {}):
+            extra = own(d)
+            d = with_own(d, extra)
+        mine = {**judge(d), **extra} if role == "single" else {}
         sure = {i["issue_id"] for i in d["issues"] if i["certainty"] == "확정"} | set((mine or d["judged"])["confirm"])
         out = {**mine, **speak(d), "proposals": propose(d, sure), "next": "user"}
     return Step(text=json.dumps(out, ensure_ascii=False))

@@ -14,6 +14,8 @@ COMMON = f"""너는 목표를 향해 소비를 돌보는 서비스의 일부다.
 5. 한국어로만 쓴다. 한자·일본어를 쓰지 않는다.
 6. 쟁점의 유지·해결, 제안을 지켰는지, 예상, 말투 단계는 계산 코드가 정했다. 바꾸지 않는다.
 7. 답은 JSON 하나만 낸다."""
+RULE_6 = next(ln for ln in COMMON.splitlines() if ln.startswith("6."))
+OWN_RULE_6 = "6. 값과 예상은 계산 코드가 정했다. 쟁점의 유지·해결, 제안을 지켰는지, 말투 단계는 네가 정한다."
 
 ROLES = {
     "single": "역할: 싱글. 유저의 말을 읽고, 쟁점을 판단하고, 제안과 메시지를 모두 혼자 한다.",
@@ -87,6 +89,22 @@ CONTEXT_JSON = """ "contexts": [{"text": "새로 알게 된 생활 사정", "sta
 SINGLE_ONBOARD = f"{ONBOARD_JUDGE}\n{ONBOARD_COACH}\n- contexts: 직접 쓴 이유 답에서 앞으로 쓸 사정만.\nJSON: {{{ADOPT},\n{CONTEXT_JSON},\n{ONBOARD_JSON}}}"
 SINGLE_REVIEW = f"{REVIEW_JUDGE}\n{PROPOSE}\n- contexts: 유저의 새 답에서 앞으로 쓸 사정만. 없으면 빈 목록.\nJSON: {{{JUDGE_JSON},\n{CONTEXT_JSON},\n{COACH_JSON}}}"
 
+# ---------------------------------------------------------------- 싱글이 상태도 스스로 정한다 (비교 조건 ①). 기준은 코드와 같은 것을 말로 준다
+OWN_STATES = """- states: issues 마다 하나씩. now 의 value(이번 주)와 base(평소 주), use_detail 로 본 주별 값으로 정한다.
+  "해결": 최근 4주 합이 평소의 65% 이하이고 최근 2주가 각각 75% 이하 (드문 지출은 8주 합이 절반 이하일 때 월간에만). 정기결제는 예정일이 지나도 결제가 없을 때,
+  같은 이유의 반복은 3주 동안 그 이유가 없을 때. 나온 지 4주가 안 된 쟁점은 해결로 보지 않는다.
+  "유지"면 direction: 최근 2주 평균이 평소의 75% 이하면 좋아짐, 125% 이상이면 나빠짐, 나머지와 2주가 안 된 쟁점은 그대로. 해결이면 direction 은 null.
+  before 가 "해결"인 쟁점은 2주 연속 평소 이상일 때만 "유지"로 적고, 아니면 적지 않는다.
+- kept: follow_ups(수락한 제안)마다 하나씩. 거래를 보고 수락 전과 뒤(최근 4주)의 주당 횟수를 비교한다. 줄이기로 한 만큼의 70% 이상 줄었으면 "지킴", 30% 미만이면
+  "안 지킴", 사이면 "일부 지킴", 2주가 안 됐거나 거래로 볼 수 없으면 "아직 모름". 해지는 그 뒤 결제가 있으면 "안 지킴", 예정일이 지나도 없으면 "지킴".
+  "지킴"이나 "아직 모름"으로 적은 제안은 다시 하지 않는다.
+- tone_level: 1~3 (tone.levels). 확정 쟁점이 나빠졌는데 이유가 인정되지 않았거나 수락한 제안을 안 지킨 주가 최근 4주 중 2주면 2, 3주면 3.
+  내려갈 때는 2주 연속 그런 일이 없을 때 한 단계만.
+- 아래의 쟁점 상태·이행·말투는 네가 정한 것을 말한다."""
+OWN_JSON = """ "states": [{"issue_id": "I1", "status": "유지 | 해결", "direction": "좋아짐 | 그대로 | 나빠짐 | null"}],
+ "kept": [{"proposal_id": "S1", "state": "지킴 | 일부 지킴 | 안 지킴 | 아직 모름"}], "tone_level": 1"""
+SINGLE_OWN = f"{OWN_STATES}\n{REVIEW_JUDGE}\n{PROPOSE}\n- contexts: 유저의 새 답에서 앞으로 쓸 사정만. 없으면 빈 목록.\nJSON: {{{OWN_JSON},\n{JUDGE_JSON},\n{CONTEXT_JSON},\n{COACH_JSON}}}"
+
 # ---------------------------------------------------------------- 멀티의 바통
 JUDGE_BATON = """- 누구에게 넘길지 next 로 정한다. 이유 이름이 행동과 안 맞아 원문을 다시 봐야 하면 "reader" 로 넘기고 reread 에 용도를 적는다. 아니면 "coach".
 - proposed 가 있으면 코치의 제안이다. 하나씩 approve(번호) 또는 reject(번호와 이유)로 정한다. 쟁점과 이유에 안 맞거나, 이미 지키기 어려웠던 것을
@@ -107,8 +125,8 @@ COACH_ONBOARD = f"{ONBOARD_COACH}\n{COACH_BATON}\nJSON: {{{ONBOARD_JSON},\n{COAC
 FINAL = "마지막 차례다. 지금 판정과 승인된 제안만으로 마무리한다. 다른 사람에게 넘기지 않는다."
 
 
-def system(role: str) -> str:
-    return f"{ROLES[role]}\n{COMMON}"
+def system(role: str, own_states: bool = False) -> str:
+    return f"{ROLES[role]}\n{COMMON.replace(RULE_6, OWN_RULE_6) if own_states else COMMON}"
 
 
 def task(name: str, how: str, data: dict) -> str:

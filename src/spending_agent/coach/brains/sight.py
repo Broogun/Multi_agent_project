@@ -9,8 +9,11 @@
 """
 from __future__ import annotations
 
+import dataclasses
+
 from ..engine.ledger import can_confirm
-from ..types import Board, Comment, View
+from ..engine.tone import NAMES, RULES
+from ..types import Board, Comment, LedgerEntry, View
 from . import gates
 
 SINGLE, READER, JUDGE, COACH = "single", "reader", "judge", "coach"
@@ -154,10 +157,21 @@ def for_coach(board: Board, judged: dict, blind: bool = True) -> dict:
 
 def for_single(board: Board) -> dict:
     v = board.view
-    return {**_base(board), **_behavior(board), **_goal(board), "comments": comments(v, board.new_comments, amount=True),
-            "answers": answers(v), "contexts": contexts(v, names_only=False), "known_reasons": known_reasons(v), "verdicts": verdicts(v),
-            "proposals": proposals(v), "resting": resting(board), "protected": gates.protected_text(v), "tone": board.tone,
-            "unknown": board.unknown}
+    out = {**_base(board), **_behavior(board), **_goal(board), "comments": comments(v, board.new_comments, amount=True),
+           "answers": answers(v), "contexts": contexts(v, names_only=False), "known_reasons": known_reasons(v), "verdicts": verdicts(v),
+           "proposals": proposals(v), "resting": resting(board), "protected": gates.protected_text(v), "tone": board.tone,
+           "unknown": board.unknown}
+    return {**out, **_own(board)} if board.own_states else out
+
+
+def _own(board: Board) -> dict:
+    """상태를 스스로 정하는 조건: 코드가 정한 상태·이행·말투를 가리고 값만 준다. 해결했던 쟁점도 보인다 (되살릴 수 있게)."""
+    v, hidden = board.view, dataclasses.replace(board, ledger=[], follow_ups=[])
+    shown = dataclasses.replace(hidden, ledger=[LedgerEntry(issue_id=i, feedback_at=v.cutoff, status="유지", direction=None, close_reason=None,
+                                                           value=r["value"], base=r["base"]) for i, r in board.readings.items()])
+    return {"issues": [{**i, "now": {k: i["now"][k] for k in ("value", "base")} if i["now"] else None} for i in issues(shown)],
+            "follow_ups": [{k: f[k] for k in ("proposal_id", "issue_id", "target", "action", "accepted_on")} for f in board.follow_ups],
+            "tone": {"levels": {n: f"{NAMES[n]}: {RULES[n]}" for n in NAMES}}, "resting": resting(hidden)}
 
 
 def _behavior(board: Board) -> dict:

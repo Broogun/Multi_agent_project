@@ -8,14 +8,26 @@
 """
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import json
 import re
 
 from ...agent.tools import verify_response
-from ..engine.followup import KEPT, UNKNOWN
+from ..engine.followup import KEPT, STATES, UNKNOWN
 from ..engine.ledger import can_confirm
-from ..types import DECISIONS, ISSUE_CERTAINTIES, VERDICTS, Board, Comment, ReasonLabel, View
+from ..engine.tone import NAMES, RULES
+from ..types import (
+    DECISIONS,
+    DIRECTIONS,
+    ISSUE_CERTAINTIES,
+    VERDICTS,
+    Board,
+    Comment,
+    LedgerEntry,
+    ReasonLabel,
+    View,
+)
 from . import Draft
 
 MAX_PROPOSALS = 3
@@ -113,12 +125,14 @@ def cooling(board: Board, target: str, action: str) -> str | None:
 # ---------------------------------------------------------------- 검사
 def check(d: Draft, board: Board) -> list[str]:
     """문제 목록. 비어 있으면 통과."""
-    if (bad := shape_problems(d)):
+    if (bad := shape_problems(d, board)):
         return bad
+    if board.own_states:                                            # 나머지는 판단 구간이 정한 상태로 검사한다
+        board = with_own_states(d, board)
     return ledger_problems(d, board) + proposal_problems(d, board) + text_problems(d, board)
 
 
-def shape_problems(d: Draft) -> list[str]:
+def shape_problems(d: Draft, board: Board | None = None) -> list[str]:
     """LLM 이 낸 형식이 목록·사전이 아니면 나머지를 볼 수 없다."""
     bad = [f"{k} 은(는) 사전의 목록이어야 한다" for k in ("adopt", "close", "verdicts", "proposals", "questions", "contexts", "relabels")
            if not isinstance(getattr(d, k), list) or any(not isinstance(x, dict) for x in getattr(d, k))]
@@ -134,6 +148,8 @@ def shape_problems(d: Draft) -> list[str]:
                 for k in ("candidate_id", "issue_id", "ref") if not isinstance(x.get(k) or "", str)]
     if d.goal_proposal is not None and not isinstance(d.goal_proposal, dict):
         bad.append("목표안은 사전이어야 한다")
+    if board is not None and board.own_states and not bad:
+        bad += state_problems(d, board)
     if not isinstance(d.message, str):
         bad.append("메시지는 글자여야 한다")
     return bad
@@ -194,6 +210,44 @@ def ledger_problems(d: Draft, board: Board) -> list[str]:
     if not all(good_context(x, said) for x in d.contexts):
         bad.append(f"맥락은 코멘트에 근거해야 한다 (코멘트나 답의 ID, 한국어 {CONTEXT_MAX}자까지, 시작 날짜)")
     return bad
+
+
+# ---------------------------------------------------------------- 상태를 스스로 정하는 조건 (docs/12 §4.2 ①)
+def state_problems(d: Draft, board: Board) -> list[str]:
+    """열린 쟁점마다 상태 하나, 수락한 제안마다 이행 하나, 말투 단계. 형식만 보고 맞는지는 채점에서 본다."""
+    bad: list[str] = []
+    if any(not isinstance(x, list) or any(not isinstance(i, dict) for i in x) for x in (d.states, d.kept)):
+        return ["states 와 kept 는 사전의 목록이어야 한다"]
+    need = {i["issue_id"] for i in board.view.open_issues()}
+    got = [x.get("issue_id") for x in d.states]                                               # type: ignore[union-attr]
+    if len(got) != len(set(map(str, got))) or need - set(map(str, got)):
+        bad.append(f"열린 쟁점마다 상태가 하나씩 있어야 한다: {', '.join(sorted(need))}")
+    for x in d.states:                                                                         # type: ignore[union-attr]
+        iid, status, direction = x.get("issue_id"), x.get("status"), x.get("direction")
+        if iid not in board.readings:
+            bad.append(f"상태를 정할 수 없는 쟁점 {iid}")
+        elif status not in ("유지", "해결") or (iid not in need and status != "유지"):
+            bad.append(f"{iid}: 상태는 유지 또는 해결이고, 해결했던 쟁점은 다시 늘었을 때만 유지로 적는다")
+        elif (status == "유지") != (direction in DIRECTIONS):
+            bad.append(f"{iid}: 유지면 방향은 {', '.join(DIRECTIONS)} 중 하나이고 해결이면 비운다")
+    want = {f["proposal_id"] for f in board.follow_ups}
+    ids = [str(x.get("proposal_id")) for x in d.kept]                                          # type: ignore[union-attr]
+    if set(ids) != want or len(ids) != len(set(ids)) or any(x.get("state") not in STATES for x in d.kept):  # type: ignore[union-attr]
+        bad.append(f"수락한 제안({', '.join(sorted(want)) or '없음'})마다 {', '.join(STATES)} 중 하나")
+    if isinstance(d.tone_level, bool) or d.tone_level not in NAMES:
+        bad.append("말투 단계(tone_level)는 1~3")
+    return bad
+
+
+def with_own_states(d: Draft, board: Board) -> Board:
+    """판단 구간이 정한 상태로 바꾼 작업판. 값은 계산 코드의 것이다. 계산 코드의 이행 계산식은 보여 준 적이 없어 뺀다."""
+    entries = [LedgerEntry(issue_id=x["issue_id"], feedback_at=board.view.cutoff, status=x["status"],
+                           direction=x["direction"] if x["status"] == "유지" else None, close_reason=None,
+                           **{k: board.readings[x["issue_id"]][k] for k in ("value", "base")}) for x in d.states or []]  # type: ignore[typeddict-item]
+    state = {x["proposal_id"]: x["state"] for x in d.kept or []}
+    n = d.tone_level or 1
+    return dataclasses.replace(board, ledger=entries, follow_ups=[{**f, "state": state[f["proposal_id"]], "calc": ""} for f in board.follow_ups],
+                               tone={"level": n, "name": NAMES[n], "rule": RULES[n], "why": [], "recent": []})
 
 
 def good_context(x: dict, said: set[str]) -> bool:
