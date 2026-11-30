@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 from collections.abc import Callable
 
 from ..baseline.harness import FeedbackCtx, UnderstandCtx, report_texts
@@ -59,7 +60,8 @@ MAX_CALCS = 10                    # calculate_many 한 번에 식 개수
 TX_LIMIT_DEFAULT, TX_LIMIT_MAX = 20, 30
 TX_FIELDS = ("거래ID", "날짜", "내용", "금액", "소분류")   # 거래 조회 결과에서 LLM 에 넘기는 열
 TOOL_TEXT_LIMIT = 6000            # 도구 결과를 LLM 에 넣을 때 자르는 길이 (문자)
-MEMORY_CAPS = {"active_issues": 7, "qa": 5, "recent_decisions": 8, "patterns": 6, "queued_questions": 3}
+MEMORY_CAPS = {"active_issues": 7, "qa": 5, "recent_decisions": 8, "patterns": 6, "queued_questions": 3,
+               "answered": 40}   # answered: 같은 질문 막기용 (프롬프트에는 대상만 짧게)
 _STR, _INT = {"type": "string"}, {"type": "integer"}
 CONTROL_SPECS = {
     "calculate_many": {
@@ -136,9 +138,12 @@ ROLE = {
     "analyst": """너는 '유저 이해(analyst)'다. 목표: 거래 함정(카드대금·충전·정산 입금·환불)을 걷어내고 진짜 쟁점과 원인을 정리한다.
 - 작업판의 '규칙 전처리'를 먼저 본다. 새 결제·가격 변화는 쟁점으로 올린다 (새 정기결제, 가격 인상 등).
 - 정기적으로 보이는 이체(regular=true)는 묻지 말고 추정으로 둔다. 질문은 숨은 사실(계속 쓸지, 정산인지, 용도 불명) 확인에만 쓴다.
+- 예외: 목표가 있고 규칙 전처리 '목표'의 '용도 확인 필요'에 정기 출금이 있으면, 그 출금이 저축인지 한 번만 묻는다
+  (target 에 날짜·금액을 적는다. 예: '매달 26일 200,000원 출금'). 월 저축을 모르면 부족분을 검산할 수 없다.
 - update_issue 로 쟁점을 정리한 뒤, 대안이 필요하면 handoff_to_strategist, 바꿀 게 없으면 handoff_to_counselor.""",
     "strategist": """너는 '전략가(strategist)'다. 목표: 목표 월 부족분을 실제로 채울 현실적인 제안 조합을 만든다.
-- 부족분 = 필요 월 저축액 − 지금 월 저축. 부족분과 후보별 월 절감액을 calculate_many 한 번으로 같이 계산한다.
+- 부족분 = 필요 월 저축액 − 지금 월 저축. 지금 월 저축은 작업판 '목표'의 '확인된 월 저축'을 쓴다 (없으면 모른다고 적는다).
+  부족분과 후보별 월 절감액을 calculate_many 한 번으로 같이 계산한다.
 - 계산한 값으로 propose_action 을 올린다 (한 스텝에 여러 개를 같이 불러도 된다). 보호 지출·최근 수락·거절한 제안은 넣지 않는다.
 - 하나로 모자라면 여러 쟁점(구독·배달 등)을 묶는다. 줄이기는 작게(주 1~2회).
 - 다 올렸으면 반드시 handoff_to_reviewer 로 검증을 요청한다.""",
@@ -176,6 +181,11 @@ ONBOARDING_ROLE = {
                  "범위 안에서 시점·금액을 바꿀 여지가 있으면 반려한다. 여지가 없으면 남은 부족분을 적고 통과시킨다."),
 }
 
+# 유저 이해: 이체 용도는 쟁점·질문 기록과 따로 상한 없이 남긴다 (월 저축 계산의 근거)
+TRANSFER_HINT = ('유저가 이체의 용도를 말했으면 JSON 에 "transfer_purposes": [{"direction": "입금 | 출금", '
+                 '"amount": 금액(원, 정수), "purpose": "여행 적금", "is_saving": true | false, "evidence": "근거"}] 를 '
+                 '더한다. 저축·적금·투자 계좌로 옮기는 돈이면 is_saving 은 true.')
+
 FALLBACK_MESSAGE = "이번 피드백은 쟁점만 정리했어요. 제안은 다음에 다시 살펴볼게요."
 
 
@@ -205,6 +215,30 @@ def _slim(name: str, out: dict) -> dict:
 
 def _dump(out: dict) -> str:
     return json.dumps(out, ensure_ascii=False, default=str)[:TOOL_TEXT_LIMIT]
+
+
+# ------------------------------------------------------------------ 같은 질문 막기
+# 대상(target)의 핵심 낱말(가맹점·금액)이 겹치면 같은 질문으로 본다. 일반 낱말·날짜·거래ID 는 뺀다.
+_GENERIC = {"결제", "정기결제", "여부", "해지", "이용", "사용", "계속", "무료체험", "이후", "현재", "목표", "목표의", "방식",
+            "상태", "확인", "진행", "자동갱신", "실제", "월", "매달", "출금", "입금", "거래", "이름", "없는", "원", "및", "첫",
+            "완료", "용도", "금액", "저축", "저축액", "적립액", "구독", "정산", "가격", "변경", "인상", "새", "정기", "후"}
+
+
+def _ask_keys(target: str) -> set[str]:
+    keys = set()
+    text = re.sub(r"T[0-9A-F]{8,}", " ", str(target))             # 거래ID 는 통째로 뺀다
+    for t in re.findall(r"[가-힣A-Za-z]+|\d[\d,]*", text):
+        if t[0].isdigit():
+            n = int(t.replace(",", ""))
+            if n >= 1000 and not re.fullmatch(r"20\d\d", t):    # 금액만 (날짜·연도·작은 수는 뺀다)
+                keys.add(str(n))
+        elif t not in _GENERIC and len(t) >= 2:
+            keys.add(t)
+    return keys
+
+
+def _unknown(answer: str) -> bool:
+    return "모르" in str(answer)
 
 
 def _true(x) -> bool:
@@ -253,9 +287,11 @@ class SwarmAgent:
         self.model = getattr(self._llm("counselor"), "model", "")
         self.max_steps, self.max_retries = max_steps, max_retries
         self.memory: UserMemory = new_memory()
+        self._today: str | None = None
 
     # ================================================================ 하네스 프로토콜
     def feedback(self, ctx: FeedbackCtx) -> dict:
+        self._today = getattr(ctx, "today", None)
         if ctx.fixed_answers:
             self.memory["fixed_answers"] = ctx.fixed_answers
         meta = {"llm_calls": 0, "tool_calls": 0, "harness_tool_calls": 0, "input_tokens": 0, "output_tokens": 0,
@@ -289,12 +325,15 @@ class SwarmAgent:
                 self.memory["goal"] = {**ev["goal"], "edits": ev.get("goal_edits", [])}
             self.memory["qa"] = (self.memory["qa"]
                                  + [{"date": ev["feedback_date"], **q} for q in ev["qa"]])[-MEMORY_CAPS["qa"]:]
+            self.memory["answered"] = (self.memory.get("answered", [])
+                                       + [{"date": ev["feedback_date"], "target": q["target"], "answer": q["answer"]}
+                                          for q in ev["qa"]])[-MEMORY_CAPS["answered"]:]
             self.memory["recent_decisions"] = (
                 self.memory["recent_decisions"]
                 + [{"date": ev["feedback_date"], **r} for r in ev["reactions"]])[-MEMORY_CAPS["recent_decisions"]:]
         meta = {"llm_calls": 0, "tool_calls": 0, "input_tokens": 0, "output_tokens": 0, "llm_seconds": 0.0,
                 "parse_errors": 0, "by_agent": {}}
-        system = f"{COMMON}\n\n너는 '유저 이해(analyst)'다.\n{UNDERSTAND}"
+        system = f"{COMMON}\n\n너는 '유저 이해(analyst)'다.\n{UNDERSTAND}\n{TRANSFER_HINT}"
         user = (f"[지금] {ctx.today}\n[압축 유저 메모리]\n{self._memory_text()}\n"
                 f"[방금 일어난 일]\n{json.dumps(ev, ensure_ascii=False, default=str)}")
         transcript = [{"role": "user", "text": user}]
@@ -331,7 +370,12 @@ class SwarmAgent:
             days = g["days_of_month"]
             # 정기 = 서로 다른 달 2번 이상, 달마다 1~2번, 비슷한 날짜. 한 번에 몰린 정산 입금은 정기가 아니다
             regular = len(months) >= 2 and g["count"] <= 2 * len(months) and max(days) - min(days) <= 3
-            groups.append({k: g[k] for k in ("direction", "amount", "count", "days_of_month")} | {"regular": regular})
+            known = self.memory["transfers"].get(f'{g["direction"]}|{g["amount"]}')
+            groups.append({k: g[k] for k in ("direction", "amount", "count", "days_of_month")} | {"regular": regular}
+                          | ({"purpose": known["purpose"]} if known else {}))
+        goal_view = {k: goal.get(k) for k in ("goal_amount", "current_saved", "monthly_required", "progress",
+                                               "required_by_now", "on_track") if k in goal}
+        goal_view |= self._saving_view(groups)
         return {
             "새 결제(온보딩 이후 처음)": new[:8],
             "가격 변화": changes[:8],
@@ -339,8 +383,7 @@ class SwarmAgent:
                        "last_amount": x["charges"][-1]["amount"]} for x in recurring][:15],
             "카드대금": [{k: b.get(k) for k in ("bill_month", "amount", "matches", "basis") if k in b}
                       for b in bills.get("bills", [])][-3:],
-            "목표": {k: goal.get(k) for k in ("goal_amount", "current_saved", "monthly_required", "progress",
-                                              "required_by_now", "on_track") if k in goal},
+            "목표": goal_view,
             "이름 없는 이체": groups,
         }
 
@@ -467,6 +510,8 @@ class SwarmAgent:
             except (TypeError, ValueError):
                 lim = TX_LIMIT_DEFAULT
             args = {**args, "limit": max(1, min(lim, TX_LIMIT_MAX))}
+        if name == "ask_user" and (dup := self._asked_before(ctx, args)):
+            return dup                              # 이미 받은 답이면 다시 묻지 않는다 (질문 한도도 쓰지 않는다)
         if name in NO_CACHE:                        # 질문·계산은 매번 새로 (질문 한도는 ToolBox 가 센다, 계산은 싸다)
             return ctx.tools.call(name, args)
         key = _key(name, args)
@@ -479,6 +524,23 @@ class SwarmAgent:
             board.cache[key] = out
         board.seen.setdefault(key, set()).add(role)
         return _slim(name, out)
+
+    def _asked_before(self, ctx: FeedbackCtx, args: dict) -> dict | None:
+        """같은 대상을 이미 물었으면 그 답을 돌려준다. '모르겠다' 는 한 번만 다시 묻는다."""
+        keys = _ask_keys(args.get("target", ""))
+        if not keys:
+            return None
+        past = [{"date": self._today, **q} for q in getattr(ctx.tools, "questions", [])] + self.memory.get("answered", [])
+        same = [q for q in past if keys & _ask_keys(q.get("target", ""))]
+        if not same:
+            return None
+        known = [q for q in same if not _unknown(q.get("answer", ""))]
+        if not known and len(same) < 2:
+            return None
+        q = (known or same)[0]
+        return {"ok": True, "duplicate": True, "user_answer": q.get("answer"), "asked_on": q.get("date"),
+                "asked_target": q.get("target"),
+                "note": "이미 물어본 대상이다. 이 답을 쓰고 다시 묻지 말라 (질문 한도는 쓰지 않았다)."}
 
     def _step(self, role: str, system: str, transcript: list[dict], specs: list[dict], meta: dict) -> Step:
         st = self._llm(role).step(system, transcript, specs)
@@ -672,13 +734,41 @@ class SwarmAgent:
         if role == "analyst":
             view = {"고정 답변": m["fixed_answers"], "목표": m.get("goal"), "유저 정보": m["profile"], "소비 패턴": m["patterns"],
                     "다음에 물을 질문": m["queued_questions"], "활성 쟁점": m["active_issues"],
-                    "지난 목표 판단": m["last_goal"], "제안과 유저 반응": m["recent_decisions"], "질문과 답": m["qa"]}
+                    "지난 목표 판단": m["last_goal"], "제안과 유저 반응": m["recent_decisions"], "질문과 답": m["qa"],
+                    "이체 용도": m.get("transfers", {})}
         else:
             view = {"고정 답변": m["fixed_answers"], "목표": m.get("goal"), "유저 정보": m["profile"],
-                    "제안과 유저 반응": m["recent_decisions"]}
+                    "제안과 유저 반응": m["recent_decisions"], "이체 용도": m.get("transfers", {})}
         return json.dumps(view, ensure_ascii=False, default=str)
 
+    def _saving_view(self, groups: list[dict]) -> dict:
+        """확인된 저축 이체로 월 저축을 코드가 계산한다. 용도를 모르는 정기 출금은 '용도 확인 필요'로 올린다."""
+        known = self.memory["transfers"]
+        regular_out = [g for g in groups if g["direction"] == "출금" and g["regular"]]
+        saving = [g for g in regular_out if known.get(f'출금|{g["amount"]}', {}).get("is_saving")]
+        unknown = [g for g in regular_out if f'출금|{g["amount"]}' not in known]
+        out: dict = {}
+        if saving:
+            total = sum(g["amount"] for g in saving)
+            out["확인된 월 저축"] = total
+            out["확인된 월 저축 계산"] = " + ".join(
+                f'{known["출금|" + str(g["amount"])]["purpose"]} {g["amount"]:,}' for g in saving) + f" = {total:,}"
+        if unknown:
+            out["용도 확인 필요"] = [{"amount": g["amount"], "days_of_month": g["days_of_month"]} for g in unknown][:3]
+        return out
+
     def _apply_understanding(self, out: dict, ref: str | None = None) -> None:
+        for t in out.get("transfer_purposes", []) or []:
+            if not isinstance(t, dict) or t.get("direction") not in ("입금", "출금") or not t.get("purpose"):
+                continue
+            try:
+                amount = int(str(t.get("amount")).replace(",", ""))
+            except ValueError:
+                continue
+            if amount > 0:
+                self.memory["transfers"][f'{t["direction"]}|{amount}'] = {
+                    "purpose": str(t["purpose"])[:40], "is_saving": _true(t.get("is_saving")),
+                    "evidence": t.get("evidence") or ref}
         for u in out.get("profile_updates", []) or []:
             if isinstance(u, dict) and u.get("field"):
                 self.memory["profile"][str(u["field"])] = {"value": u.get("value"), "kind": u.get("kind"),
