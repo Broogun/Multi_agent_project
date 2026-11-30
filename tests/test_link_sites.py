@@ -37,3 +37,24 @@ def test_tracking_or_http_urls_are_rejected():
 def test_unknown_topic_raises():
     with pytest.raises(ValueError):
         L.links_for("casino")
+
+
+def test_unknown_urls_are_stripped_from_message():
+    msg = "온통청년 https://www.youthcenter.go.kr 과 https://fake-deal.example.com/x 를 보세요"
+    out = L.strip_unknown_urls(msg)
+    assert "youthcenter.go.kr" in out and "fake-deal" not in out
+    assert "danawa" not in L.strip_unknown_urls("https://www.danawa.com")      # 미확인 사이트도 지운다
+
+
+def test_duo_site_links_tool_returns_only_allowed():
+    from types import SimpleNamespace
+
+    from spending_agent.agent.duo import DuoAgent
+    from spending_agent.agent.memory import Board
+    from spending_agent.baseline.llm import ScriptedLLM, Step
+    ctx = SimpleNamespace(tools=SimpleNamespace(log=[]))
+    agent = DuoAgent(ScriptedLLM(lambda *_: Step()))
+    out = agent._c_site_links(ctx, Board(), {"topic": "public_benefit"})
+    assert out["ok"] and [x["name"] for x in out["links"]] == ["온통청년"]
+    assert ctx.tools.log[-1]["name"] == "site_links"
+    assert not agent._c_site_links(ctx, Board(), {"topic": "casino"})["ok"]

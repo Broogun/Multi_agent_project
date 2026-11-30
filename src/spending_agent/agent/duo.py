@@ -28,7 +28,7 @@ from ..baseline.harness import FeedbackCtx
 from ..baseline.single import COMMON, KIND, STATUSES, WEEKDAYS
 from ..demo.generator import ISSUE_TYPES
 from ..demo.responses import ACTIONS
-from ..search import smartchoice
+from ..search import link_sites, smartchoice
 from ..search.compare_plans import compare, own_cost
 from ..search.plan_spec import to_spec
 from .cashflow import monthly_report
@@ -42,10 +42,16 @@ DUO_CONTROL: dict[str, list[str]] = {
                 "propose_action",
                 "drop_action", "respond_to_user"],
     "manager": ["update_issue", "calculate_many", "propose_action", "drop_action", "check_gap_coverage",
-                "compare_plans", "respond_to_user", "edit_suggestion_text"],
+                "compare_plans", "site_links", "respond_to_user", "edit_suggestion_text"],
 }
 _B = {"type": "boolean"}
 DUO_SPECS = {
+    "site_links": {
+        "description": ("팁에 붙일 공식·허용 사이트 링크를 코드가 돌려준다 (가격·내용 없음, 주소만). links 가 비면 링크 없이 말한다. "
+                        "public_benefit=청년·공공 혜택, cheap_compare=가격 비교, cheap_expiring=임박 상품, cheap_gifticon=기프티콘, "
+                        "transit_pass=교통패스, energy_cashback=전기·가스 캐시백. cheap_* 는 유저가 이미 사는 품목에만."),
+        "parameters": {"type": "object", "properties": {
+            "topic": {"type": "string", "enum": link_sites.TOPICS}}, "required": ["topic"]}},
     "cashflow_report": {
         "description": ("달마다 수입·쓴 돈·남는 돈을 코드가 계산한다 (카드대금·충전 제외, 정산 입금 포함, 환불 반영). "
                         "매달 나가는 이름 없는 출금 중 ask_user 답으로 저축임을 확인한 금액만 쓴 돈에서 뺀다. "
@@ -103,6 +109,7 @@ DUO_ROLE = {
    통신비 점검: 통신비가 쟁점이고 최근 점검하지 않았으면 ask_user 로 사용 패턴(밖에서 하는 일·시간·와이파이)과
    가족결합·대표결제 여부를 묻고 compare_plans. status=saving 이면 그 saving_monthly 로 propose_action(바꾸기, to=요금제),
    current_cheaper 면 지금 요금이 적당하다고만 전한다. needs_confirm 은 유저에게 확인할 것으로 전한다.
+   팁에 사이트를 안내할 때는 site_links 로 받은 주소만 그대로 쓴다 (주소를 지어내지 않는다, 가격을 말하지 않는다).
    작업판 '주간 지출 목표'가 있으면 이번 주 목표와 지난 7일 쓴 돈을 한 줄로 전한다 (숫자는 그대로).
    월말에 '남은 돈 저축'이 있으면 그 금액 안에서, 유저가 말한 더 넣을 수 있는 한도를 넘지 않게 저축 늘리기를 제안한다
    (amount 와 saving_monthly 는 같은 값. 한도를 모르면 먼저 ask_user 로 묻는다).
@@ -217,6 +224,14 @@ class DuoAgent(SwarmAgent):
                                          **{m["month"]: m["calc"] for m in rep_["months"]}},
                                          "sources": [], "as_of": ctx.today, "caveats": rep_["caveats"]}})
         return {"ok": True, **rep_}
+
+    def _c_site_links(self, ctx, board: Board, a: dict) -> dict:
+        try:
+            out = link_sites.links_for(str(a.get("topic", "")))
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        ctx.tools.log.append({"name": "site_links", "args": a, "output": out})
+        return {"ok": True, **out}
 
     def _c_compare_plans(self, ctx, board: Board, a: dict) -> dict:
         if self._plan_search is None:
@@ -402,6 +417,7 @@ class DuoAgent(SwarmAgent):
             if kind == "stall":
                 board.forced = f"{role} 가 respond_to_user 없이 멈췄다"
                 return self._fallback(board)
+            val = {**val, "message": link_sites.strip_unknown_urls(str(val.get("message", "")))} if val.get("message") else val
             v = ctx.verify(val)
             if v.get("ok"):
                 return val

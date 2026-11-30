@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import re
 from urllib.parse import urlsplit
 
 MIN_OPERATORS = 2         # 싸게 사는 정보는 운영사가 다른 곳이 이만큼 있어야 보여 준다
@@ -70,3 +71,22 @@ def links_for(topic: str) -> dict:
     if not ok:
         return {"topic": topic, "links": [], "reason": "허용된 사이트 없음 (약관·운영 주체 미확인)"}
     return {"topic": topic, "links": [{"name": s["name"], "url": s["url"], "kind": s["kind"]} for s in ok], "note": NOTE}
+
+
+_URL = re.compile(r"https?://[^\s)\]>,]+")
+
+
+def allowed_urls() -> set[str]:
+    return {s["url"].rstrip("/") for s in SITES if s["status"] == "허용"}
+
+
+def strip_unknown_urls(text: str) -> str:
+    """메시지 속 주소 중 허용 사이트(같은 도메인)가 아닌 것은 지운다. LLM 이 주소를 지어내지 못하게."""
+    from .plan_spec import ALLOWED_DOMAINS  # 요금제 출처 표시(스마트초이스 등)도 허용
+    hosts = {urlsplit(u).netloc for u in allowed_urls()}
+    plan = {d["domain"] for d in ALLOWED_DOMAINS}
+
+    def ok(url: str) -> bool:
+        h = urlsplit(url).netloc
+        return h in hosts or any(h == d or h.endswith("." + d) for d in plan)
+    return _URL.sub(lambda m: m.group(0) if ok(m.group(0)) else "", text)
