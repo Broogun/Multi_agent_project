@@ -907,8 +907,12 @@ def test_duo_plan_check_signal_nudges_once_then_waits():
     agent = DuoAgent(ScriptedLLM(policy))
     run("P1", agent, D(2026, 12, 13))
     nudges = [e for r in replies for e in r if "요금제 점검 후보" in e["error"]]
-    assert len(nudges) == 1                                   # 12/6 에 한 번만 (12/13 은 8주 안이라 조용)
-    assert agent.memory["plan_check"] == {"date": "2026-12-06", "status": "권유"}
+    assert len(nudges) == 2                                   # 비교를 못 했으면 쿨다운 없이 다음 주에도 권한다
+    assert agent.memory["plan_check"] == {"date": "2026-12-13", "status": "권유", "tries": 2}
+    replies.clear()
+    run("P1", agent2 := DuoAgent(ScriptedLLM(policy)), D(2026, 12, 27))
+    nudges = [e for r in replies for e in r if "요금제 점검 후보" in e["error"]]
+    assert len(nudges) == 3 and agent2.memory["plan_check"]["status"] == "보류"   # 세 번 권해도 안 되면 보류 → 8주 조용
     assert DuoAgent(ScriptedLLM(policy), plan_search=None)._plan_signal(None) is None    # 비교를 끄면 신호도 없음
 
 
@@ -977,3 +981,16 @@ def test_duo_onboarding_due_nudge_without_issue():
     assert "무비온 2026-12-03" in agent._gate(ctx, b, set())["error"]               # 쟁점이 없어도 가입 때는 되돌림
     weekly = SimpleNamespace(kind="weekly", today="2026-12-06", tools=SimpleNamespace(log=[]))
     assert agent._gate(weekly, Board(), set()) is None
+
+
+def test_duo_safe_finish_drops_unverified_numbers():
+    from types import SimpleNamespace
+
+    from spending_agent.agent.duo import SAFE_MESSAGE, DuoAgent
+    out = {"message": "월 99,999원 아껴요", "suggestions": [{"text": "배달 줄이면 월 99,999원"}, {"text": "무비온 해지"}],
+           "report": {"monthly_leftover": 226567}, "issues": []}
+    ctx = SimpleNamespace(verify=lambda o: {"ok": "99,999" not in str(o) and "99999" not in str(o)})
+    meta = {}
+    safe = DuoAgent._safe_finish(ctx, out, {"bad": ["99999"]}, meta)
+    assert safe["message"] == SAFE_MESSAGE and [x["text"] for x in safe["suggestions"]] == ["무비온 해지"]
+    assert safe["report"] == out["report"] and meta["safe_finish"]["dropped_suggestions"] == 1

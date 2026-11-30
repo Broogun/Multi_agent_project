@@ -72,6 +72,8 @@ DUO_SPECS = {
             "required": []}},
 }
 DAYS_PER_MONTH = 30      # 주간 목표 = 월 금액 × 7 / 30
+PLAN_NUDGE_MAX = 3       # 비교 없이 권유만 이만큼 반복되면 '보류'로 보고 쿨다운 (실험용 초기값)
+SAFE_MESSAGE = "이번 점검은 계산으로 확인된 내용만 보여 드려요. 숫자가 들어간 설명은 다음 점검에서 다시 정리할게요."
 PLAN_CHECK_DAYS = 56     # 요금제 점검(또는 점검 권유) 뒤 다시 권하지 않는 기간 (일, 실험용 초기값)
 MAX_STEPS = 16          # 혼자 여러 역할을 하므로 차례가 길다 (4명은 사람마다 10)
 
@@ -219,6 +221,14 @@ class DuoAgent(SwarmAgent):
     def _c_compare_plans(self, ctx, board: Board, a: dict) -> dict:
         if self._plan_search is None:
             return {"ok": False, "error": "요금제 비교가 꺼져 있다. 검색 창의 공식 사이트 링크로만 안내하라."}
+        out = self._compare_plans(ctx, board, a)
+        if out.get("status") == "needs_info":
+            prev = self.memory.get("plan_check") or {}
+            self.memory["plan_check"] = {"date": ctx.today, "status": "질문 대기", "tries": prev.get("tries", 0),
+                                         "needs": out.get("needs_confirm") or out.get("error", "")[:80]}
+        return out
+
+    def _compare_plans(self, ctx, board: Board, a: dict) -> dict:
         charged = self._phone_charge(ctx)
         if not charged:
             return {"ok": False, "error": "거래에서 통신비 반복결제를 찾지 못했다. 요금제 점검을 하지 않는다."}
@@ -261,7 +271,7 @@ class DuoAgent(SwarmAgent):
                                          "sources": [result.get("source") or smartchoice.SOURCE],
                                          "as_of": result.get("as_of"), "caveats": result.get("caveats", [])}})
         board.plan_compare = True                       # 응답에 출처 문구를 붙이려고 표시
-        self.memory["plan_check"] = {"date": ctx.today, "status": cmp["status"]}
+        self.memory["plan_check"] = {"date": ctx.today, "status": "비교 완료", "result": cmp["status"]}
         return {"ok": True, **{k: cmp[k] for k in ("status", "own_cost", "own_cost_calc", "candidates", "near",
                                                    "needs_confirm", "note", "spec")}}
 
@@ -368,7 +378,8 @@ class DuoAgent(SwarmAgent):
         if not charged:
             return None
         last = self.memory.get("plan_check")
-        if last and (dt.date.fromisoformat(ctx.today) - dt.date.fromisoformat(last["date"])).days < PLAN_CHECK_DAYS:
+        waiting = last and last.get("status") in ("권유", "질문 대기")     # 아직 비교를 못 했다: 쿨다운을 걸지 않는다
+        if last and not waiting and                 (dt.date.fromisoformat(ctx.today) - dt.date.fromisoformat(last["date"])).days < PLAN_CHECK_DAYS:
             return None
         return {"통신비": charged, "마지막 점검": last["date"] if last else None,
                 "할 일": "ask_user 로 사용 패턴(밖에서 하는 일·하루 시간·와이파이)과 가족결합·대표결제 여부를 묻고 compare_plans"}
@@ -392,8 +403,10 @@ class DuoAgent(SwarmAgent):
                 board.forced = f"{role} 가 respond_to_user 없이 멈췄다"
                 return self._fallback(board)
             v = ctx.verify(val)
-            if v.get("ok") or retries >= self.max_retries:
+            if v.get("ok"):
                 return val
+            if retries >= self.max_retries:
+                return self._safe_finish(ctx, val, v, meta)
             retries += 1
             meta["retries"] += 1
             bad = v.get("bad", [])
@@ -402,6 +415,25 @@ class DuoAgent(SwarmAgent):
             note = HandoffNote(from_agent="harness", to_agent=role, focus=where,
                                reason=(f"도구 결과에 없는 숫자가 있다: {', '.join(bad)}. 메시지면 빼거나 도구 결과로 바꾸고, "
                                        "제안 문장이면 edit_suggestion_text 로 고친 뒤 다시 respond_to_user."))
+
+    @staticmethod
+    def _safe_finish(ctx: FeedbackCtx, val: dict, v: dict, meta: dict) -> dict:
+        """재시도 뒤에도 숫자 검증에 실패하면 그대로 내보내지 않는다: 걸린 숫자가 든 제안은 빼고, 메시지는 고정 문구로.
+        보고서·목표안은 코드 검산을 거친 것이라 남긴다. 그래도 실패하면 제안을 모두 빼고 보고서·목표안도 내리지 않는다."""
+        bad = [str(b) for b in v.get("bad", [])]
+        hit = lambda t: any(b in str(t or "").replace(",", "") for b in bad)
+        kept = [s for s in val.get("suggestions", []) if not hit(s.get("text"))]
+        out = {**val, "suggestions": kept, "message": val.get("message") if not hit(val.get("message")) else SAFE_MESSAGE}
+        step = "제안·메시지에서 걸린 숫자 제거"
+        if not ctx.verify(out).get("ok"):
+            out = {**out, "suggestions": [], "message": SAFE_MESSAGE}
+            step = "제안 모두 제외, 고정 문구"
+            if not ctx.verify(out).get("ok"):
+                out = {k: x for k, x in out.items() if k not in ("report", "goal_proposal")}
+                step = "제안·보고서·목표안 제외, 고정 문구"
+        meta["safe_finish"] = {"bad": bad, "dropped_suggestions": len(val.get("suggestions", [])) - len(out["suggestions"]),
+                               "step": step}
+        return out
 
     # ---------------------------------------------------------------- 한 사람의 차례 (바통 없음)
     def _turn(self, role: str, ctx: FeedbackCtx, board: Board, note, meta: dict, nudged: set[str]):
@@ -483,10 +515,14 @@ class DuoAgent(SwarmAgent):
         if not sig or "plan" in nudged or getattr(board, "plan_compare", False):
             return None
         nudged.add("plan")
-        self.memory["plan_check"] = {"date": ctx.today, "status": "권유"}
-        return ("요금제 점검 후보다 (통신비 반복결제, 최근 점검 없음). 질문 한도가 남았으면 ask_user 로 사용 패턴과 "
+        last = self.memory.get("plan_check") or {}
+        tries = (last.get("tries", 0) if last.get("status") in ("권유", "질문 대기") else 0) + 1
+        # 권유만 반복되고 비교가 안 되면 유저가 원하지 않는 것으로 보고 보류 (8주 쿨다운)
+        self.memory["plan_check"] = {"date": ctx.today, "status": "보류" if tries >= PLAN_NUDGE_MAX else "권유",
+                                     "tries": tries}
+        return ("요금제 점검 후보다 (통신비 반복결제, 아직 비교 안 함). 질문 한도가 남았으면 ask_user 로 사용 패턴과 "
                 "가족결합·대표결제 여부를 묻고 compare_plans 를 불러라. 질문 한도가 없거나 이번 주에 맞지 않으면 그대로 "
-                "다시 respond_to_user (다음 권유는 8주 뒤).")
+                "다시 respond_to_user (다음 점검에서 다시 권한다).")
 
     def _due_left(self, board: Board, nudged: set[str], onboarding: bool = False) -> str | None:
         """결제 임박인데 아직 제안·수락·보호가 아닌 것이 있으면 한 번 되돌린다.
