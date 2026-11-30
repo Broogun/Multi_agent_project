@@ -617,3 +617,58 @@ def test_goal_uses_fixed_saved_not_llm_value():
     agent._c_set_report(ctx, board, {"monthly_leftover": 226566})
     agent._c_propose_goal(ctx, board, P1_GOAL | {"current_saved": 100000})
     assert board.goal_proposal["current_saved"] == 800000
+
+
+# ------------------------------------------------------------------ 월 저축 기억 (P1: 26일 적금을 끝까지 몰라 검산 불가)
+def _board_texts(pid, until, understand_reply):
+    seen = []
+
+    def policy(system, transcript, tools):
+        if not tools:
+            return understand_reply()
+        seen.append(transcript[0]["text"])
+        return _call("respond_to_user", {"message": "확인했어요."}) if _role(system) == "counselor" \
+            else _call("handoff_to_counselor", {"reason": "끝"})
+
+    agent = SwarmAgent(ScriptedLLM(policy))
+    run(pid, agent, until)
+    boards = [json.loads(t.split("[작업판]\n", 1)[1].split("\n[받은 바통]", 1)[0])["규칙 전처리"]
+              for t in seen if "규칙 전처리" in t]
+    return agent, boards
+
+
+def test_unknown_regular_outflow_is_flagged_for_one_question():
+    _, boards = _board_texts("P1", ONBOARD, _understand_reply)
+    need = boards[0]["목표"]["용도 확인 필요"]
+    assert {"amount": 200000, "days_of_month": [26]} in need          # 여행 적금 (아직 모름)
+    assert "확인된 월 저축" not in boards[0]["목표"]
+
+
+def test_confirmed_saving_transfer_is_remembered_and_summed_by_code():
+    def reply():
+        return Step(text=json.dumps({"profile_updates": [], "patterns": [], "questions_for_next": [],
+                                     "transfer_purposes": [
+                                         {"direction": "출금", "amount": "200,000", "purpose": "여행 적금", "is_saving": True},
+                                         {"direction": "출금", "amount": 650000, "purpose": "월세", "is_saving": "false"},
+                                         {"direction": "출금", "amount": "많이", "purpose": "?"}]},
+                                    ensure_ascii=False))
+
+    agent, boards = _board_texts("P1", D(2026, 12, 6), reply)
+    assert agent.memory["transfers"]["출금|200000"]["is_saving"] is True
+    assert agent.memory["transfers"]["출금|650000"]["is_saving"] is False
+    assert len(agent.memory["transfers"]) == 2                       # 금액이 숫자가 아니면 버린다
+    weekly = boards[-1]["목표"]
+    assert weekly["확인된 월 저축"] == 200000 and "여행 적금 200,000" in weekly["확인된 월 저축 계산"]
+    assert all(g["amount"] not in (200000, 650000) for g in weekly.get("용도 확인 필요", []))
+    groups = {g["amount"]: g.get("purpose") for g in boards[-1]["이름 없는 이체"] if g["direction"] == "출금"}
+    assert groups[200000] == "여행 적금"
+
+
+def test_transfer_purposes_survive_qa_cap():
+    agent = SwarmAgent(ScriptedLLM(lambda *a: Step()))
+    agent._apply_understanding({"transfer_purposes": [{"direction": "출금", "amount": 200000, "purpose": "적금",
+                                                       "is_saving": True}]}, "replies-2026-12-01")
+    for i in range(20):                                               # 질문·답이 상한(5)을 넘게 쌓여도
+        agent.memory["qa"] = (agent.memory["qa"] + [{"q": i}])[-5:]
+    assert agent.memory["transfers"]["출금|200000"]["evidence"] == "replies-2026-12-01"
+    assert "이체 용도" in agent._memory_text("analyst") and "적금" in agent._memory_text("strategist")

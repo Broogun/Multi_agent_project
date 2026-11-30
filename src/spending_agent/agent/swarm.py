@@ -136,9 +136,12 @@ ROLE = {
     "analyst": """너는 '유저 이해(analyst)'다. 목표: 거래 함정(카드대금·충전·정산 입금·환불)을 걷어내고 진짜 쟁점과 원인을 정리한다.
 - 작업판의 '규칙 전처리'를 먼저 본다. 새 결제·가격 변화는 쟁점으로 올린다 (새 정기결제, 가격 인상 등).
 - 정기적으로 보이는 이체(regular=true)는 묻지 말고 추정으로 둔다. 질문은 숨은 사실(계속 쓸지, 정산인지, 용도 불명) 확인에만 쓴다.
+- 예외: 목표가 있고 규칙 전처리 '목표'의 '용도 확인 필요'에 정기 출금이 있으면, 그 출금이 저축인지 한 번만 묻는다
+  (target 에 날짜·금액을 적는다. 예: '매달 26일 200,000원 출금'). 월 저축을 모르면 부족분을 검산할 수 없다.
 - update_issue 로 쟁점을 정리한 뒤, 대안이 필요하면 handoff_to_strategist, 바꿀 게 없으면 handoff_to_counselor.""",
     "strategist": """너는 '전략가(strategist)'다. 목표: 목표 월 부족분을 실제로 채울 현실적인 제안 조합을 만든다.
-- 부족분 = 필요 월 저축액 − 지금 월 저축. 부족분과 후보별 월 절감액을 calculate_many 한 번으로 같이 계산한다.
+- 부족분 = 필요 월 저축액 − 지금 월 저축. 지금 월 저축은 작업판 '목표'의 '확인된 월 저축'을 쓴다 (없으면 모른다고 적는다).
+  부족분과 후보별 월 절감액을 calculate_many 한 번으로 같이 계산한다.
 - 계산한 값으로 propose_action 을 올린다 (한 스텝에 여러 개를 같이 불러도 된다). 보호 지출·최근 수락·거절한 제안은 넣지 않는다.
 - 하나로 모자라면 여러 쟁점(구독·배달 등)을 묶는다. 줄이기는 작게(주 1~2회).
 - 다 올렸으면 반드시 handoff_to_reviewer 로 검증을 요청한다.""",
@@ -175,6 +178,11 @@ ONBOARDING_ROLE = {
     "reviewer": ("[온보딩] check_goal 로 목표안이 남는 돈 + 제안 절감으로 닿는지 검산하고 record_review. 못 닿는데 유저가 말한 "
                  "범위 안에서 시점·금액을 바꿀 여지가 있으면 반려한다. 여지가 없으면 남은 부족분을 적고 통과시킨다."),
 }
+
+# 유저 이해: 이체 용도는 쟁점·질문 기록과 따로 상한 없이 남긴다 (월 저축 계산의 근거)
+TRANSFER_HINT = ('유저가 이체의 용도를 말했으면 JSON 에 "transfer_purposes": [{"direction": "입금 | 출금", '
+                 '"amount": 금액(원, 정수), "purpose": "여행 적금", "is_saving": true | false, "evidence": "근거"}] 를 '
+                 '더한다. 저축·적금·투자 계좌로 옮기는 돈이면 is_saving 은 true.')
 
 FALLBACK_MESSAGE = "이번 피드백은 쟁점만 정리했어요. 제안은 다음에 다시 살펴볼게요."
 
@@ -294,7 +302,7 @@ class SwarmAgent:
                 + [{"date": ev["feedback_date"], **r} for r in ev["reactions"]])[-MEMORY_CAPS["recent_decisions"]:]
         meta = {"llm_calls": 0, "tool_calls": 0, "input_tokens": 0, "output_tokens": 0, "llm_seconds": 0.0,
                 "parse_errors": 0, "by_agent": {}}
-        system = f"{COMMON}\n\n너는 '유저 이해(analyst)'다.\n{UNDERSTAND}"
+        system = f"{COMMON}\n\n너는 '유저 이해(analyst)'다.\n{UNDERSTAND}\n{TRANSFER_HINT}"
         user = (f"[지금] {ctx.today}\n[압축 유저 메모리]\n{self._memory_text()}\n"
                 f"[방금 일어난 일]\n{json.dumps(ev, ensure_ascii=False, default=str)}")
         transcript = [{"role": "user", "text": user}]
@@ -331,7 +339,12 @@ class SwarmAgent:
             days = g["days_of_month"]
             # 정기 = 서로 다른 달 2번 이상, 달마다 1~2번, 비슷한 날짜. 한 번에 몰린 정산 입금은 정기가 아니다
             regular = len(months) >= 2 and g["count"] <= 2 * len(months) and max(days) - min(days) <= 3
-            groups.append({k: g[k] for k in ("direction", "amount", "count", "days_of_month")} | {"regular": regular})
+            known = self.memory["transfers"].get(f'{g["direction"]}|{g["amount"]}')
+            groups.append({k: g[k] for k in ("direction", "amount", "count", "days_of_month")} | {"regular": regular}
+                          | ({"purpose": known["purpose"]} if known else {}))
+        goal_view = {k: goal.get(k) for k in ("goal_amount", "current_saved", "monthly_required", "progress",
+                                               "required_by_now", "on_track") if k in goal}
+        goal_view |= self._saving_view(groups)
         return {
             "새 결제(온보딩 이후 처음)": new[:8],
             "가격 변화": changes[:8],
@@ -339,8 +352,7 @@ class SwarmAgent:
                        "last_amount": x["charges"][-1]["amount"]} for x in recurring][:15],
             "카드대금": [{k: b.get(k) for k in ("bill_month", "amount", "matches", "basis") if k in b}
                       for b in bills.get("bills", [])][-3:],
-            "목표": {k: goal.get(k) for k in ("goal_amount", "current_saved", "monthly_required", "progress",
-                                              "required_by_now", "on_track") if k in goal},
+            "목표": goal_view,
             "이름 없는 이체": groups,
         }
 
@@ -672,13 +684,41 @@ class SwarmAgent:
         if role == "analyst":
             view = {"고정 답변": m["fixed_answers"], "목표": m.get("goal"), "유저 정보": m["profile"], "소비 패턴": m["patterns"],
                     "다음에 물을 질문": m["queued_questions"], "활성 쟁점": m["active_issues"],
-                    "지난 목표 판단": m["last_goal"], "제안과 유저 반응": m["recent_decisions"], "질문과 답": m["qa"]}
+                    "지난 목표 판단": m["last_goal"], "제안과 유저 반응": m["recent_decisions"], "질문과 답": m["qa"],
+                    "이체 용도": m.get("transfers", {})}
         else:
             view = {"고정 답변": m["fixed_answers"], "목표": m.get("goal"), "유저 정보": m["profile"],
-                    "제안과 유저 반응": m["recent_decisions"]}
+                    "제안과 유저 반응": m["recent_decisions"], "이체 용도": m.get("transfers", {})}
         return json.dumps(view, ensure_ascii=False, default=str)
 
+    def _saving_view(self, groups: list[dict]) -> dict:
+        """확인된 저축 이체로 월 저축을 코드가 계산한다. 용도를 모르는 정기 출금은 '용도 확인 필요'로 올린다."""
+        known = self.memory["transfers"]
+        regular_out = [g for g in groups if g["direction"] == "출금" and g["regular"]]
+        saving = [g for g in regular_out if known.get(f'출금|{g["amount"]}', {}).get("is_saving")]
+        unknown = [g for g in regular_out if f'출금|{g["amount"]}' not in known]
+        out: dict = {}
+        if saving:
+            total = sum(g["amount"] for g in saving)
+            out["확인된 월 저축"] = total
+            out["확인된 월 저축 계산"] = " + ".join(
+                f'{known["출금|" + str(g["amount"])]["purpose"]} {g["amount"]:,}' for g in saving) + f" = {total:,}"
+        if unknown:
+            out["용도 확인 필요"] = [{"amount": g["amount"], "days_of_month": g["days_of_month"]} for g in unknown][:3]
+        return out
+
     def _apply_understanding(self, out: dict, ref: str | None = None) -> None:
+        for t in out.get("transfer_purposes", []) or []:
+            if not isinstance(t, dict) or t.get("direction") not in ("입금", "출금") or not t.get("purpose"):
+                continue
+            try:
+                amount = int(str(t.get("amount")).replace(",", ""))
+            except ValueError:
+                continue
+            if amount > 0:
+                self.memory["transfers"][f'{t["direction"]}|{amount}'] = {
+                    "purpose": str(t["purpose"])[:40], "is_saving": _true(t.get("is_saving")),
+                    "evidence": t.get("evidence") or ref}
         for u in out.get("profile_updates", []) or []:
             if isinstance(u, dict) and u.get("field"):
                 self.memory["profile"][str(u["field"])] = {"value": u.get("value"), "kind": u.get("kind"),
