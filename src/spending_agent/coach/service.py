@@ -230,7 +230,8 @@ class CoachService:
                       patterns=patterns, candidates=self.engine.candidates(view, patterns),
                       ledger=self._checked(self.engine.ledger(view, kind), view), forecast=self.engine.forecast(view))
         if kind == "monthly":
-            board.achievement, board.trajectory = self.engine.achievement(view), self.engine.trajectory(view)
+            board.achievement = self.engine.achievement(view)
+            board.trajectory = self.engine.trajectory(dataclasses.replace(view, ledger=(*view.ledger, *board.ledger)))
         # 5~7. 판단 → 게이트 → 저장
         return self._save(board, self._judge(self.brain.review, board), labels)
 
@@ -312,6 +313,9 @@ class CoachService:
             asked = [self._add_question("weekly", q, at) for q in d.questions]
             for c in d.contexts:                                            # 이번 주 코멘트에서 나온 맥락은 다음 피드백부터 쓴다
                 self._add_context(c, "comment", "추정", at)
+            if board.kind == "monthly":                                     # 추가·종료까지 정해진 뒤의 궤적
+                board.trajectory = self.engine.trajectory(dataclasses.replace(
+                    view, issues=tuple(heads.values()), ledger=(*view.ledger, *entries)))   # type: ignore[arg-type]
             report: Report = {
                 "kind": board.kind, "feedback_at": at, "facts": view.facts if board.kind == "onboarding" else None,
                 "issues": [{**heads[e["issue_id"]], **{k: e[k] for k in ("status", "direction", "value", "base", "close_reason")}}
