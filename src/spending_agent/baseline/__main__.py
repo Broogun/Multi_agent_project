@@ -14,6 +14,7 @@ from .harness import run
 from .llm import OpenAIResponses, dry_run_llm
 from .score import score
 from .single import SingleAgent
+from .single_v2 import SingleAgentV2
 
 RUNS = ROOT / "eval" / "runs"
 DEFAULT_MODEL = "gpt-6.1-terra"        # 1차 기준선(261126)과 같은 모델
@@ -31,7 +32,8 @@ def _agent(kind: str, llm_kind: str, model: str):
     if kind == "duo":                         # LLM 2명 (상담·관리) + 코드 게이트. 실험용
         from ..agent import duo, swarm
         return duo.DuoAgent(swarm.dry_run_llm() if llm_kind == "dry" else OpenAIResponses(model))
-    return SingleAgent(_llm(llm_kind, model))
+    cls = SingleAgentV2 if kind == "single-v2" else SingleAgent
+    return cls(_llm(llm_kind, model))
 
 
 def summary(s: dict) -> str:
@@ -53,7 +55,7 @@ def summary(s: dict) -> str:
     rp, gl, ac = s.get("report"), s.get("goal"), s.get("achievement")
     if rp:
         lines.append(f"온보딩 보고서: 월 남는 돈 {rp.get('monthly_leftover', '없음')} (정답 {rp['truth']:,}"
-                     + (f", 오차 비율 {rp['error_ratio']} {'통과' if rp['ok'] else '벗어남'}, 기준 {rp['basis']})" if rp.get("basis") else ")"))
+                     + (f", 오차 {rp['error']:,} / 허용 {rp['tolerance']:,} {'통과' if rp['ok'] else '벗어남'}, 기준 {rp['basis']})" if rp.get("basis") else ")"))
     if gl:
         lines.append(f"목표: 목표안 {'있음' if gl['proposed'] else '없음'} ({gl['source']}), 고친 칸 {gl['edited'] or '없음'}, "
                      f"목표 질문 {gl['asked'] or '안 함'}, 필요 월 저축액 {gl['monthly_required']} (원하는 목표 {gl['desired_monthly_required']})")
@@ -71,8 +73,9 @@ def main(argv: list[str] | None = None) -> None:
     r = sub.add_parser("run", help="페르소나 하나를 온보딩부터 끝까지 돌리고 채점한다")
     r.add_argument("persona")
     r.add_argument("--llm", choices=["dry", "openai"], required=True, help="dry: API 안 부르는 연습용")
-    r.add_argument("--agent", choices=["single", "swarm", "duo"], default="single",
-                   help="single: 싱글 에이전트 기준선, swarm: 압축 메모리 Swarm (agent.swarm)")
+    r.add_argument("--agent", choices=["single", "single-v2", "swarm", "duo"], default="single",
+                   help="single: 싱글 에이전트 기준선, single-v2: 싱글 고도화 실험본, swarm: 압축 메모리 Swarm (agent.swarm), "
+                        "duo: 상담·관리 2명 + 코드 게이트 (agent.duo, 실험)")
     r.add_argument("--model", default=os.environ.get("BASELINE_MODEL", DEFAULT_MODEL))
     r.add_argument("--until", type=dt.date.fromisoformat, help="이 날짜까지만 (예: 시연 기간 2026-12-14)")
     r.add_argument("--self-scale", choices=list(SELF_SCALES), default="중간",
