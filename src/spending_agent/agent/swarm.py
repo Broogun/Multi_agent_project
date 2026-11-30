@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 from collections.abc import Callable
 
 from ..baseline.harness import FeedbackCtx, UnderstandCtx, report_texts
@@ -59,7 +60,8 @@ MAX_CALCS = 10                    # calculate_many 한 번에 식 개수
 TX_LIMIT_DEFAULT, TX_LIMIT_MAX = 20, 30
 TX_FIELDS = ("거래ID", "날짜", "내용", "금액", "소분류")   # 거래 조회 결과에서 LLM 에 넘기는 열
 TOOL_TEXT_LIMIT = 6000            # 도구 결과를 LLM 에 넣을 때 자르는 길이 (문자)
-MEMORY_CAPS = {"active_issues": 7, "qa": 5, "recent_decisions": 8, "patterns": 6, "queued_questions": 3}
+MEMORY_CAPS = {"active_issues": 7, "qa": 5, "recent_decisions": 8, "patterns": 6, "queued_questions": 3,
+               "answered": 40}   # answered: 같은 질문 막기용 (프롬프트에는 대상만 짧게)
 _STR, _INT = {"type": "string"}, {"type": "integer"}
 CONTROL_SPECS = {
     "calculate_many": {
@@ -215,6 +217,30 @@ def _dump(out: dict) -> str:
     return json.dumps(out, ensure_ascii=False, default=str)[:TOOL_TEXT_LIMIT]
 
 
+# ------------------------------------------------------------------ 같은 질문 막기
+# 대상(target)의 핵심 낱말(가맹점·금액)이 겹치면 같은 질문으로 본다. 일반 낱말·날짜·거래ID 는 뺀다.
+_GENERIC = {"결제", "정기결제", "여부", "해지", "이용", "사용", "계속", "무료체험", "이후", "현재", "목표", "목표의", "방식",
+            "상태", "확인", "진행", "자동갱신", "실제", "월", "매달", "출금", "입금", "거래", "이름", "없는", "원", "및", "첫",
+            "완료", "용도", "금액", "저축", "저축액", "적립액", "구독", "정산", "가격", "변경", "인상", "새", "정기", "후"}
+
+
+def _ask_keys(target: str) -> set[str]:
+    keys = set()
+    text = re.sub(r"T[0-9A-F]{8,}", " ", str(target))             # 거래ID 는 통째로 뺀다
+    for t in re.findall(r"[가-힣A-Za-z]+|\d[\d,]*", text):
+        if t[0].isdigit():
+            n = int(t.replace(",", ""))
+            if n >= 1000 and not re.fullmatch(r"20\d\d", t):    # 금액만 (날짜·연도·작은 수는 뺀다)
+                keys.add(str(n))
+        elif t not in _GENERIC and len(t) >= 2:
+            keys.add(t)
+    return keys
+
+
+def _unknown(answer: str) -> bool:
+    return "모르" in str(answer)
+
+
 def _true(x) -> bool:
     """LLM 이 boolean 대신 문자열을 보내도 'true' 만 참으로 본다 (bool('false') 는 True 라서)."""
     return x is True or (isinstance(x, str) and x.strip().lower() == "true")
@@ -261,9 +287,11 @@ class SwarmAgent:
         self.model = getattr(self._llm("counselor"), "model", "")
         self.max_steps, self.max_retries = max_steps, max_retries
         self.memory: UserMemory = new_memory()
+        self._today: str | None = None
 
     # ================================================================ 하네스 프로토콜
     def feedback(self, ctx: FeedbackCtx) -> dict:
+        self._today = getattr(ctx, "today", None)
         if ctx.fixed_answers:
             self.memory["fixed_answers"] = ctx.fixed_answers
         meta = {"llm_calls": 0, "tool_calls": 0, "harness_tool_calls": 0, "input_tokens": 0, "output_tokens": 0,
@@ -297,6 +325,9 @@ class SwarmAgent:
                 self.memory["goal"] = {**ev["goal"], "edits": ev.get("goal_edits", [])}
             self.memory["qa"] = (self.memory["qa"]
                                  + [{"date": ev["feedback_date"], **q} for q in ev["qa"]])[-MEMORY_CAPS["qa"]:]
+            self.memory["answered"] = (self.memory.get("answered", [])
+                                       + [{"date": ev["feedback_date"], "target": q["target"], "answer": q["answer"]}
+                                          for q in ev["qa"]])[-MEMORY_CAPS["answered"]:]
             self.memory["recent_decisions"] = (
                 self.memory["recent_decisions"]
                 + [{"date": ev["feedback_date"], **r} for r in ev["reactions"]])[-MEMORY_CAPS["recent_decisions"]:]
@@ -479,6 +510,8 @@ class SwarmAgent:
             except (TypeError, ValueError):
                 lim = TX_LIMIT_DEFAULT
             args = {**args, "limit": max(1, min(lim, TX_LIMIT_MAX))}
+        if name == "ask_user" and (dup := self._asked_before(ctx, args)):
+            return dup                              # 이미 받은 답이면 다시 묻지 않는다 (질문 한도도 쓰지 않는다)
         if name in NO_CACHE:                        # 질문·계산은 매번 새로 (질문 한도는 ToolBox 가 센다, 계산은 싸다)
             return ctx.tools.call(name, args)
         key = _key(name, args)
@@ -491,6 +524,23 @@ class SwarmAgent:
             board.cache[key] = out
         board.seen.setdefault(key, set()).add(role)
         return _slim(name, out)
+
+    def _asked_before(self, ctx: FeedbackCtx, args: dict) -> dict | None:
+        """같은 대상을 이미 물었으면 그 답을 돌려준다. '모르겠다' 는 한 번만 다시 묻는다."""
+        keys = _ask_keys(args.get("target", ""))
+        if not keys:
+            return None
+        past = [{"date": self._today, **q} for q in getattr(ctx.tools, "questions", [])] + self.memory.get("answered", [])
+        same = [q for q in past if keys & _ask_keys(q.get("target", ""))]
+        if not same:
+            return None
+        known = [q for q in same if not _unknown(q.get("answer", ""))]
+        if not known and len(same) < 2:
+            return None
+        q = (known or same)[0]
+        return {"ok": True, "duplicate": True, "user_answer": q.get("answer"), "asked_on": q.get("date"),
+                "asked_target": q.get("target"),
+                "note": "이미 물어본 대상이다. 이 답을 쓰고 다시 묻지 말라 (질문 한도는 쓰지 않았다)."}
 
     def _step(self, role: str, system: str, transcript: list[dict], specs: list[dict], meta: dict) -> Step:
         st = self._llm(role).step(system, transcript, specs)

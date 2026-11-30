@@ -672,3 +672,46 @@ def test_transfer_purposes_survive_qa_cap():
         agent.memory["qa"] = (agent.memory["qa"] + [{"q": i}])[-5:]
     assert agent.memory["transfers"]["출금|200000"]["evidence"] == "replies-2026-12-01"
     assert "이체 용도" in agent._memory_text("analyst") and "적금" in agent._memory_text("strategist")
+
+
+# ------------------------------------------------------------------ 같은 질문 막기 (P1: 웹툰패스 7번, 소리랑 4번)
+def _ask_ctx(questions=()):
+    from types import SimpleNamespace
+    calls = []
+    box = SimpleNamespace(questions=list(questions), log=[],
+                          call=lambda name, args: calls.append(args) or {"ok": True, "user_answer": "새 답"})
+    return SimpleNamespace(today="2026-12-13", tools=box), calls
+
+
+def test_same_target_is_not_asked_again_across_feedbacks():
+    agent = SwarmAgent(ScriptedLLM(lambda *a: Step()))
+    agent._today = "2026-12-13"
+    agent.memory["answered"] = [{"date": "2026-12-06", "target": "웹툰패스 2026-12-05 결제",
+                                 "answer": "무료체험만 하려고 했는데 결제됐네요."}]
+    ctx, calls = _ask_ctx()
+    out = agent._domain("analyst", ctx, Board(), "ask_user",
+                        {"target": "웹툰패스 무료체험 후 결제 TB8D00984B3", "question": "계속 쓰실 건가요?"})
+    assert out["duplicate"] and out["user_answer"].startswith("무료체험만") and out["asked_on"] == "2026-12-06"
+    assert calls == []                                               # 유저에게 다시 묻지 않음, 질문 한도도 그대로
+    out = agent._domain("analyst", ctx, Board(), "ask_user",
+                        {"target": "매달 26일 200,000원 출금", "question": "저축인가요?"})
+    assert out == {"ok": True, "user_answer": "새 답"} and len(calls) == 1   # 다른 대상은 묻는다
+
+
+def test_same_target_within_one_feedback_and_unknown_retried_once():
+    agent = SwarmAgent(ScriptedLLM(lambda *a: Step()))
+    agent._today = "2026-12-13"
+    ctx, _ = _ask_ctx([{"target": "소리랑 뮤직 정기결제", "question": "해지하셨나요?", "answer": "해지를 안 했네요."}])
+    assert agent._domain("analyst", ctx, Board(), "ask_user", {"target": "소리랑·무비온 해지 진행"})["duplicate"]
+    agent.memory["answered"] = [{"date": "2027-01-10", "target": "2027-01-16 출금 100,000원", "answer": "잘 모르겠어요."}]
+    ask = {"target": "이름 없는 100,000원 출금 TAC7BF9014A", "question": "용도가 뭔가요?"}
+    assert "duplicate" not in agent._domain("analyst", ctx, Board(), "ask_user", ask)   # 모르겠다 → 한 번은 다시
+    agent.memory["answered"].append({"date": "2027-01-17", "target": ask["target"], "answer": "잘 모르겠어요."})
+    assert agent._domain("analyst", ctx, Board(), "ask_user", ask)["duplicate"]         # 두 번 모르면 그만
+
+
+def test_answered_is_kept_longer_than_qa():
+    def reply():
+        return _understand_reply()
+    agent, _ = _board_texts("P1", D(2026, 12, 20), reply)
+    assert len(agent.memory["qa"]) <= 5 and len(agent.memory["answered"]) >= len(agent.memory["qa"])
