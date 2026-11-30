@@ -183,6 +183,42 @@ def test_user_pushes_back_in_weekly_answers():
     assert "어쩔 수 없었어요" in user.answer(q, dt.date(2026, 12, 13))["text"]
 
 
+@pytest.mark.parametrize(("target", "text", "options", "want"), [
+    ("무비온", "무비온은 얼마나 이용하고 있나요?", ["자주 이용", "가끔 이용", "거의 이용하지 않음"], "거의 이용하지 않음"),
+    ("OTT", "씨네박스는 지키기로 하고, 무비온도 계속 이용하나요?", ["이용해요", "거의 이용하지 않아요"], "거의 이용하지 않아요"),
+    ("OTT", "동영상 구독은 각각 어떻게 이용하나요?", ["각각 자주 이용해요", "이용이 적은 구독이 있어요"], "이용이 적은 구독이 있어요"),
+    ("OTT", "씨네박스 외에 유지하고 싶은 OTT가 있나요?", ["모두 유지", "씨네박스만 유지"], "씨네박스만 유지"),
+    ("음악", "소리랑과 멜로디플러스는 각각 어떻게 이용하나요?", ["둘 다 자주 써요", "멜로디플러스를 주로 써요", "소리랑을 주로 써요", "둘 다 잘 안 써요"], "멜로디플러스를 주로 써요"),
+    ("음악", "두 구독을 어떻게 쓰나요?", ["둘 다 거의 안 씀", "하나만 자주 이용해요"], "하나만 자주 이용해요"),
+    ("웹툰패스", "웹툰패스는 정기결제인가요?", ["한 번 결제", "정기결제"], "정기결제"),
+])
+def test_user_tells_how_they_use_subscriptions(target, text, options, want):
+    user = User(WORLDS["N1"])
+    q = {"question_id": "Q9", "kind": "weekly", "target": target, "text": text, "options": options, "multi": False, "asked_at": ""}
+    assert user.answer(q, dt.date(2026, 12, 13)) == {"choices": [want], "text": ""}
+
+
+def test_user_writes_usage_when_no_option_fits():
+    user = User(WORLDS["N1"])
+    ask = lambda target, text, options=(): user.answer({"question_id": "Q9", "kind": "weekly", "target": target, "text": text, "options": list(options),
+                                                        "multi": False, "asked_at": ""}, dt.date(2026, 12, 13))
+    assert ask("무비온", "무비온은 어떠세요?", ["기타"]) == {"choices": [], "text": "무비온은 요즘 거의 안 봐요."}
+    both = ask("구독", "씨네박스는 빼고, OTT 26,400원과 음악 18,800원은 어떻게 쓰세요?", ["둘 다 중복"])["text"]
+    assert all(n in both for n in ("무비온", "씨네박스", "소리랑", "멜로디플러스"))
+    assert "거의 안 들어요" in ask("음악", "요즘 어때요?")["text"]
+    assert ask("택시", "아침 택시는요?")["text"].startswith("이번 주는 진짜")                       # 습관 질문은 그대로
+    assert ask("배달", "무비온 보면서 시키나요?")["text"] != "무비온은 요즘 거의 안 봐요."
+    assert ask("보험", "보험은요?")["choices"] == ["모르겠어요"]                                    # 적어 두지 않은 것은 모른다
+    first = {"question_id": "Q1", "kind": "reason", "target": "OTT", "text": "?", "options": [], "multi": True, "asked_at": ""}
+    assert user.answer(first, dt.date(2026, 12, 1))["choices"] == ["모르겠어요"]                    # 온보딩 이유 질문에는 쓰지 않는다
+
+
+def test_usage_names_are_real_payments(w):
+    names = {m["desc"] for m in w.persona["monthly"]} | {e["desc"] for e in w.persona.get("events", [])}
+    for u in w.persona["onboarding"]["usage"]:
+        assert any(u["name"] in n for n in names) and u["says"] and u["options"], u["name"]
+
+
 def test_goal_is_kept_inside_what_the_user_accepts():
     user = User(WORLDS["N3"])
     assert user.goal(None, 18_000_000)["deadline"] == "2027-12-31"

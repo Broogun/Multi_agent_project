@@ -46,6 +46,43 @@ amount = 2100000
 deadline = 2027-04-30
 flex = "친구랑 날짜를 맞춰 놔서 못 바꿔요."
 
+# 정기결제를 얼마나 쓰나 (주간 질문에 답한다. 보기에 options 의 말이 있으면 그것을 고른다)
+[[onboarding.usage]]
+name = "무비온"
+use = "OTT"
+says = "무비온은 요즘 거의 안 봐요."
+options = ["씨네박스만", "이용이 적은", "하나만", "거의", "이용하지 않", "안 봐"]
+[[onboarding.usage]]
+name = "씨네박스"
+use = "OTT"
+says = "씨네박스는 자주 봐요."
+options = ["자주"]
+[[onboarding.usage]]
+name = "소리랑"
+use = "음악"
+says = "소리랑은 거의 안 들어요."
+options = ["멜로디플러스", "이용이 적은", "하나만", "거의", "이용하지 않", "안 들"]
+[[onboarding.usage]]
+name = "멜로디플러스"
+use = "음악"
+says = "멜로디플러스는 매일 들어요."
+options = ["자주"]
+[[onboarding.usage]]
+name = "구름드라이브"
+use = "구독"
+says = "사진 백업에 써요."
+options = ["자주"]
+[[onboarding.usage]]
+name = "웹툰패스"
+use = "구독"
+says = "매달 나가는 건데 요즘은 잘 안 봐요."
+options = ["정기", "정리하고 싶", "거의", "안 봐"]
+[[onboarding.usage]]
+name = "바디라인 필라테스"
+use = "운동"
+says = "매주 가요."
+options = ["자주"]
+
 [accounts]
 card = "데모카드"
 [accounts.bank]

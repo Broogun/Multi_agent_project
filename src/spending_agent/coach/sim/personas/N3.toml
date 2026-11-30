@@ -42,6 +42,28 @@ deadline = 2027-12-31
 max_deadline = 2028-12-31
 flex = "1년 정도는 늦춰도 돼요. 금액은 3천만 원이 필요해요."
 
+# 정기결제를 얼마나 쓰나 (주간 질문에 답한다. 보기에 options 의 말이 있으면 그것을 고른다)
+[[onboarding.usage]]
+name = "바디핏 PT"
+use = "운동"
+says = "허리 때문에 꼭 가요."
+options = ["자주"]
+[[onboarding.usage]]
+name = "모아어학원"
+use = "학원"
+says = "매주 다녀요."
+options = ["자주"]
+[[onboarding.usage]]
+name = "씨네박스"
+use = "OTT"
+says = "주말에 가족이랑 봐요."
+options = ["자주", "가족"]
+[[onboarding.usage]]
+name = "구름드라이브 프로"
+use = "구독"
+says = "일할 때 쓰는 거고 1년에 한 번 내요."
+options = ["1년", "연간", "한 번"]
+
 [accounts]
 card = "데모카드"
 [accounts.bank]

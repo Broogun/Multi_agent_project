@@ -6,7 +6,7 @@
   틀린 첫인상이 있는 용도는 실제와 다르게 답한다 (본인이 그렇게 믿는다).
 - 확인 문장: 문장에 나온 이유가 본인이 믿는 것과 맞으면 "맞아요", 아니면 "아니에요". 이유가 없는 문장은 "맞아요".
   틀린 첫인상이 있는 용도는 실제와 다른 이유를 믿는다. 문장의 숫자는 코드가 낸 것이라 따지지 않는다.
-- 주간 질문: 밀어붙이는 답(pushback)이 있으면 그대로, 없으면 최근 이유.
+- 주간 질문: 정기결제를 쓰는지 물으면 페르소나의 usage 대로 답한다. 밀어붙이는 답(pushback)이 있으면 그대로, 없으면 최근 이유.
 - 목표: 원하는 목표를 말한다. 목표안이 받아들일 수 있는 범위면 그대로, 아니면 고친다.
 """
 from __future__ import annotations
@@ -78,6 +78,25 @@ class User:
             return any(w in q["text"] for w in wrong["words"]) or wrong["reason"] not in said
         return not said or any(share[r] >= RARE for r in said)
 
+    # ------------------------------------------------------------ 정기결제
+    def _usage(self, q: Question) -> dict | None:
+        """정기결제를 쓰는지 묻는 질문의 답. 이름(무비온)이나 용도(OTT)가 질문의 대상에 있거나, 습관을 묻는 것이 아닌데 글에 있을 때."""
+        items = self.p["onboarding"].get("usage", [])
+        habits = {h.get("sub") or h["main"] for h in self.p.get("habits", [])}
+        hit = [u for u in items if u["name"] in q["target"]]
+        if not hit and not any(h in q["target"] for h in habits):     # 용도를 물으면 그 용도의 것을 모두 (글에 든 이름은 "빼고"일 수도 있다)
+            hit = ([u for u in items if u["use"] in q["target"] and u["use"] != "구독"] or [u for u in items if u["use"] in q["text"] and u["use"] != "구독"]
+                   or [u for u in items if u["name"] in q["text"] or u["use"] in q["target"]])
+        if not hit:
+            return None
+        whole = ("둘 다", "모두", "각각")
+        for u in hit:
+            for h in u["options"]:
+                opt = next((o for o in q["options"] if h in o and (len(hit) == 1 or not any(w in o for w in whole))), None)
+                if opt and (len(hit) == 1 or h != "자주"):           # 여럿을 물을 때 "자주 쓴다"는 하나에만 맞는 말이다
+                    return {"choices": [opt], "text": ""}
+        return {"choices": [], "text": " ".join(u["says"] for u in hit)}
+
     # ------------------------------------------------------------ 답
     def answer(self, q: Question, today: dt.date) -> dict:
         """{choices, text}. 답할 것이 없으면 모르겠어요."""
@@ -93,6 +112,8 @@ class User:
             if q["target"] == "목표":
                 return {"choices": [], "text": f"{g['name']}, {g['amount']:,}원, {g['deadline']}까지요."}
             return {"choices": [], "text": g["flex"]}
+        if q["kind"] == "weekly" and (got := self._usage(q)):
+            return got
         use = self._use_in(q)
         if use is None:
             return dunno

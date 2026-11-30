@@ -41,6 +41,13 @@ amount = 780000
 deadline = 2027-02-15
 flex = "출발일이 정해져서 못 바꿔요."
 
+# 정기결제를 얼마나 쓰나 (주간 질문에 답한다. 보기에 options 의 말이 있으면 그것을 고른다)
+[[onboarding.usage]]
+name = "소리랑"
+use = "음악"
+says = "매일 들어요."
+options = ["자주", "매일"]
+
 [accounts]
 card = "데모체크"
 [accounts.bank]
