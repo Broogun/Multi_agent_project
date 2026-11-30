@@ -25,10 +25,10 @@ def test_solo_user_saving_is_calculated_with_formula():
     assert all(x["name"] != "가짜플랜 8 청년" for x in c["candidates"])         # 8GB 는 조건 미달
 
 
-def test_shared_without_amount_needs_info_and_lines_estimate():
+def test_shared_without_amount_needs_info_even_with_lines():
     c = compare({"charged": 132000, "shared": True}, RESULT, SPEC_10)
     assert c["status"] == "needs_info" and c["own_cost"] is None
-    assert own_cost({"charged": 132000, "lines": 4})[0] == 33000
+    assert own_cost({"charged": 132000, "lines": 4})[0] is None
 
 
 def test_throttle_shortfall_goes_to_near_with_reason():

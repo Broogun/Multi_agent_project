@@ -9,7 +9,6 @@
 """
 from __future__ import annotations
 
-import math
 from typing import Literal, TypedDict
 
 from .smartchoice import ATTRIBUTION, Plan, PlanResult, meets
@@ -22,7 +21,7 @@ MIN_SAVING = 3000       # 이보다 적게 아끼면 바꿀 이유가 약하다�
 class CurrentCost(TypedDict, total=False):
     charged: int                # 이번 달 통신비 결제액 (반복결제에서, 원)
     reimbursed: int | None      # 가족·지인에게 돌려받는 월 금액 (정산 입금 합계 또는 유저 답)
-    lines: int | None           # 대표결제 회선 수 (유저 답). reimbursed 를 모를 때 1/n 로 본인 몫 추정
+    lines: int | None           # 대표결제 회선 수 (유저 답). 회선 수만으로 본인 몫을 추정하지 않는다
     shared: bool | None         # 대표결제·결합인지 (None = 모름)
     contract_left_months: int | None   # 남은 약정 (모르면 None)
 
@@ -55,20 +54,19 @@ MVNO_NOTE = "알뜰폰 요금제는 비교에 없다. 검색 창의 알뜰폰허
 def own_cost(c: CurrentCost) -> tuple[int | None, str, list[str]]:
     """본인 몫 월 통신비. (금액 | None, 계산식, 확인할 것)."""
     charged = c.get("charged")
-    if not isinstance(charged, int) or charged <= 0:
+    if type(charged) is not int or charged <= 0:
         return None, "통신비 결제액을 모른다", ["이번 달 통신비 결제액"]
-    if c.get("reimbursed"):
-        own = charged - int(c["reimbursed"])
-        return own, f"결제 {charged:,} − 돌려받는 돈 {int(c['reimbursed']):,} = 본인 몫 {own:,}", []
-    if c.get("lines") and int(c["lines"]) > 1:
-        n = int(c["lines"])
-        own = math.ceil(charged / n)
-        return own, f"결제 {charged:,} ÷ {n}회선 = 본인 몫 약 {own:,} (1/n 가정)", ["회선마다 요금이 같은지"]
-    if c.get("shared") is False:
+    reimbursed = c.get("reimbursed")
+    if reimbursed is not None:
+        if type(reimbursed) is not int or not 0 <= reimbursed <= charged:
+            return None, "돌려받는 금액을 확인해야 한다", ["돌려받는 월 금액 (0 이상, 결제액 이하)"]
+        own = charged - reimbursed
+        return own, f"결제 {charged:,} − 돌려받는 돈 {reimbursed:,} = 본인 몫 {own:,}", []
+    if c.get("shared") is False and c.get("lines") in (None, 1):
         return charged, f"본인 혼자 결제 {charged:,}", []
-    if c.get("shared"):
-        return None, f"결제 {charged:,} 는 대표결제라 본인 몫을 모른다", ["대표결제 회선 수 또는 돌려받는 금액"]
-    return charged, f"결제 {charged:,} (혼자 내는 것으로 가정)", ["가족결합·대표결제인지"]
+    if c.get("shared") is True or (isinstance(c.get("lines"), int) and c["lines"] > 1):
+        return None, f"결제 {charged:,} 는 대표결제라 본인 몫을 모른다", ["실제로 돌려받는 월 금액"]
+    return None, "가족결합·대표결제 여부를 모른다", ["가족결합·대표결제인지, 실제로 돌려받는 월 금액"]
 
 
 def compare(current: CurrentCost, result: PlanResult, spec: dict) -> Comparison:

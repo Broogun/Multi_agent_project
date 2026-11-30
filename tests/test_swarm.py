@@ -839,7 +839,7 @@ def test_duo_manager_compares_plans_with_code_numbers_and_attribution():
             return _call("respond_to_user", {"message": "확인했어요."})
         done = tool_outputs(transcript)
         if not done:
-            return _call("compare_plans", {"activities": ["sns_web"], "outside": "1h", "wifi": "half"})
+            return _call("compare_plans", {"activities": ["sns_web"], "outside": "1h", "wifi": "half", "shared": False})
         if len(done) == 1:
             return _call("compare_plans", {"activities": ["sns_web"], "outside": "1h", "wifi": "half",
                                            "shared": True, "reimbursed": 12345})
@@ -848,7 +848,7 @@ def test_duo_manager_compares_plans_with_code_numbers_and_attribution():
 
     rec = dataclasses.asdict(run("P1", DuoAgent(ScriptedLLM(policy)), D(2026, 12, 6)))
     first, invented = outs[0], outs[1]
-    assert first["ok"] and first["own_cost_calc"].startswith("결제 132,000")          # 거래에서 찾은 통신비
+    assert first["ok"] and "132,000" in first["own_cost_calc"]                    # 거래에서 찾은 통신비
     assert first["spec"]["data_gb_min"] > 0 and first["status"] in ("saving", "current_cheaper", "no_match")
     assert not invented["ok"] and "reimbursed" in invented["error"]                  # 지어낸 금액은 거부
     weekly = rec["feedbacks"][1]
@@ -876,9 +876,12 @@ def test_duo_advisor_uses_code_cashflow_for_report():
         if not done:
             return _call("cashflow_report", {"saving_amounts": [123456]})
         if len(done) == 1:
-            return _call("cashflow_report", {"saving_amounts": [200000]})
+            return _call("ask_user", {"target": "매달 26일 200,000원 출금",
+                                      "question": "매달 26일 200,000원 출금은 어떤 용도인가요?"})
         if len(done) == 2:
-            r = done[1]
+            return _call("cashflow_report", {"saving_amounts": [200000]})
+        if len(done) == 3:
+            r = done[2]
             return _call("set_report", {"monthly_leftover": r["monthly_leftover"],
                                         "months": [{k: m[k] for k in ("month", "income", "spending", "leftover")}
                                                    for m in r["months"]]})
@@ -887,7 +890,7 @@ def test_duo_advisor_uses_code_cashflow_for_report():
 
     rec = dataclasses.asdict(run("P1", DuoAgent(ScriptedLLM(policy)), ONBOARD))
     assert not outs[0]["ok"] and "200,000" in outs[0]["error"]           # 없는 출금 금액은 거부
-    assert outs[1]["monthly_leftover"] == 226567 and outs[2]["ok"]       # 코드 계산값은 set_report 통과
+    assert outs[2]["monthly_leftover"] == 226567 and outs[3]["ok"]       # 확인 답 뒤 코드 계산값은 set_report 통과
     assert rec["feedbacks"][0]["output"]["report"]["monthly_leftover"] == 226567
 
 
