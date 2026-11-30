@@ -773,7 +773,8 @@ def test_duo_runs_with_advisor_then_manager():
         return _call("respond_to_user", {"message": "확인했어요."})
 
     rec = dataclasses.asdict(run("P1", DuoAgent(ScriptedLLM(policy)), D(2026, 12, 6)))
-    assert roles[0] == "advisor" and set(roles[1:]) == {"manager"}      # 주간은 요금제 점검 권유로 한 번 더 응답할 수 있다
+    k = roles.index("manager")                                       # 게이트가 되돌리면 같은 역할이 한 번 더 응답한다
+    assert set(roles[:k]) == {"advisor"} and set(roles[k:]) == {"manager"}
     assert all(f["output"]["message"] == "확인했어요." for f in rec["feedbacks"])
     assert all(not any(t["name"].startswith("handoff_to_") for t in f["tools"]) for f in rec["feedbacks"])
 
@@ -933,3 +934,43 @@ def test_duo_weekly_budget_and_month_surplus_by_code():
     assert s["이번 달 남는 돈"] == 1630000 and s["더 모을 수 있는 돈"] == 130000             # 2,000,000 − 370,000 − 1,500,000
     assert agent._month_surplus(_rows_ctx("2026-12-31", "monthly", rows), rec, 1700000) is None
     assert agent._month_surplus(_rows_ctx("2026-12-27", "weekly", rows), rec, 1500000) is None
+
+
+def test_duo_compare_plans_rejects_empty_usage_and_hints_settlement():
+    from spending_agent.agent.duo import DuoAgent
+    outs = []
+
+    def policy(system, transcript, tools):
+        if not tools:
+            return _understand_reply()
+        if "(advisor)" in system:
+            return _call("respond_to_user", {"message": "확인했어요."})
+        done = tool_outputs(transcript)
+        steps = [{"activities": [], "measured_gb_monthly": 0},
+                 {"activities": ["sns_web"], "outside": "1h", "wifi": "half", "shared": True},
+                 {"activities": ["sns_web"], "outside": "1h", "wifi": "half", "shared": True, "reimbursed": 99000,
+                  "contract_left_months": 0}]
+        if len(done) < len(steps):
+            return _call("compare_plans", steps[len(done)])
+        outs.extend(done)
+        return _call("respond_to_user", {"message": "확인했어요."})
+
+    run("P1", DuoAgent(ScriptedLLM(policy)), D(2026, 12, 6))
+    empty, hinted, done = outs[:3]
+    assert empty["status"] == "needs_info" and "지어내지" in empty["error"]           # 실측 0GB 는 답이 아니다
+    assert hinted["settlement_candidate"]["monthly"] == 99000                       # 33,000 × 3건이 매달
+    assert done["ok"] and done["own_cost"] == 33000                                 # 후보 금액은 계산값으로 인정
+
+
+def test_duo_onboarding_due_nudge_without_issue():
+    from types import SimpleNamespace
+
+    from spending_agent.agent.duo import DuoAgent
+    agent = DuoAgent(ScriptedLLM(lambda *a: Step()))
+    agent._today = "2026-12-01"
+    b = Board()
+    b.precomputed = {"결제 임박": [{"merchant": "무비온", "next_date": "2026-12-03"}]}
+    ctx = SimpleNamespace(kind="onboarding", today="2026-12-01", tools=SimpleNamespace(log=[]))
+    assert "무비온 2026-12-03" in agent._gate(ctx, b, set())["error"]               # 쟁점이 없어도 가입 때는 되돌림
+    weekly = SimpleNamespace(kind="weekly", today="2026-12-06", tools=SimpleNamespace(log=[]))
+    assert agent._gate(weekly, Board(), set()) is None

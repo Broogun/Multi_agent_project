@@ -131,6 +131,8 @@ class DuoAgent(SwarmAgent):
         for t in ctx.tools.log:
             if t.get("name") == "남은 돈 저축":
                 out.add(t["output"]["value"]["더 모을 수 있는 돈"])
+            if t.get("name") == "settlement_hint":
+                out.add(t["output"]["value"]["monthly"])
             if t.get("name") == "cashflow_report" and (t.get("output") or {}).get("status") == "ok":
                 v = t["output"]["value"]
                 out |= {abs(m["leftover"]) for m in v["months"]}
@@ -155,6 +157,25 @@ class DuoAgent(SwarmAgent):
             if re.search(r"통신|휴대폰", str(x.get("category", ""))):
                 return x["charges"][-1]["amount"]
         return None
+
+    def _settlement_hint(self, ctx) -> dict | None:
+        """이름 없는 입금 중 여러 달 반복되는 것을 달 평균으로 더해 '돌려받는 돈' 후보로 (코드 계산, 확인은 유저에게)."""
+        groups = next(((t["output"].get("value") or {}).get("groups", []) for t in reversed(ctx.tools.log)
+                       if t["name"] == "unnamed_transfers" and isinstance(t.get("output"), dict)), [])
+        picks = []
+        for g in groups:
+            months = {d[:7] for d in g.get("dates", [])}
+            if g.get("direction") == "입금" and len(months) >= 2:
+                per_month = round(g["amount"] * g["count"] / len(months))
+                picks.append((g["amount"], g["count"], len(months), per_month))
+        if not picks:
+            return None
+        monthly = sum(p[3] for p in picks)
+        calc = " + ".join(f"{amt:,}원 × {cnt}건 ÷ {m}개월" for amt, cnt, m, _ in picks) + f" = 달마다 약 {monthly:,}원"
+        ctx.tools.log.append({"name": "settlement_hint", "args": {}, "output": {
+            "status": "ok", "value": {"monthly": monthly, "calc": calc}, "calc": {"calc": calc}, "sources": [],
+            "as_of": ctx.today, "caveats": ["정산인지 용돈인지는 유저 확인이 필요하다"]}})
+        return {"monthly": monthly, "calc": calc}
 
     def _c_cashflow_report(self, ctx, board: Board, a: dict) -> dict:
         rows = ctx.tools.view.rows
@@ -182,10 +203,23 @@ class DuoAgent(SwarmAgent):
             return {"ok": False, "error": "거래에서 통신비 반복결제를 찾지 못했다. 요금제 점검을 하지 않는다."}
         usage = {k: a[k] for k in ("activities", "outside", "wifi", "heavy_calls", "tethering", "measured_gb_monthly")
                  if a.get(k) is not None}
+        if not (usage.get("measured_gb_monthly") or 0) > 0:            # 실측 0GB 같은 빈 값은 답이 아니다
+            usage.pop("measured_gb_monthly", None)
+        if not usage.get("activities") and "measured_gb_monthly" not in usage:
+            return {"ok": False, "status": "needs_info",
+                    "error": "사용 패턴 답이 없다. ask_user 로 밖에서 주로 하는 것·하루 시간·와이파이(또는 통신사 앱 실측 GB)를 "
+                             "물은 뒤 그 답으로 다시 불러라. 답을 지어내지 않는다."}
         spec = to_spec(usage)
         if spec["data_gb_min"] <= 0:
             return {"ok": False, "status": "needs_info",
                     "error": "사용 패턴이 없다. ask_user 로 밖에서 주로 하는 것·하루 시간·와이파이(또는 통신사 앱 실측 GB)를 물어라."}
+        if a.get("shared") and a.get("reimbursed") is None and not a.get("lines"):
+            hint = self._settlement_hint(ctx)
+            if hint:
+                return {"ok": False, "status": "needs_info", "settlement_candidate": hint,
+                        "error": (f"대표결제인데 돌려받는 돈을 모른다. 거래에 정산으로 보이는 입금이 있다: {hint['calc']}. "
+                                  "ask_user 로 이 돈이 통신비를 돌려받는 것인지 확인하고, 맞으면 reimbursed="
+                                  f"{hint['monthly']} 로 다시 불러라 (아니면 회선 수 lines 를 물어라).")}
         reimbursed = a.get("reimbursed")
         if reimbursed is not None and reimbursed not in self._known(ctx) | self._user_numbers(ctx):
             return {"ok": False, "error": "reimbursed 는 유저가 말한 금액이나 calculate 로 계산한 값이어야 한다."}
@@ -364,7 +398,7 @@ class DuoAgent(SwarmAgent):
             if not board.goal_check:
                 self._c_check_goal(ctx, board, {})          # 검산은 코드 일이다: 빠졌으면 하네스가 대신 돌린다
             board.review = {"ok": True, "auto": True, "reason": f"코드 검산: {board.goal_check.get('calc', '')}"}
-        if (why := self._due_left(board, nudged)):
+        if (why := self._due_left(board, nudged, ctx.kind == "onboarding")):
             return {"ok": False, "error": why}
         if (why := self._plan_left(ctx, board, nudged)):
             return {"ok": False, "error": why}
@@ -402,13 +436,14 @@ class DuoAgent(SwarmAgent):
                 "가족결합·대표결제 여부를 묻고 compare_plans 를 불러라. 질문 한도가 없거나 이번 주에 맞지 않으면 그대로 "
                 "다시 respond_to_user (다음 권유는 8주 뒤).")
 
-    def _due_left(self, board: Board, nudged: set[str]) -> str | None:
-        """결제 임박인데 쟁점으로 올라와 있고 아직 제안·수락·보호가 아닌 것이 있으면 한 번 되돌린다."""
+    def _due_left(self, board: Board, nudged: set[str], onboarding: bool = False) -> str | None:
+        """결제 임박인데 아직 제안·수락·보호가 아닌 것이 있으면 한 번 되돌린다.
+        주간·월간은 쟁점으로 올라온 것만, 가입 때는 쟁점이 아니어도 (첫 피드백에서 놓치면 결제가 바로 나간다, P1 무비온 12/3)."""
         if "due" in nudged:
             return None
         live = [str(i.get("target", "")) for i in board.issues.values() if i.get("status") != "해결"]
         left = [d for d in board.precomputed.get("결제 임박", [])
-                if any(_same_target(d["merchant"], t) for t in live)
+                if (onboarding or any(_same_target(d["merchant"], t) for t in live))
                 and not any(_same_target(d["merchant"], str(p.get("target", ""))) for p in board.proposals)
                 and not self._blocked(d["merchant"], "해지")]
         if not left:
@@ -416,4 +451,4 @@ class DuoAgent(SwarmAgent):
         nudged.add("due")
         items = ", ".join(f"{d['merchant']} {d['next_date']}" for d in left[:4])
         return (f"결제 임박: {items}. 유저가 안 쓴다고 했거나 원치 않은 결제면 결제일 전에 해지를 제안하라. "
-                "계속 쓰는 것이면 그대로 다시 respond_to_user.")
+                "쓰는지 모르면 질문 한도 안에서 ask_user 로 확인하라. 계속 쓰는 것이면 그대로 다시 respond_to_user.")
