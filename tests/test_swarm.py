@@ -715,3 +715,47 @@ def test_answered_is_kept_longer_than_qa():
         return _understand_reply()
     agent, _ = _board_texts("P1", D(2026, 12, 20), reply)
     assert len(agent.memory["qa"]) <= 5 and len(agent.memory["answered"]) >= len(agent.memory["qa"])
+
+
+# ------------------------------------------------------------------ 보호 지출 · 쿨다운 (reviewer 대신 코드가 막는다)
+def _propose_agent(today="2027-01-10"):
+    agent = SwarmAgent(ScriptedLLM(lambda *a: Step()))
+    agent._today = today
+    ctx = _ctx(_ok("calculate", {"result": 13500}))
+    return agent, ctx
+
+
+def _propose(agent, ctx, target, action="해지"):
+    return agent._c_propose_action(ctx, Board(), {"target": target, "action": action, "saving_monthly": 13500,
+                                                  "per_week": 1, "text": "t"})
+
+
+def test_protected_spending_is_blocked_by_code():
+    agent, ctx = _propose_agent()
+    agent._protect("씨네박스", "고정 답변")
+    agent._apply_understanding({"protected_items": ["보험 (갱신형이어도 유지)"]}, "replies-2027-01-24")
+    out = _propose(agent, ctx, "씨네박스 OTT")
+    assert not out["ok"] and "보호 지출(씨네박스" in out["error"]
+    assert not _propose(agent, ctx, "든든생명보험(주)")["ok"]                 # '보험' 이 이름에 들어 있음
+    assert _propose(agent, ctx, "무비온")["ok"]
+
+
+def test_cooldown_after_reject_accept_hold():
+    agent, ctx = _propose_agent("2027-01-10")
+    agent.memory["decisions"] = [
+        {"date": "2026-12-20", "target": "옷장마켓", "action": "상한 정하기", "decision": "거절"},
+        {"date": "2026-12-13", "target": "한끼배달 주말 이용", "action": "줄이기", "decision": "수락"},
+        {"date": "2026-12-20", "target": "카페·간식/커피", "action": "줄이기", "decision": "보류"}]
+    assert "거절" in _propose(agent, ctx, "옷장마켓", "줄이기")["error"]          # 거절: 그 대상 전체
+    assert "수락" in _propose(agent, ctx, "주말 한끼배달", "줄이기")["error"]     # 수락: 같은 행동
+    assert _propose(agent, ctx, "한끼배달", "상한 정하기")["ok"]     # 다른 행동은 된다
+    assert _propose(agent, ctx, "커피", "줄이기")["ok"]                          # 보류 14일 지남
+    agent._today = "2026-12-27"
+    assert "보류" in _propose(agent, ctx, "커피", "줄이기")["error"]
+
+
+def test_fixed_answer_protected_synced_on_onboarding():
+    agent = SwarmAgent(ScriptedLLM(c08_policy()))
+    run("P1", agent, ONBOARD)
+    assert any(p["name"] == "씨네박스" and p["source"] == "고정 답변" for p in agent.memory["protected"])
+    assert "보호 지출 (제안 금지)" in agent._memory_text("strategist")

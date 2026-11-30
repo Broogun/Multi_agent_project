@@ -61,7 +61,7 @@ TX_LIMIT_DEFAULT, TX_LIMIT_MAX = 20, 30
 TX_FIELDS = ("거래ID", "날짜", "내용", "금액", "소분류")   # 거래 조회 결과에서 LLM 에 넘기는 열
 TOOL_TEXT_LIMIT = 6000            # 도구 결과를 LLM 에 넣을 때 자르는 길이 (문자)
 MEMORY_CAPS = {"active_issues": 7, "qa": 5, "recent_decisions": 8, "patterns": 6, "queued_questions": 3,
-               "answered": 40}   # answered: 같은 질문 막기용 (프롬프트에는 대상만 짧게)
+               "answered": 40, "decisions": 60}   # answered: 같은 질문 막기용 (프롬프트에는 대상만 짧게)
 _STR, _INT = {"type": "string"}, {"type": "integer"}
 CONTROL_SPECS = {
     "calculate_many": {
@@ -184,7 +184,8 @@ ONBOARDING_ROLE = {
 # 유저 이해: 이체 용도는 쟁점·질문 기록과 따로 상한 없이 남긴다 (월 저축 계산의 근거)
 TRANSFER_HINT = ('유저가 이체의 용도를 말했으면 JSON 에 "transfer_purposes": [{"direction": "입금 | 출금", '
                  '"amount": 금액(원, 정수), "purpose": "여행 적금", "is_saving": true | false, "evidence": "근거"}] 를 '
-                 '더한다. 저축·적금·투자 계좌로 옮기는 돈이면 is_saving 은 true.')
+                 '더한다. 저축·적금·투자 계좌로 옮기는 돈이면 is_saving 은 true.\n'
+                 '유저가 계속 쓰겠다·지키고 싶다고 한 지출이 있으면 "protected_items": ["가맹점·지출 이름"] 을 더한다.')
 
 FALLBACK_MESSAGE = "이번 피드백은 쟁점만 정리했어요. 제안은 다음에 다시 살펴볼게요."
 
@@ -235,6 +236,20 @@ def _ask_keys(target: str) -> set[str]:
         elif t not in _GENERIC and len(t) >= 2:
             keys.add(t)
     return keys
+
+
+# 쿨다운: 같은 대상을 다시 제안하지 않는 기간 (일). 실험용 초기값
+COOLDOWN_DAYS = {"거절": 56, "수락": 56, "보류": 14}
+
+
+def _same_target(a: str, b: str) -> bool:
+    """두 대상 이름이 같은 것을 가리키는지 (핵심 낱말이 겹치거나, 한쪽 낱말이 다른 쪽 이름에 들어 있음)."""
+    ka, kb = _ask_keys(a), _ask_keys(b)
+    return bool(ka & kb) or any(k in str(b) for k in ka) or any(k in str(a) for k in kb)
+
+
+def _protected_name(text: str) -> str:
+    return str(text).split("(")[0].strip()
 
 
 def _unknown(answer: str) -> bool:
@@ -294,6 +309,8 @@ class SwarmAgent:
         self._today = getattr(ctx, "today", None)
         if ctx.fixed_answers:
             self.memory["fixed_answers"] = ctx.fixed_answers
+            for x in ctx.fixed_answers.get("protected") or []:
+                self._protect(_protected_name(x), "고정 답변")
         meta = {"llm_calls": 0, "tool_calls": 0, "harness_tool_calls": 0, "input_tokens": 0, "output_tokens": 0,
                 "llm_seconds": 0.0, "retries": 0, "parse_errors": 0, "hops": 0, "bounces": 0, "by_agent": {},
                 "blocked_handoffs": []}
@@ -331,6 +348,10 @@ class SwarmAgent:
             self.memory["recent_decisions"] = (
                 self.memory["recent_decisions"]
                 + [{"date": ev["feedback_date"], **r} for r in ev["reactions"]])[-MEMORY_CAPS["recent_decisions"]:]
+            self.memory["decisions"] = (self.memory.get("decisions", [])
+                                        + [{"date": ev["feedback_date"], "target": r.get("target"),
+                                            "action": r.get("action"), "decision": r.get("decision")}
+                                           for r in ev["reactions"]])[-MEMORY_CAPS["decisions"]:]
         meta = {"llm_calls": 0, "tool_calls": 0, "input_tokens": 0, "output_tokens": 0, "llm_seconds": 0.0,
                 "parse_errors": 0, "by_agent": {}}
         system = f"{COMMON}\n\n너는 '유저 이해(analyst)'다.\n{UNDERSTAND}\n{TRANSFER_HINT}"
@@ -589,6 +610,8 @@ class SwarmAgent:
             saving = None
         elif not isinstance(saving, int) or saving <= 0 or saving not in self._known(ctx):
             return {"ok": False, "error": "saving_monthly 는 이번에 calculate·forecast_goal 로 직접 계산한 양수여야 한다. 먼저 계산하라."}
+        if act not in NO_SAVING_ACTIONS and (why := self._blocked(str(a.get("target", "")), act)):
+            return {"ok": False, "error": why}
         if act == "바꾸기" and not a.get("to"):
             return {"ok": False, "error": "바꾸기는 to(무엇으로 바꿀지)를 적어야 한다."}
         if any(p.get("target") == a.get("target") and p.get("action") == act for p in board.proposals):
@@ -735,10 +758,11 @@ class SwarmAgent:
             view = {"고정 답변": m["fixed_answers"], "목표": m.get("goal"), "유저 정보": m["profile"], "소비 패턴": m["patterns"],
                     "다음에 물을 질문": m["queued_questions"], "활성 쟁점": m["active_issues"],
                     "지난 목표 판단": m["last_goal"], "제안과 유저 반응": m["recent_decisions"], "질문과 답": m["qa"],
-                    "이체 용도": m.get("transfers", {})}
+                    "이체 용도": m.get("transfers", {}), "보호 지출 (제안 금지)": m.get("protected", [])}
         else:
             view = {"고정 답변": m["fixed_answers"], "목표": m.get("goal"), "유저 정보": m["profile"],
-                    "제안과 유저 반응": m["recent_decisions"], "이체 용도": m.get("transfers", {})}
+                    "제안과 유저 반응": m["recent_decisions"], "이체 용도": m.get("transfers", {}),
+                    "보호 지출 (제안 금지)": m.get("protected", [])}
         return json.dumps(view, ensure_ascii=False, default=str)
 
     def _saving_view(self, groups: list[dict]) -> dict:
@@ -757,7 +781,31 @@ class SwarmAgent:
             out["용도 확인 필요"] = [{"amount": g["amount"], "days_of_month": g["days_of_month"]} for g in unknown][:3]
         return out
 
+    def _protect(self, name: str, source: str) -> None:
+        if name and not any(p["name"] == name for p in self.memory.setdefault("protected", [])):
+            self.memory["protected"].append({"name": name[:30], "source": source})
+
+    def _blocked(self, target: str, action: str) -> str | None:
+        """보호 지출이거나 쿨다운 중이면 이유를 돌려준다 (코드가 막는다)."""
+        for p in self.memory.get("protected", []):
+            if _same_target(target, p["name"]):
+                return f"보호 지출({p['name']}, {p['source']})이라 제안할 수 없다."
+        today = dt.date.fromisoformat(self._today) if self._today else None
+        for d in reversed(self.memory.get("decisions", [])):
+            days = COOLDOWN_DAYS.get(d.get("decision"))
+            if not days or not today or not _same_target(target, d.get("target") or ""):
+                continue
+            if d["decision"] != "거절" and d.get("action") != action:
+                continue                            # 수락·보류는 같은 행동만 막는다. 거절은 그 대상 전체
+            left = (dt.date.fromisoformat(d["date"]) + dt.timedelta(days=days) - today).days
+            if left > 0:
+                return f"{d['date']}에 '{d.get('target')} {d.get('action')}' 제안을 {d['decision']}했다. {left}일 뒤까지 다시 내지 않는다."
+        return None
+
     def _apply_understanding(self, out: dict, ref: str | None = None) -> None:
+        for x in out.get("protected_items", []) or []:
+            if isinstance(x, str):
+                self._protect(_protected_name(x), f"유저 말 ({ref})")
         for t in out.get("transfer_purposes", []) or []:
             if not isinstance(t, dict) or t.get("direction") not in ("입금", "출금") or not t.get("purpose"):
                 continue
