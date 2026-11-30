@@ -773,7 +773,7 @@ def test_duo_runs_with_advisor_then_manager():
         return _call("respond_to_user", {"message": "확인했어요."})
 
     rec = dataclasses.asdict(run("P1", DuoAgent(ScriptedLLM(policy)), D(2026, 12, 6)))
-    assert roles == ["advisor", "manager"]
+    assert roles[0] == "advisor" and set(roles[1:]) == {"manager"}      # 주간은 요금제 점검 권유로 한 번 더 응답할 수 있다
     assert all(f["output"]["message"] == "확인했어요." for f in rec["feedbacks"])
     assert all(not any(t["name"].startswith("handoff_to_") for t in f["tools"]) for f in rec["feedbacks"])
 
@@ -888,3 +888,21 @@ def test_duo_advisor_uses_code_cashflow_for_report():
     assert not outs[0]["ok"] and "200,000" in outs[0]["error"]           # 없는 출금 금액은 거부
     assert outs[1]["monthly_leftover"] == 226567 and outs[2]["ok"]       # 코드 계산값은 set_report 통과
     assert rec["feedbacks"][0]["output"]["report"]["monthly_leftover"] == 226567
+
+
+def test_duo_plan_check_signal_nudges_once_then_waits():
+    from spending_agent.agent.duo import DuoAgent
+    replies = []
+
+    def policy(system, transcript, tools):
+        if not tools:
+            return _understand_reply()
+        replies.append([o for o in tool_outputs(transcript) if o.get("error")])
+        return _call("respond_to_user", {"message": "확인했어요."})
+
+    agent = DuoAgent(ScriptedLLM(policy))
+    run("P1", agent, D(2026, 12, 13))
+    nudges = [e for r in replies for e in r if "요금제 점검 후보" in e["error"]]
+    assert len(nudges) == 1                                   # 12/6 에 한 번만 (12/13 은 8주 안이라 조용)
+    assert agent.memory["plan_check"] == {"date": "2026-12-06", "status": "권유"}
+    assert DuoAgent(ScriptedLLM(policy), plan_search=None)._plan_signal(None) is None    # 비교를 끄면 신호도 없음

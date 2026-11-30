@@ -69,6 +69,7 @@ DUO_SPECS = {
             "contract_left_months": {"type": ["integer", "null"], "description": "남은 약정 개월 (모르면 null)"}},
             "required": []}},
 }
+PLAN_CHECK_DAYS = 56     # 요금제 점검(또는 점검 권유) 뒤 다시 권하지 않는 기간 (일, 실험용 초기값)
 MAX_STEPS = 16          # 혼자 여러 역할을 하므로 차례가 길다 (4명은 사람마다 10)
 
 DUO_ROLE = {
@@ -195,6 +196,7 @@ class DuoAgent(SwarmAgent):
                                          "sources": [result.get("source") or smartchoice.SOURCE],
                                          "as_of": result.get("as_of"), "caveats": result.get("caveats", [])}})
         board.plan_compare = True                       # 응답에 출처 문구를 붙이려고 표시
+        self.memory["plan_check"] = {"date": ctx.today, "status": cmp["status"]}
         return {"ok": True, **{k: cmp[k] for k in ("status", "own_cost", "own_cost_calc", "candidates", "near",
                                                    "needs_confirm", "note", "spec")}}
 
@@ -212,7 +214,22 @@ class DuoAgent(SwarmAgent):
                 due.append({"merchant": x["merchant"], "amount": last["amount"], "next_date": nxt,
                             "calc": f"지난 결제 {last['date']} + 1개월 = {nxt} (다음 피드백 {until} 전)"})
         out["결제 임박"] = sorted(due, key=lambda d: d["next_date"])[:8]
+        if ctx.kind != "onboarding" and (sig := self._plan_signal(ctx)):
+            out["요금제 점검"] = sig
         return out
+
+    def _plan_signal(self, ctx: FeedbackCtx) -> dict | None:
+        """통신비 반복결제가 있고 최근 PLAN_CHECK_DAYS 안에 점검·권유하지 않았으면 점검 후보로 올린다."""
+        if self._plan_search is None:
+            return None
+        charged = self._phone_charge(ctx)
+        if not charged:
+            return None
+        last = self.memory.get("plan_check")
+        if last and (dt.date.fromisoformat(ctx.today) - dt.date.fromisoformat(last["date"])).days < PLAN_CHECK_DAYS:
+            return None
+        return {"통신비": charged, "마지막 점검": last["date"] if last else None,
+                "할 일": "ask_user 로 사용 패턴(밖에서 하는 일·하루 시간·와이파이)과 가족결합·대표결제 여부를 묻고 compare_plans"}
 
     def _c_propose_action(self, ctx, board: Board, a: dict) -> dict:
         if ctx.kind == "onboarding":                # 가입 주: 결제 임박 해지만 (습관 제안은 다음 주부터)
@@ -293,6 +310,8 @@ class DuoAgent(SwarmAgent):
             board.review = {"ok": True, "auto": True, "reason": f"코드 검산: {board.goal_check.get('calc', '')}"}
         if (why := self._due_left(board, nudged)):
             return {"ok": False, "error": why}
+        if (why := self._plan_left(ctx, board, nudged)):
+            return {"ok": False, "error": why}
         if not board.proposals:
             return None
         if ctx.kind == "onboarding":                # 가입: 목표 검산(check_goal)이 제안 절감까지 본다
@@ -315,6 +334,17 @@ class DuoAgent(SwarmAgent):
                                           "다시 respond_to_user."}
         board.review = {"ok": True, "auto": True, "reason": f"코드 검산: {board.gap.get('calc', '')}"}
         return None
+
+    def _plan_left(self, ctx: FeedbackCtx, board: Board, nudged: set[str]) -> str | None:
+        """요금제 점검 후보인데 이번에 compare_plans 를 안 했으면 한 번 되돌린다. 되돌린 것도 권유로 기록한다 (반복 방지)."""
+        sig = board.precomputed.get("요금제 점검")
+        if not sig or "plan" in nudged or getattr(board, "plan_compare", False):
+            return None
+        nudged.add("plan")
+        self.memory["plan_check"] = {"date": ctx.today, "status": "권유"}
+        return ("요금제 점검 후보다 (통신비 반복결제, 최근 점검 없음). 질문 한도가 남았으면 ask_user 로 사용 패턴과 "
+                "가족결합·대표결제 여부를 묻고 compare_plans 를 불러라. 질문 한도가 없거나 이번 주에 맞지 않으면 그대로 "
+                "다시 respond_to_user (다음 권유는 8주 뒤).")
 
     def _due_left(self, board: Board, nudged: set[str]) -> str | None:
         """결제 임박인데 쟁점으로 올라와 있고 아직 제안·수락·보호가 아닌 것이 있으면 한 번 되돌린다."""
