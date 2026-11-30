@@ -401,7 +401,8 @@ class Scorer:
 
     def cost(self) -> dict:
         m = [r["meta"] for r in self.reports]
-        out = {k: sum(x.get(k) or 0 for x in m) for k in ("calls", "tool_calls", "input_tokens", "output_tokens", "seconds")}
+        out = {k: sum(x.get(k) or 0 for x in m) for k in ("calls", "tool_calls", "input_tokens", "cached_tokens", "output_tokens", "seconds")}
+        out["stopped"] = sum(sum((x.get("stops") or {}).values()) for x in m)
         roles: Counter = Counter()
         for x in m:
             roles.update(x.get("by_role") or {})

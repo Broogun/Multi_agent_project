@@ -1021,4 +1021,5 @@ def test_real_llm_is_not_wired_into_the_runner():
     root = pathlib.Path(run.__file__).parents[1]
     texts = {f.name: f.read_text(encoding="utf-8") for f in root.rglob("*.py")}
     assert [n for n, t in texts.items() if "OpenAIResponses" in t] == ["llms.py"]
+    assert sorted(n for n, t in texts.items() if "AnthropicMessages" in t) == ["claude.py", "llms.py"]      # 만드는 곳은 llms.real 하나
     assert [n for n, t in texts.items() if "llms.real(" in t] == ["compare.py"] and texts["compare.py"].count("llms.Budget(llms.real(") == 1

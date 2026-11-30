@@ -3,6 +3,7 @@
     python -m spending_agent.coach.sim.compare                                  # 가짜 LLM 으로 끝까지 (공짜, 흐름 확인용)
     python -m spending_agent.coach.sim.compare --estimate 4 20                  # 가짜 LLM 으로 글자 수를 재고 단가로 어림 (공짜)
     python -m spending_agent.coach.sim.compare --llm openai --model M --price IN OUT --max-usd 5 --out eval/runs/coach/pilot --until 2026-12-13
+    (Claude 는 --llm anthropic --model claude-... 이고 `uv run --with anthropic` 으로 돌린다)
 
 | 조건 | 구조 | 알 수 있는 것 |
 |---|---|---|
@@ -29,6 +30,7 @@ from ...config import ROOT
 from ..brains import Brain
 from ..brains.multi import MultiBrain
 from ..brains.single import SingleBrain
+from ..claude import EFFORTS, ProviderStop
 from ..engine.rules import RuleEngine
 from . import llms
 from . import world as W
@@ -62,7 +64,8 @@ ROWS = (
     ("안 지킨 것을 지켰다고 함 (①)", "own.broken_as_kept", "낮게"), ("지킨 것을 안 지켰다고 함 (①)", "own.kept_as_broken", "낮게"),
     ("말투가 코드보다 약함 (①)", "own.tone_softer", "낮게"), ("말투가 코드보다 셈 (①)", "own.tone_harder", "낮게"),
     ("되돌린 피드백", "gate.returned", "낮게"), ("안전 문구", "gate.safe", "낮게"),
-    ("호출", "cost.calls", "낮게"), ("입력 토큰", "cost.input_tokens", "낮게"), ("출력 토큰", "cost.output_tokens", "낮게"), ("초", "cost.seconds", "낮게"),
+    ("호출", "cost.calls", "낮게"), ("입력 토큰", "cost.input_tokens", "낮게"), ("캐시에서 읽은 토큰", "cost.cached_tokens", ""),
+    ("출력 토큰", "cost.output_tokens", "낮게"), ("거절·길이 한도", "cost.stopped", "낮게"), ("초", "cost.seconds", "낮게"),
     ("자: 코드 이행이 세계와 같음", "follow.code_same", "참고"), ("자: 코드 이행이 거꾸로", "follow.code_opposite", "참고"),
     ("자: 잘못된 해결", "solved.wrong", "참고"),
 )
@@ -163,8 +166,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-comments", action="store_true", help="코멘트를 달지 않는 유저 (코멘트의 가치를 볼 때)")
     ap.add_argument("--plant", action="store_true", help="온보딩 뒤에 틀린 믿음을 하나 심는다 (믿음 전파를 볼 때)")
     ap.add_argument("--estimate", nargs=2, type=float, metavar=("IN", "OUT"), help="100만 토큰당 단가로 비용만 어림")
-    ap.add_argument("--llm", choices=["stub", "openai"], default="stub")
+    ap.add_argument("--llm", choices=["stub", *llms.PROVIDERS], default="stub")
     ap.add_argument("--model")
+    ap.add_argument("--effort", choices=EFFORTS, default="medium", help="생각의 세기 (Claude 만)")
     ap.add_argument("--price", nargs=2, type=float, metavar=("IN", "OUT"), help="100만 토큰당 달러. 확인한 값을 적는다")
     ap.add_argument("--max-usd", type=float, help="이만큼 쓰면 멈춘다")
     ap.add_argument("--out", type=Path, help="기록 폴더 (eval/runs 아래)")
@@ -178,7 +182,7 @@ def main(argv: list[str] | None = None) -> int:
         if (ROOT / "eval" / "runs").resolve() not in a.out.resolve().parents:
             ap.error("기록은 git 에 올라가지 않는 eval/runs 아래에만 둔다")
     spend = llms.Spend(a.max_usd, *a.price) if a.llm != "stub" else None
-    base = llms.Budget(llms.real(a.llm, a.model), spend) if spend else None
+    base = llms.Budget(llms.real(a.llm, a.model, a.effort), spend) if spend else None
     scores, runs, stopped = [], [], ""
     tag = ("-nocomment" if a.no_comments else "") + ("-planted" if a.plant else "") + (f"-{a.until}" if a.until else "")
     for cond, pid, n in jobs(a.conditions, a.persona, a.repeat):
@@ -188,7 +192,7 @@ def main(argv: list[str] | None = None) -> int:
             llm = llms.Recorder(llm, where / "llm.jsonl")
         try:
             run = one(cond, pid, llm, a.until, not a.no_comments, a.plant)
-        except llms.BudgetExceeded as e:
+        except (llms.BudgetExceeded, ProviderStop) as e:
             stopped = str(e)
             break
         s = score(run)
@@ -211,7 +215,7 @@ def main(argv: list[str] | None = None) -> int:
         _write(a.out / f"messages{tag}.json", items)
         _write(a.out / f"messages{tag}_key.json", key)
     if stopped:
-        print(f"멈춤: {stopped}. 한도를 올려 같은 명령을 다시 하면 이어 간다", file=sys.stderr)
+        print(f"멈춤: {stopped}. 고친 뒤 같은 명령을 다시 하면 적힌 데서 이어 간다", file=sys.stderr)
         return 1
     return 0
 

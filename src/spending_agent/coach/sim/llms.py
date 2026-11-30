@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from ...baseline.llm import LLM, OpenAIResponses, Step, ToolCall
+from ..claude import AnthropicMessages
 
 
 class BudgetExceeded(RuntimeError):
@@ -27,24 +28,31 @@ class RecordMismatch(RuntimeError):
     """기록과 입력이 다르다."""
 
 
+CACHE_WRITE, CACHE_READ = 1.25, 0.1      # 입력 단가의 배수. 읽기는 모델마다 달라 큰 쪽으로 잡는다 (실제보다 많이 쓴 것으로 센다)
+
+
 @dataclass
 class Spend:
     """함께 쓰는 예산. 단가는 100만 토큰당 달러."""
     max_usd: float
     price_in: float
     price_out: float
-    input_tokens: int = 0
+    input_tokens: int = 0                    # 캐시에서 읽고 쓴 것까지 모두
     output_tokens: int = 0
+    cache_read: int = 0
+    cache_write: int = 0
     calls: int = 0
 
     @property
     def usd(self) -> float:
-        return (self.input_tokens * self.price_in + self.output_tokens * self.price_out) / 1_000_000
+        plain = self.input_tokens - self.cache_read - self.cache_write
+        paid = plain + self.cache_write * CACHE_WRITE + self.cache_read * CACHE_READ
+        return (paid * self.price_in + self.output_tokens * self.price_out) / 1_000_000
 
     def add(self, usage: dict) -> None:
         self.calls += 1
-        self.input_tokens += usage.get("input_tokens", 0)
-        self.output_tokens += usage.get("output_tokens", 0)
+        for k in ("input_tokens", "output_tokens", "cache_read", "cache_write"):
+            setattr(self, k, getattr(self, k) + usage.get(k, 0))
 
 
 class Budget:
@@ -113,8 +121,13 @@ class Recorder:
         return out
 
 
-def real(provider: str, model: str) -> LLM:
-    """실제 LLM. 지금 연결부는 OpenAI 하나다 (팀 결정: 에이전트 LLM 은 GPT, docs/00). 다른 제공자는 연결부를 만든 뒤 넣는다."""
+PROVIDERS = ("openai", "anthropic")
+
+
+def real(provider: str, model: str, effort: str = "medium") -> LLM:
+    """실제 LLM. 팀 결정은 GPT 이고(docs/00) Claude 는 평가에서 고를 수 있게만 했다. effort 는 Claude 만 쓴다."""
     if provider == "openai":
         return OpenAIResponses(model)
+    if provider == "anthropic":
+        return AnthropicMessages(model, effort=effort)
     raise ValueError(f"연결부가 없는 제공자: {provider}")

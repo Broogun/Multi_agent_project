@@ -821,7 +821,7 @@ def test_cli_with_a_paid_llm_stops_at_the_cap_and_resumes(tmp_path, capsys, monk
     monkeypatch.setattr(compare, "ROOT", tmp_path)
     made = []
 
-    def priced(provider, model):
+    def priced(provider, model, effort):
         base = stub.stub_llm()
 
         def policy(system, transcript, tools):
@@ -841,8 +841,3 @@ def test_cli_with_a_paid_llm_stops_at_the_cap_and_resumes(tmp_path, capsys, monk
     assert (folder / "reports.json").exists() and (out / "table-2026-12-13.md").exists() and (out / "messages-2026-12-13.json").exists()
     assert "가짜 LLM" not in (out / "table-2026-12-13.md").read_text(encoding="utf-8")
     assert compare.main([*argv, "--max-usd", "0.01"]) == 0 and made[2].inputs == []       # 다 적혀 있으면 공짜다
-
-
-def test_unknown_provider_is_refused():
-    with pytest.raises(ValueError, match="연결부가 없는"):
-        llms.real("anthropic", "m")
