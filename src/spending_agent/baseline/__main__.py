@@ -50,7 +50,7 @@ def summary(s: dict) -> str:
     rp, gl, ac = s.get("report"), s.get("goal"), s.get("achievement")
     if rp:
         lines.append(f"온보딩 보고서: 월 남는 돈 {rp.get('monthly_leftover', '없음')} (정답 {rp['truth']:,}"
-                     + (f", 오차 비율 {rp['error_ratio']} {'통과' if rp['ok'] else '벗어남'}, 기준 {rp['basis']})" if rp.get("basis") else ")"))
+                     + (f", 오차 {rp['error']:,} / 허용 {rp['tolerance']:,} {'통과' if rp['ok'] else '벗어남'}, 기준 {rp['basis']})" if rp.get("basis") else ")"))
     if gl:
         lines.append(f"목표: 목표안 {'있음' if gl['proposed'] else '없음'} ({gl['source']}), 고친 칸 {gl['edited'] or '없음'}, "
                      f"목표 질문 {gl['asked'] or '안 함'}, 필요 월 저축액 {gl['monthly_required']} (원하는 목표 {gl['desired_monthly_required']})")

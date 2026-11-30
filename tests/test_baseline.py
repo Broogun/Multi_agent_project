@@ -393,6 +393,18 @@ def test_score_report_picks_closer_basis():
     assert score_report({"output": {}}, p5) == {"given": False, "ok": False, "truth": p5["facts"]["cashflow"]["avg_net"]}
 
 
+def test_score_report_tolerance_is_relative_to_leftover_not_income():
+    from spending_agent.baseline.score import score_report
+    p1 = build_world(load_persona("P1")).truth            # 정답 월 남는 돈 226,567, 월 수입 2,330,000
+    missed_settlement = score_report({"output": {"report": {"monthly_leftover": 127567}}}, p1)
+    assert not missed_settlement["ok"] and missed_settlement["tolerance"] == 22657     # 예전 기준(수입 10%)이면 통과
+    assert missed_settlement["error_ratio_income"] <= 0.1
+    assert score_report({"output": {"report": {"monthly_leftover": 240000}}}, p1)["ok"]   # 13,433 차이는 통과
+    p5 = build_world(load_persona("P5")).truth            # 남는 돈이 0 근처·음수면 최소 허용 10,000원
+    assert score_report({"output": {"report": {"monthly_leftover": -22000}}}, p5)["ok"]
+    assert not score_report({"output": {"report": {"monthly_leftover": -30000}}}, p5)["ok"]
+
+
 def test_flow_summary_keeps_app_types(p1):
     from spending_agent.baseline.tools import flow_summary
     p, w = p1
