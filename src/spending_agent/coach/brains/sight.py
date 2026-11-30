@@ -124,7 +124,7 @@ def for_reader(board: Board, fresh_comments: list[Comment], blind: bool = True) 
     """유저 이해: 새로 한 말을 이유 이름과 맥락으로 다듬는다."""
     v = board.view
     out = {**_base(board), "comments": comments(v, fresh_comments, amount=not blind), "answers": answers(v),
-           "contexts": contexts(v, names_only=False), "known_reasons": known_reasons(v),
+           "contexts": contexts(v, names_only=blind), "known_reasons": known_reasons(v),         # 판단이 보는 것과 같게: 안 다듬은 답을 알 수 있다
            "issues": [{"issue_id": i["issue_id"], "target": i["target"]} for i in v.open_issues()]}
     return out if blind else {**out, **_behavior(board), **_goal(board)}
 

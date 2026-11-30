@@ -156,6 +156,17 @@ def test_bad_proposal_is_blocked(board, p, why):
     assert any(why in x for x in ok(Draft(message="m", confirm=["I1"], proposals=[p]), board))
 
 
+@pytest.mark.parametrize(("target", "action", "blocked"), [
+    ("배달", "줄이기", False), ("배달 · 귀찮음", "줄이기", False), ("한끼배달", "줄이기", False), ("배달 · 낮 배달", "줄이기", True),
+    ("낮 배달", "끊기", True), ("배달 · 낮 배달", "상한 정하기", True), ("배달 · 낮 배달", "바꾸기", True), ("배달 · 낮 배달", "경비 청구", True),
+    ("여행 적금", "저축 늘리기", False), ("여행 목표", "목표 조정", False)])
+def test_proposal_target_must_be_real(board, target, action, blocked):
+    strength = {"줄이기": {"per_week": 1}, "상한 정하기": {"amount": 30000}, "바꾸기": {"to": "집밥"}, "저축 늘리기": {"amount": 30000},
+                "목표 조정": {"deadline": "2027-06-30"}}.get(action, {})
+    got = ok(Draft(message="m", confirm=["I1"], proposals=[prop(target=target, action=action, strength=strength)]), board)
+    assert any("실제로 있는" in x for x in got) == blocked and (blocked or got == [])
+
+
 @pytest.mark.parametrize("p", [prop(action="끊기", strength={}), prop(action="상한 정하기", strength={"amount": 30000}),
                                prop(action="바꾸기", strength={"to": "집밥"}), prop(action="해지", target="한끼배달", strength={}),
                                prop(action="목표 조정", strength={"deadline": "2027-06-30"})])
@@ -298,6 +309,8 @@ def test_verdicts_contexts_and_relabels(board):
     assert ok(Draft(message="m", verdicts=[v]), board) == []
     assert any("두 번" in x for x in ok(Draft(message="m", verdicts=[v, {**v, "verdict": "인정"}]), board))
     assert any("판정은" in x for x in ok(Draft(message="m", verdicts=[{**v, "reason": " "}]), board))
+    assert any("판정은" in x for x in ok(Draft(message="m", verdicts=[{**v, "reason": "가" * (gates.LABEL_MAX + 1)}]), board))
+    assert ok(Draft(message="m", verdicts=[{**v, "reason": "가" * gates.LABEL_MAX}]), board) == []
     assert any("코멘트나 답" in x for x in ok(Draft(message="m", verdicts=[{**v, "evidence": ["H0"]}]), board))
     c = {"text": "시험기간", "start": "2026-12-01", "end": "2026-12-18", "ref": "C1"}
     assert ok(Draft(message="m", contexts=[c, {**c, "ref": "Q1", "end": None}]), board) == []
@@ -550,6 +563,27 @@ def test_reader_sees_words_without_amounts(board):
     d = sight.for_reader(board, board.new_comments)
     assert d["comments"][0]["text"] == "귀찮아서" and all("amount" not in c for c in d["comments"])
     assert all("amount" in c for c in sight.for_reader(board, board.new_comments, blind=False)["comments"])
+
+
+def test_reader_sees_the_same_contexts_as_the_judge():
+    """유저 이해가 원문 맥락을 보면 '이미 있다'고 다듬지 않고, 판단은 그 말을 영영 못 본다 (시험 실행에서 나온 결함)."""
+    sv = start(Fixed(onboarding=ADOPT), text="야근이 많아서 어쩔 수 없이 시켜요")
+    live_week(sv)
+    b = board_of(sv)
+    raw = [c["text"] for c in b.view.contexts if c["source"] == "answer"]
+    assert raw and not any(t in json.dumps(sight.for_reader(b, [])["contexts"], ensure_ascii=False) for t in raw)
+    assert sight.for_reader(b, [])["contexts"] == sight.for_judge(b)["contexts"]
+    assert all(t in json.dumps(sight.for_reader(b, [])["answers"], ensure_ascii=False) for t in ["야근이 많아서"])       # 답 원문은 본다
+    neat = {"context_id": "X9", "text": "배달: 야근", "start": "2026-12-01", "end": None, "source": "comment", "ref": "Q4", "certainty": "추정",
+            "created_at": "2026-12-01T00:00:00"}
+    b2 = dataclasses.replace(b, view=dataclasses.replace(b.view, contexts=(*b.view.contexts, neat)))
+    assert "배달: 야근" in [c["text"] for c in sight.for_reader(b2, [])["contexts"]]
+    assert raw[0] in [c["text"] for c in sight.for_reader(b, [], blind=False)["contexts"]]
+
+
+def test_prompts_tell_use_from_reason():
+    assert "동창 모임" in prompts.LABEL and "건전지" in prompts.LABEL and "빠짐없이" in prompts.READ
+    assert f"{gates.LABEL_MAX}자 안의 말" in prompts.REVIEW_JUDGE and "{gates" not in prompts.REVIEW_JUDGE
 
 
 def test_judge_sees_only_chosen_option_names(board):

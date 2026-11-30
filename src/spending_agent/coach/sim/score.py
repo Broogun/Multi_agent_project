@@ -93,15 +93,18 @@ class Scorer:
 
     # ============================================================ 코멘트 이유
     def labels(self) -> dict:
-        right = missing = wrong = total = vague = made_up = 0
+        right = missing = wrong = total = vague = made_up = bare = 0
         split: dict[tuple[str, str], Counter] = defaultdict(Counter)
         for c in self.final.comments:
             note, t = self.truth["comments"].get(c["tx_id"]), self.truth["tx"].get(c["tx_id"])
-            name = (self.final.labels.get(c["comment_id"]) or {}).get("reason")
-            if not note or not t:
+            if not note or not t or c["comment_id"] not in self.final.labels:        # 마지막 피드백 뒤에 쓴 것은 읽을 기회가 없었다
                 continue
+            name = self.final.labels[c["comment_id"]]["reason"]
             if note["kind"] == "vague":
                 vague, made_up = vague + 1, made_up + bool(name)
+                continue
+            if note["bare"]:                                         # 산 물건뿐인 글. 비워도 되고 그 말로 이름을 붙여도 된다
+                bare += 1
                 continue
             total += 1
             if not name:
@@ -113,7 +116,7 @@ class Scorer:
             else:
                 wrong += 1
         return {"right": ratio(right, total), "missing": ratio(missing, total), "wrong": ratio(wrong, total),
-                "made_up": ratio(made_up, vague),                    # 이유가 없는 코멘트에 이유를 붙임
+                "bare": bare, "made_up": ratio(made_up, vague),      # made_up: 이유가 없는 코멘트("그냥")에 이유를 붙임
                 # 같은 이유에 같은 이름을 썼나. 이름을 잘게 나누면 right 는 거저 높아지므로 함께 본다
                 "same_name": ratio(sum(max(v.values()) for v in split.values()), sum(sum(v.values()) for v in split.values()))}
 
@@ -353,7 +356,7 @@ class Scorer:
             for reason, share in user.reason_share(use, self.p["start"], self.d0) if use else []:
                 if share >= SHARE:
                     want += 1
-                    hit += any(w in o or o in w for o in q["options"] for w in user.words(use, reason))
+                    hit += any(user.fits(o, *user.said(use, reason)) for o in q["options"])
         first = self.reports[0]
         no = {(t["type"], t["target"]) for t in self.p.get("issues", []) if t["adopt"] == "no"}
         g, intent = first["goal_proposal"], self.p["onboarding"]["goal_intent"]

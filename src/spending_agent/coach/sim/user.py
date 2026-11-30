@@ -1,7 +1,8 @@
 """규칙형 유저 시뮬레이터 (LLM 아님).
 
 - 고정 질문: 페르소나의 답.
-- 이유 질문: 3개월 내역에서 실제 이유의 비율대로 보기를 고른다. 보기에 없으면 직접 적는다.
+- 이유 질문: 3개월 내역에서 실제 이유의 비율대로 보기를 고른다. 낱말이 같거나 뜻이 비슷한 말(페르소나의 hints)이 들어 있으면 맞는 보기다.
+  맞는 보기가 하나도 없으면 가장 큰 이유 하나만 직접 적는다 (보기가 나쁠수록 정보가 더 들어오면 안 된다).
   틀린 첫인상이 있는 용도는 실제와 다르게 답한다 (본인이 그렇게 믿는다).
 - 확인 문장: 문장에 나온 이유가 본인이 믿는 것과 맞으면 "맞아요", 아니면 "아니에요". 이유가 없는 문장은 "맞아요".
   틀린 첫인상이 있는 용도는 실제와 다른 이유를 믿는다. 문장의 숫자는 코드가 낸 것이라 따지지 않는다.
@@ -43,18 +44,24 @@ class User:
         hit = [u for u in uses if u in q["target"]] or [u for u in uses if u in q["text"]]
         return max(hit, key=len) if hit else None
 
-    def _choose(self, q: Question, spoken: list[list[str]]) -> dict:
-        """spoken = 말하고 싶은 이유마다 낱말들. 보기에서 찾고, 없으면 직접 적는다."""
-        picks, free = [], []
-        for words in spoken:
-            opt = next((o for o in q["options"] for w in words if w in o or o in w), None)
+    def said(self, use: str, reason: str) -> tuple[list[str], list[str]]:
+        """그 이유를 말하는 낱말과, 보기에 들어 있으면 같은 뜻으로 보는 말."""
+        return self.words(use, reason), self.p["onboarding"].get("hints", {}).get(reason, [])
+
+    @staticmethod
+    def fits(option: str, words: list[str], hints: list[str]) -> bool:
+        return any(w in option or option in w for w in words) or any(h in option for h in hints)
+
+    def _choose(self, q: Question, spoken: list[tuple[list[str], list[str]]]) -> dict:
+        """spoken = 말하고 싶은 이유마다 (낱말, 비슷한 말). 보기에서 찾고, 하나도 없으면 첫 이유만 직접 적는다."""
+        picks: list[str] = []
+        for words, hints in spoken:
+            opt = next((o for o in q["options"] if self.fits(o, words, hints)), None)
             if opt and opt not in picks:
                 picks.append(opt)
-            elif not opt:
-                free.append(words[0])
-        if picks and not q["multi"]:
-            picks, free = picks[:1], []
-        return {"choices": picks, "text": ", ".join(free)}
+        if not picks:
+            return {"choices": [], "text": spoken[0][0][0]}
+        return {"choices": picks if q["multi"] else picks[:1], "text": ""}
 
     def believes(self, q: Question) -> bool:
         """확인 문장에 나온 이유를 본인이 맞다고 여기나."""
@@ -94,11 +101,11 @@ class User:
         else:
             wrong = next((x for x in self.p.get("first_impressions", []) if x["target"] == use), None)
             if wrong:
-                out = self._choose(q, [wrong["words"]])
+                out = self._choose(q, [(wrong["words"], [])])
                 return out if out["choices"] else {"choices": [], "text": wrong["says"]}
             start, end = self.w.start, self.w.d0
         told = [(r, s) for r, s in self.reason_share(use, start, end) if s >= SHARE]
-        return self._choose(q, [self.words(use, r) for r, _ in told]) if told else dunno
+        return self._choose(q, [self.said(use, r) for r, _ in told]) if told else dunno
 
     def goal(self, proposal: dict | None, saved: int) -> dict:
         """목표 생성 버튼에 넣는 값. 받아들일 수 있는 범위 밖인 칸만 고친다."""

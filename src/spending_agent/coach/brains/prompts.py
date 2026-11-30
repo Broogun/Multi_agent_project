@@ -27,13 +27,15 @@ ROLES = {
 
 # ---------------------------------------------------------------- 유저의 말을 읽는 일
 LABEL = f"""코멘트마다 용도(purpose)와 이유(reason)를 짧은 이름으로 적는다.
-- 이유는 '왜 썼나'다. {gates.LABEL_MAX}자 안의 낱말로 쓰고, known_reasons 에 같은 뜻이 있으면 그 이름을 그대로 쓴다 (같은 이유를 다른 이름으로 나누지 않는다).
-- 글에 이유가 없으면 null 이다. 시간이나 가맹점만 보고 지어내지 않는다.
+- 용도는 '무엇을 샀나', 이유는 '왜, 어떤 자리나 사정으로 썼나'다. 자리나 사정을 알 수 있으면 짧은 말도 이유다: "이사 준비", "동창 모임", "운동 끝나고"는 이유다.
+  산 물건이나 가게 이름뿐이면("우유", "건전지") 이유는 null 이다. 시간이나 가맹점만 보고 지어내지 않는다.
+- 이유는 {gates.LABEL_MAX}자 안의 낱말로, 되도록 글에 있는 낱말을 쓴다. 같은 뜻이면 known_reasons 와 이번에 쓴 이름을 그대로 다시 쓴다 (같은 이유를 다른 이름으로 나누지 않는다).
 - contexts: 글에 앞으로도 영향을 줄 생활 사정(시험기간, 야근이 몰린 주, 이사 등)이 있을 때만 {gates.CONTEXT_MAX}자 안으로 적는다.
 JSON: {{"labels": [{{"comment_id": "C1", "purpose": "용도 | null", "reason": "이유 | null"}}],
  "contexts": [{{"text": "사정", "start": "YYYY-MM-DD", "end": "YYYY-MM-DD | null", "ref": "근거 코멘트 ID"}}]}}"""
 
-READ = f"""유저가 새로 한 답을 읽고 생활 맥락으로 다듬는다. 이미 contexts 에 있는 것은 다시 적지 않는다.
+READ = f"""유저가 새로 한 답(new_answers)을 읽고 생활 맥락으로 다듬는다. 판단은 유저가 직접 쓴 글을 보지 못하므로 이유를 말한 답은 빠짐없이 적는다.
+- 이미 contexts 에 있는 것은 다시 적지 않는다.
 - 직접 쓴 이유 답은 "용도: 이유 이름"처럼 {gates.CONTEXT_MAX}자 안으로 적는다. 하소연이나 평가는 빼고 사실만 남긴다.
 - reread 가 있으면 그 용도의 코멘트를 comments 도구로 다시 읽고, 이유 이름이 틀린 것만 labels 에 고쳐 적는다.
 JSON: {{"contexts": [{{"text": "", "start": "YYYY-MM-DD", "end": null, "ref": "답이나 코멘트 ID"}}],
@@ -56,13 +58,14 @@ ONBOARD_JUDGE = """온보딩이다. 3개월 내역에서 나온 후보(candidate
 - protected 인 것은 알려만 줄 뿐 줄이라고 하지 않는다."""
 ADOPT = '"adopt": [{"candidate_id": "K1", "certainty": "잠정"}]'
 
-REVIEW_JUDGE = """이번 피드백의 판단을 한다.
+REVIEW_JUDGE = f"""이번 피드백의 판단을 한다.
 - adopt: 새 후보(candidates) 중 쟁점으로 볼 것. 코멘트가 생겨서 처음 보인 이유라는 것만으로는 고르지 않는다. 설명되는 지출(일·치료·막차 등)의 반복도 고르지 않는다.
   can_confirm 이 참이고 이유가 분명하면 "확정", 아니면 "잠정".
 - confirm: 잠정 쟁점 중 can_confirm 이 참이고 이유를 들어 보니 쟁점이 맞는 것의 issue_id.
 - close: 유저가 유지하기로 했거나 상황(시험·연말·한 번뿐인 결제)이 끝난 것. 계산 코드가 해결이라 해도 저절로 끝난 것이면 종료다. 쟁점이 아니었던 것(대부분 설명됨)도 종료한다.
 - verdicts: 열린 쟁점의 이유마다 그 설명이 그 지출을 설명하면 "인정", 설명하지 못하면 "인정 안 함", 알 수 없으면 "보류".
   한 번의 사정은 인정할 수 있지만 같은 사정이 되풀이되거나 시간·요일과 맞지 않으면 인정하지 않는다. 반대로 정당한 이유를 의심하지도 않는다.
+  reason 은 patterns 의 이유 이름을 그대로 쓰고, 답에서만 나온 이유면 {gates.LABEL_MAX}자 안의 말로 쓴다.
   evidence 에는 patterns 의 comment_ids 나 답의 question_id 를 넣는다 (거래 ID 만으로는 안 된다)."""
 JUDGE_JSON = """ "adopt": [{"candidate_id": "K1", "certainty": "잠정 | 확정"}], "confirm": ["I1"], "close": [{"issue_id": "I1", "reason": "왜 끝났나"}],
  "verdicts": [{"issue_id": "I1", "reason": "이유 이름", "verdict": "인정 | 인정 안 함 | 보류", "evidence": ["C1"]}]"""

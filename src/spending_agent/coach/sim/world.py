@@ -311,7 +311,8 @@ def build(p: dict) -> World:
         if e.at.date() >= d0 and (c := _comment(p, e)) and c[0][:10] < end.isoformat():
             comments.append((c[0], row["거래ID"], c[1]))
             notes[row["거래ID"]] = {"kind": c[2], "text": c[1], "reason": None if c[2] == "vague" else e.reason,
-                                   "verdict": "모호" if c[2] == "vague" else e.verdict}
+                                   "verdict": "모호" if c[2] == "vague" else e.verdict,
+                                   "bare": c[1] in p["comment"].get("bare", {}).get(e.reason, [])}      # 산 물건뿐이라 이유를 알 수 없는 글
     truth = {"note": "가상 세계의 정답. 에이전트 입력에 넣지 않는다", "persona": p["id"], "balance": balance, "tx": txs, "comments": notes,
              "goal_intent": p["onboarding"]["goal_intent"], "first_impressions": p.get("first_impressions", []),
              "issues": p.get("issues", []), "rain": [d.isoformat() for d in _days(start, end) if rainy(d)]}

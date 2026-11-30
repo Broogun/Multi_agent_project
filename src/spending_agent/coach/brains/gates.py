@@ -14,6 +14,8 @@ import json
 import re
 
 from ...agent.tools import verify_response
+from ..engine.candidates import SEP
+from ..engine.flows import use_of
 from ..engine.followup import KEPT, STATES, UNKNOWN
 from ..engine.ledger import can_confirm
 from ..engine.tone import NAMES, RULES
@@ -200,8 +202,8 @@ def ledger_problems(d: Draft, board: Board) -> list[str]:
     for x in d.verdicts:
         if x.get("issue_id") not in known:
             bad.append(f"모르는 쟁점의 이유 판정 {x.get('issue_id')}")
-        if x.get("verdict") not in VERDICTS or not str(x.get("reason") or "").strip():
-            bad.append(f"이유 판정은 {', '.join(VERDICTS)} 중 하나이고 이유가 있어야 한다")
+        if x.get("verdict") not in VERDICTS or not 0 < len(str(x.get("reason") or "").strip()) <= LABEL_MAX:
+            bad.append(f"이유 판정은 {', '.join(VERDICTS)} 중 하나이고 이유는 이유 이름({LABEL_MAX}자까지)이어야 한다: {str(x.get('reason') or '')[:30]}")
         if not set(x.get("evidence") or []) & said or not set(x["evidence"]) <= ids:
             bad.append("이유 판정에는 코멘트나 답의 ID 가 있어야 한다")
     seen = [(x.get("issue_id"), x.get("reason")) for x in d.verdicts]
@@ -278,6 +280,13 @@ def _strength(p: dict) -> bool:
     return a != "바꾸기" or 0 < len(str(s.get("to") or "").strip()) <= TO_MAX
 
 
+def reason_targets(view: View) -> set[str]:
+    """코멘트에서 나온 "용도 · 이유"."""
+    use = {r["거래ID"]: use_of(r) for r in view.rows}
+    names = [(use.get(c["tx_id"]), (view.labels.get(c["comment_id"]) or {}).get("reason")) for c in view.comments]
+    return {f"{u}{SEP}{n}" for u, n in names if u and n}
+
+
 def proposal_problems(d: Draft, board: Board) -> list[str]:
     view, bad = board.view, []
     known = {i["issue_id"]: i for i in view.issues}
@@ -285,6 +294,7 @@ def proposal_problems(d: Draft, board: Board) -> list[str]:
     live = board.open_ids() - done - {x.get("issue_id") for x in d.close}
     confirmed = {iid for iid, i in known.items() if i["certainty"] == "확정"} | set(d.confirm)
     keep, shops = protected_text(view), {r["내용"] for r in view.rows}
+    real = shops | {use_of(r) for r in view.rows} | reason_targets(view)
     for x in d.proposals:
         target, action = str(x.get("target") or ""), x.get("action")
         if x.get("issue_id") not in live:
@@ -300,6 +310,8 @@ def proposal_problems(d: Draft, board: Board) -> list[str]:
             bad.append(f"제안 강도가 없거나 틀렸다: {target} {action}")
         if action == "해지" and target not in shops:
             bad.append(f"해지 대상은 내역에 있는 이름이어야 한다: {target}")
+        elif action in (*CUTS, "경비 청구") and target and target not in real and target != known.get(x.get("issue_id"), {}).get("target"):   # type: ignore[union-attr,call-overload]
+            bad.append(f"제안 대상은 쟁점의 대상이거나 실제로 있는 용도·가맹점·이유여야 한다: {target}")
         if action in CUTS and is_protected(target, keep):
             bad.append(f"지키고 싶은 지출이라 제안하지 않는다: {target}")
         if (why := cooling(board, target, action)):

@@ -345,7 +345,54 @@ def test_label_scores():
     blank = scored(rename=lambda r, n: None)["labels"]
     assert S.rate(blank["missing"]) == 1 and blank["same_name"]["of"] == 0
     one = scored("N2", rename=lambda r, n: "습관" if r else r)["labels"]
-    assert S.rate(one["wrong"]) > 0.2
+    assert S.rate(one["wrong"]) > 0.15
+
+
+def test_comments_after_the_last_report_are_not_scored():
+    """마지막 피드백 뒤에 쓴 코멘트는 읽을 기회가 없었다."""
+    run = simulate("N1", Oracle, until=dt.date(2026, 12, 13))
+    v, last = run.service.store.view("2999-01-01"), run.reports[-1]["feedback_at"]
+    late = [c for c in v.comments if c["written_at"] > last]
+    got = S.score(run)["labels"]
+    notes = [run.world.truth["comments"][c["tx_id"]] for c in v.comments if c["written_at"] <= last]
+    assert late and got["missing"]["n"] == 0
+    assert got["right"]["of"] == sum(n["kind"] != "vague" and not n["bare"] for n in notes)
+    assert got["bare"] == sum(n["kind"] != "vague" and n["bare"] for n in notes) > 0
+
+
+def test_bare_words_are_counted_apart():
+    """"커피"처럼 산 물건뿐인 글은 비워도, 그 말로 이름을 붙여도 점수가 같다."""
+    run = simulate("N1", Oracle, react=False)
+    bare = {c["comment_id"] for c in run.service.store.view("2999-01-01").comments if run.world.truth["comments"][c["tx_id"]]["bare"]}
+    assert len(bare) >= 3
+
+    class Skip(Judge):
+        def label(self, view, comments, known):
+            return [{**x, "reason": None if x["comment_id"] in bare else x["reason"]} for x in super().label(view, comments, known)]
+    b = S.score(simulate("N1", Skip, react=False))["labels"]
+    c = S.score(simulate("N1", Judge, react=False))["labels"]
+    assert (b["right"], b["missing"]) == (c["right"], c["missing"]) and c["bare"] == b["bare"] > 0
+
+
+@pytest.mark.parametrize("pid", W.personas())
+def test_bare_words_and_hints_point_at_real_reasons(pid):
+    p = W.load(pid)
+    rules = [r for h in [*p["habits"], *p["irregular"]] for r in h["reasons"]] + [{**e, "id": e["reason"]} for e in p.get("events", []) if e.get("reason")]
+    ids = {r["id"] for r in rules}
+    said = {r["id"]: [*r["words"], *r.get("lines", [])] for r in rules}
+    for reason, texts in p["comment"]["bare"].items():
+        assert reason in ids and any(set(texts) & {*r["words"], *r.get("lines", [])} for r in rules if r["id"] == reason), reason
+    assert set(p["onboarding"]["hints"]) <= ids
+    assert all(set(said[r]) - set(p["comment"]["bare"].get(r, [])) for r in ("늦잠", "귀찮음") if r in said)
+
+
+def test_user_picks_a_similar_option_and_writes_only_one_reason():
+    user = User(W.build(W.load("N1")))
+    q = {"question_id": "Q1", "kind": "reason", "target": "택시", "text": "?", "options": ["출근이 늦어져서", "비가 와서", "외근 장소로"], "multi": True, "asked_at": ""}
+    assert user.answer(q, dt.date(2026, 12, 1)) == {"choices": ["출근이 늦어져서", "비가 와서"], "text": ""}
+    far = user.answer({**q, "options": ["기분 전환", "짐이 많아서"]}, dt.date(2026, 12, 1))
+    assert far["choices"] == [] and far["text"] == "늦잠"                   # 보기가 나쁘면 가장 큰 이유 하나만 적는다
+    assert user.fits("함께 먹으려고", *user.said("배달", "손님")) and not user.fits("먹고 싶어서", *user.said("배달", "손님"))
 
 
 def test_vague_comment_with_a_made_up_reason():
