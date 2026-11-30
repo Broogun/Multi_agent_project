@@ -26,6 +26,7 @@ Multi_agent_project/
 │  ├─ 08-demo-data.md        # 데모 데이터 안내 (페르소나·위치·사용 규칙)
 │  ├─ 09-demo-scenario.md    # 시연 시나리오 (대본·필요 기능·리허설)
 │  ├─ 10-llm-eval-plan.md    # LLM 평가 계획 (싱글 에이전트, 쟁점·절약 측정)
+│  ├─ 11-comment-flow-plan.md # 전체 계획: 마이데이터 통합 전제 + 매일 코멘트 (합의 전)
 │  ├─ todo/                  # 할 일 (00-todo-list.md + 상세 파일)
 │  ├─ reports/               # 결정·완료 기록 (YYMMDD-HHMM-이니셜-slug.md)
 │  └─ learning/              # 학습 문서 (참고용)
