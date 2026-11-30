@@ -28,6 +28,9 @@ def _agent(kind: str, llm_kind: str, model: str):
     if kind == "swarm":                       # 에이전트 구조만 바꾸고 하네스·도구·채점은 같다
         from ..agent import swarm
         return swarm.SwarmAgent(swarm.dry_run_llm() if llm_kind == "dry" else OpenAIResponses(model))
+    if kind == "duo":                         # LLM 2명 (상담·관리) + 코드 게이트. 실험용
+        from ..agent import duo, swarm
+        return duo.DuoAgent(swarm.dry_run_llm() if llm_kind == "dry" else OpenAIResponses(model))
     return SingleAgent(_llm(llm_kind, model))
 
 
@@ -68,7 +71,7 @@ def main(argv: list[str] | None = None) -> None:
     r = sub.add_parser("run", help="페르소나 하나를 온보딩부터 끝까지 돌리고 채점한다")
     r.add_argument("persona")
     r.add_argument("--llm", choices=["dry", "openai"], required=True, help="dry: API 안 부르는 연습용")
-    r.add_argument("--agent", choices=["single", "swarm"], default="single",
+    r.add_argument("--agent", choices=["single", "swarm", "duo"], default="single",
                    help="single: 싱글 에이전트 기준선, swarm: 압축 메모리 Swarm (agent.swarm)")
     r.add_argument("--model", default=os.environ.get("BASELINE_MODEL", DEFAULT_MODEL))
     r.add_argument("--until", type=dt.date.fromisoformat, help="이 날짜까지만 (예: 시연 기간 2026-12-14)")

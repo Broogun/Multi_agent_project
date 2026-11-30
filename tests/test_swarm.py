@@ -759,3 +759,32 @@ def test_fixed_answer_protected_synced_on_onboarding():
     run("P1", agent, ONBOARD)
     assert any(p["name"] == "씨네박스" and p["source"] == "고정 답변" for p in agent.memory["protected"])
     assert "보호 지출 (제안 금지)" in agent._memory_text("strategist")
+
+
+# ------------------------------------------------------------------ LLM 2명 (상담·관리) + 코드 게이트 (실험)
+def test_duo_runs_with_advisor_then_manager():
+    from spending_agent.agent.duo import DuoAgent
+    roles = []
+
+    def policy(system, transcript, tools):
+        if not tools:
+            return _understand_reply()
+        roles.append("advisor" if "(advisor)" in system else "manager")
+        return _call("respond_to_user", {"message": "확인했어요."})
+
+    rec = dataclasses.asdict(run("P1", DuoAgent(ScriptedLLM(policy)), D(2026, 12, 6)))
+    assert roles == ["advisor", "manager"]
+    assert all(f["output"]["message"] == "확인했어요." for f in rec["feedbacks"])
+    assert all(not any(t["name"].startswith("handoff_to_") for t in f["tools"]) for f in rec["feedbacks"])
+
+
+def test_duo_gate_needs_gap_check_once_then_allows():
+    from spending_agent.agent.duo import DuoAgent
+    agent = DuoAgent(ScriptedLLM(lambda *a: Step()))
+    board, nudged = Board(), set()
+    board.proposals = [{"target": "무비온", "action": "해지", "saving_monthly": 13500}]
+    assert "check_gap_coverage" in agent._gate(_ctx(), board, nudged)["error"]
+    assert agent._gate(_ctx(), board, nudged) is None and board.review["auto"]       # 두 번째는 조건부로 통과
+    board.gap = {"remaining_gap": 5000, "calc": "c"}
+    board.issues = {"a": {"target": "주말 배달", "status": "그대로"}}
+    assert "주말 배달" in agent._gate(_ctx(), board, set())["error"]                  # 후보 남음 → 한 번 되돌림
