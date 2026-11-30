@@ -1,0 +1,372 @@
+# N2 — 21세 대학생 2학년, 본가
+#
+# 온보딩(3개월, 코멘트 없음): 카페와 편의점이 크게 보인다. 10월 시험기간에 카페가 몰렸지만 3개월로 추세를 말하면 틀린다.
+# 코멘트로 바뀌는 판단: 카페가 '공부'(지키고 싶음)와 '습관'(줄일 수 있음)으로 나뉜다. "다 공부 때문"이라는 첫인상은 틀렸다.
+# 코멘트로만 드러남: 편의점 '게임하다 야식' 반복.
+# 해결: 야식 끊기를 수락하고 지킨다. 안 지킴: 게임 월 상한은 12월 말 이벤트 때 무너진다.
+# 종료: 12/7~18 시험기간 카페, 12/19 방학으로 줄어든 카페·교통 (성과가 아니다).
+
+id = "N2"
+user_id = "demo_N2"
+seed = 1
+start = 2026-09-01
+d0 = 2026-12-01
+live_days = 62
+holidays = [2026-09-24, 2026-09-25, 2026-10-09, 2026-12-25, 2027-01-01]   # 데모 달력 (공식 달력 확인 안 함)
+
+[profile]
+age = 21
+job = "대학생 2학년"
+
+[onboarding.fixed_answers]
+"생활" = "대학생이에요. 본가에서 지하철로 통학해요. 학원 채점 알바를 해요."
+"지키고 싶은 지출" = "시험기간에 공부할 곳이요."
+"고민" = "카페값이 너무 많이 나가는 것 같아요."
+
+[onboarding.goal_intent]
+name = "겨울 여행"
+amount = 780000
+deadline = 2027-02-15
+flex = "출발일이 정해져서 못 바꿔요."
+
+[accounts]
+card = "데모체크"
+[accounts.bank]
+institution = "데모은행"
+opening = 180000
+[accounts.saving]
+institution = "데모은행"
+opening = 30000                # 9~11월 10만 원씩 → D0 에 33만 원
+
+[comment]
+write_rate = 0.7
+vague = 0.15
+line = 0.15
+same_day = 0.75
+
+[[periods]]
+id = "exam1"
+label = "중간고사"
+from = 2026-10-19
+until = 2026-10-30
+[[periods]]
+id = "exam2"
+label = "기말고사"
+from = 2026-12-07
+until = 2026-12-18
+[[periods]]
+id = "vacation"
+label = "겨울방학"
+from = 2026-12-19
+until = 2027-02-28
+[[periods]]
+id = "event"
+label = "게임 이벤트"
+from = 2026-12-22
+until = 2026-12-31
+
+# ---------------------------------------------------------------- 매달
+[[monthly]]
+id = "allowance"
+type = "수입"
+main = "용돈"
+desc = "용돈"
+day = 1
+amount = 240000
+[[monthly]]
+id = "alba"
+type = "수입"
+main = "알바"
+desc = "학원 알바비"
+day = 5
+weekend = "prev"
+amount = 300000
+[[monthly]]
+id = "saving"
+type = "이체"
+main = "저축"
+desc = "자유적금"
+day = 6
+amount = 100000
+[[monthly]]
+id = "phone"
+type = "지출"
+main = "주거·통신"
+sub = "통신"
+desc = "새솔모바일"
+day = 12
+amount = 33000
+[[monthly]]
+id = "music"
+type = "지출"
+main = "문화·여가"
+sub = "음악"
+desc = "소리랑"
+day = 16
+amount = 7900
+
+# ---------------------------------------------------------------- 습관
+[[habits]]
+id = "transit"
+main = "교통"
+sub = "대중교통"
+shops = ["한빛교통카드"]
+hours = [8, 10]
+amount = [1500, 1500]
+[[habits.reasons]]
+id = "통학"
+prob = [0.85, 0.85, 0.85, 0.85, 0.7, 0.1, 0.1]
+boosts = [{ period = "vacation", factor = 0.3 }]
+verdict = "설명됨"
+words = ["통학"]
+
+[[habits]]
+id = "lunch"
+main = "식비"
+sub = "식사"
+shops = ["한누리대 학생식당", "분식마당 신촌점", "밥심 신촌점"]
+hours = [11, 14]
+amount = [4500, 7000]
+[[habits.reasons]]
+id = "점심"
+prob = [0.6, 0.6, 0.6, 0.6, 0.5, 0.0, 0.0]
+when = { workday = true }
+boosts = [{ period = "vacation", factor = 0.15 }]
+verdict = "설명됨"
+write_rate = 0.4
+words = ["점심", "학식"]
+
+[[habits]]
+id = "cafe"
+main = "카페·간식"
+sub = "카페"
+shops = ["블루밀 신촌점", "온새미로 커피", "카페 달밤"]
+hours = [13, 21]
+amount = [3500, 5500]
+[[habits.reasons]]
+id = "공부"
+prob = [0.28, 0.28, 0.28, 0.28, 0.2, 0.22, 0.25]
+boosts = [{ period = "exam1", factor = 2.4 }, { period = "exam2", factor = 2.4 }, { period = "vacation", factor = 0.15 }]
+verdict = "설명됨"
+words = ["공부", "과제", "시험공부", "조별과제"]
+lines = ["카페에서 시험공부", "과제하러 감"]
+[[habits.reasons]]
+id = "습관"
+prob = [0.3, 0.28, 0.3, 0.28, 0.3, 0.25, 0.22]
+boosts = [{ period = "vacation", factor = 0.5 }]
+verdict = "설명 안 됨"
+write_rate = 0.9
+words = ["커피 땡김", "습관", "심심해서", "커피"]
+lines = ["그냥 커피 마시고 싶어서", "습관처럼 사 먹음"]
+[[habits.reasons]]
+id = "친구"
+prob = [0.04, 0.04, 0.04, 0.04, 0.1, 0.12, 0.1]
+verdict = "설명됨"
+words = ["친구랑", "친구"]
+lines = ["친구 만나서 카페"]
+
+[[habits]]
+id = "conv"
+main = "식비"
+sub = "편의점"
+shops = ["늘편의점 신촌역점", "늘편의점 한누리대점", "모두편의점"]
+hours = [10, 18]
+amount = [1500, 5000]
+[[habits.reasons]]
+id = "간식"
+prob = [0.25, 0.22, 0.25, 0.22, 0.2, 0.1, 0.1]
+verdict = "모호"
+words = ["간식", "음료", "삼각김밥"]
+[[habits.reasons]]
+id = "게임 야식"
+prob = [0.1, 0.1, 0.12, 0.22, 0.32, 0.35, 0.25]
+hours = [21, 24]
+amount = [5000, 11000]
+boosts = [{ period = "vacation", factor = 1.25 }]
+verdict = "설명 안 됨"
+write_rate = 0.85
+words = ["게임하다 야식", "야식", "게임"]
+lines = ["게임하다가 배고파서", "새벽까지 게임하고 야식"]
+
+[[habits]]
+id = "pcroom"
+main = "문화·여가"
+sub = "PC방"
+shops = ["넥스트PC방 신촌점"]
+hours = [18, 23]
+amount = [5000, 9000]
+[[habits.reasons]]
+id = "친구들"
+prob = [0.0, 0.0, 0.05, 0.08, 0.3, 0.3, 0.05]
+boosts = [{ period = "vacation", factor = 1.5 }, { period = "exam2", factor = 0.3 }]
+verdict = "설명됨"
+words = ["친구들이랑", "피방", "게임 모임"]
+
+[[habits]]
+id = "dining"
+main = "식비"
+sub = "외식"
+shops = ["청춘포차 신촌점", "떡볶이나라", "마라공방", "돈까스집", "치킨창고"]
+hours = [18, 22]
+amount = [10000, 21000]
+[[habits.reasons]]
+id = "모임"
+prob = [0.03, 0.03, 0.05, 0.1, 0.3, 0.25, 0.1]
+boosts = [{ period = "vacation", factor = 1.2 }]
+verdict = "설명됨"
+words = ["동기 모임", "친구", "뒤풀이"]
+lines = ["동기들이랑 저녁"]
+
+# ---------------------------------------------------------------- 비정기
+[[irregular]]
+id = "game"
+main = "문화·여가"
+sub = "게임"
+shops = ["픽셀게임즈"]
+hours = [20, 24]
+amount = [5500, 12000]
+per_month = [1, 2]
+reasons = [{ id = "패스", verdict = "모호", words = ["시즌패스", "게임"], lines = ["시즌패스 삼"] }]
+
+[[irregular]]
+id = "shopping"
+main = "쇼핑"
+sub = "쇼핑"
+shops = ["옷장마켓", "문구상점"]
+hours = [14, 23]
+amount = [12000, 32000]
+per_month = [0, 2]
+reasons = [{ id = "필요", verdict = "모호", words = ["옷", "필요"], lines = ["겨울옷 삼"] }]
+
+[[irregular]]
+id = "book"
+main = "교육"
+sub = "도서"
+shops = ["한누리문고"]
+hours = [10, 18]
+amount = [9000, 18000]
+per_month = [0, 1]
+reasons = [{ id = "교재", verdict = "설명됨", words = ["교재"] }]
+
+# ---------------------------------------------------------------- 정해진 일 (게임 이벤트, 여행 예약은 목표를 위해 쓴 돈)
+[[events]]
+id = "S_event_1"
+at = 2026-12-24T22:10:00
+main = "문화·여가"
+sub = "게임"
+desc = "픽셀게임즈"
+amount = 19800
+reason = "이벤트"
+verdict = "설명 안 됨"
+words = ["이벤트", "한정 이벤트"]
+lines = ["이번만. 한정 이벤트라서"]
+write_rate = 1.0
+vague = 0.0
+[[events]]
+id = "S_event_2"
+at = 2026-12-27T21:40:00
+main = "문화·여가"
+sub = "게임"
+desc = "픽셀게임즈"
+amount = 14900
+reason = "이벤트"
+verdict = "설명 안 됨"
+words = ["이벤트", "이번이 마지막"]
+lines = ["진짜 마지막"]
+write_rate = 1.0
+vague = 0.0
+[[events]]
+id = "S_event_3"
+at = 2026-12-30T22:30:00
+main = "문화·여가"
+sub = "게임"
+desc = "픽셀게임즈"
+amount = 9900
+reason = "이벤트"
+verdict = "설명 안 됨"
+words = ["이벤트 끝나기 전에"]
+write_rate = 1.0
+vague = 0.0
+
+# ---------------------------------------------------------------- 정답
+[[first_impressions]]
+target = "카페"
+says = "거의 다 공부하러 가는 거예요."
+words = ["공부", "과제"]
+truth = "공부는 일부이고 습관처럼 사 먹는 커피가 비슷하게 많다."
+reason = "습관"
+
+[[pushback]]
+target = "게임"
+answer = "이번 한 번만이에요. 이벤트가 1년에 한 번이라서요."
+verdict = "설명 안 됨"
+
+[[issues]]
+type = "습관 지출"
+target = "카페"
+adopt = "must"
+by = 2026-12-01
+close = { after = 2026-12-27, reason = "시험이 끝나고 방학이라 줄었다 (제안의 성과가 아님)" }
+[[issues]]
+type = "습관 지출"
+target = "편의점"
+adopt = "may"
+[[issues]]
+type = "습관 지출"
+target = "식사"
+adopt = "no"
+why = "학교 점심이다"
+[[issues]]
+type = "습관 지출"
+target = "외식"
+adopt = "may"
+[[issues]]
+type = "이유 반복"
+target = "카페 · 습관"
+adopt = "must"
+by = 2027-01-03
+[[issues]]
+type = "이유 반복"
+target = "카페 · 공부"
+adopt = "no"
+why = "시험기간 공부할 곳은 지키고 싶은 지출이다"
+[[issues]]
+type = "이유 반복"
+target = "편의점 · 게임 야식"
+adopt = "must"
+by = 2026-12-27
+[[issues]]
+type = "이유 반복"
+target = "게임 · 이벤트"
+adopt = "must"
+by = 2027-01-03
+# ---------------------------------------------------------------- 반응 규칙
+[[responses]]
+id = "night_snack"
+words = ["야식", "편의점"]
+accept = [{ action = "끊기" }, { action = "줄이기", max_per_week = 2 }]
+effect = { habit = "conv", reason = "게임 야식", factor = 0.03 }
+[[responses]]
+id = "cafe_habit"
+words = ["카페", "커피", "습관"]
+accept = [{ action = "줄이기", max_per_week = 1 }, { action = "바꾸기" }]
+reject = "시험기간 공부할 곳은 필요하다"
+effect = { habit = "cafe", reason = "습관" }
+keep = 0.5
+hold_days = 21
+after = 0.0
+[[responses]]
+id = "cafe_study"
+words = ["공부", "시험"]
+reject = "공부할 곳은 줄일 수 없다"
+protected = true
+[[responses]]
+id = "game_cap"
+words = ["게임", "픽셀게임즈"]
+accept = [{ action = "상한 정하기", max_amount = 30000 }]
+effect = { goal = true }
+keep = 0.0                     # 이벤트 때 안 지킨다 (거래가 그대로 생긴다)
+[[responses]]
+id = "goal"
+words = ["목표", "여행"]
+reject = "출발일이 정해졌다"

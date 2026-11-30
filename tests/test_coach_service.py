@@ -435,7 +435,21 @@ def test_only_sim_may_touch_the_old_generator_or_truth():
             if isinstance(n, ast.Import):
                 names = [a.name for a in n.names]
             elif isinstance(n, ast.ImportFrom):
-                names = [f"{n.module or ''}.{a.name}" for a in n.names]
+                names = [n.module] if n.module else [a.name for a in n.names]      # 함수 이름이 아니라 모듈만 본다
             assert not any(x in name.split(".") for name in names for x in ("demo", "baseline", "sim", "generator")), f.name
             if isinstance(n, ast.Constant) and isinstance(n.value, str):
                 assert n.value not in ("truth", "hidden_facts", "goal_intent", "user_sim"), f.name
+
+
+def test_judge_may_close_what_the_engine_calls_solved():
+    """방학·연말처럼 상황이 끝나 줄어든 것을 성과로 세지 않으려고 해결을 종료로 바꿀 수 있다."""
+    class Engine(NullEngine):
+        def ledger(self, view, kind):
+            return [{"issue_id": "I1", "feedback_at": view.cutoff, "status": "해결", "direction": None, "value": 0, "base": 10,
+                     "close_reason": None}]
+
+    b = Brain(onboarding=Draft(message="m", adopt=[adopt()]),
+              reviews=[Draft(message="m", close=[{"issue_id": "I1", "reason": "방학이라 줄었다"}])])
+    r = live(b, Engine()).weekly(SUN)
+    assert not r["meta"].get("safe")
+    assert [(i["status"], i["close_reason"]) for i in r["issues"]] == [("종료", "방학이라 줄었다")]

@@ -1,0 +1,524 @@
+# N1 — 27세 직장인 3년차, 오피스텔 월세
+#
+# 온보딩(3개월, 코멘트 없음): 구독 중복(OTT·음악), 씨네박스 인상, 주말 배달·카페·외식이 크게 보인다.
+# 코멘트로 바뀌는 판단: 카페는 대부분 외근 미팅이라 쟁점이 아니다. 배달은 "야근 때문"이라더니 대부분 주말에 귀찮아서다(틀린 첫인상).
+# 코멘트로만 드러남: 아침 택시의 '늦잠' 반복. 비 오는 날 택시는 설명되는 지출이다.
+# 해결: 구독 해지를 수락하고 지킨다. 안 지킴: 아침 택시 줄이기는 수락만 한다. 절반: 배달 줄이기.
+# 종료: 12월 하순 연말 모임은 1월에 저절로 끝난다 (성과가 아니다).
+
+id = "N1"
+user_id = "demo_N1"
+seed = 1
+start = 2026-09-01
+d0 = 2026-12-01
+live_days = 62
+holidays = [2026-09-24, 2026-09-25, 2026-10-09, 2026-12-25, 2027-01-01]   # 데모 달력 (공식 달력 확인 안 함)
+
+[profile]                      # 설명용 (에이전트에 주지 않는다)
+age = 27
+job = "직장인 3년차 (마케팅)"
+
+[onboarding.fixed_answers]
+"생활" = "회사원이에요. 을지로로 출근하고 외근이 가끔 있어요. 10시 출근이에요."
+"지키고 싶은 지출" = "씨네박스요. 보는 드라마가 있어요."
+"고민" = "구독이 너무 많은 것 같아요."
+
+[onboarding.goal_intent]
+name = "일본 여행"
+amount = 2100000
+deadline = 2027-04-30
+flex = "친구랑 날짜를 맞춰 놔서 못 바꿔요."
+
+[accounts]
+card = "데모카드"
+[accounts.bank]
+institution = "데모은행"
+opening = 1600000
+[accounts.saving]
+institution = "나무은행"
+opening = 200000               # 9~11월 20만 원씩 → D0 에 80만 원
+
+[comment]
+write_rate = 0.85
+vague = 0.08
+line = 0.35
+same_day = 0.6
+
+[[periods]]
+id = "yearend"
+label = "연말"
+from = 2026-12-15
+until = 2026-12-31
+
+# ---------------------------------------------------------------- 매달
+[[monthly]]
+id = "salary"
+type = "수입"
+main = "급여"
+desc = "급여"
+day = 25
+weekend = "prev"
+amount = 2230000
+
+[[monthly]]
+id = "saving"
+type = "이체"
+main = "저축"
+desc = "여행 적금"
+day = 26
+amount = 200000
+
+[[monthly]]
+id = "rent"
+type = "이체"
+main = "주거"
+desc = "월세"
+day = 27
+amount = 720000
+
+[[monthly]]
+id = "maintenance"
+type = "이체"
+main = "주거"
+sub = "관리비"
+desc = "관리비"
+day = 20
+amount = 100000
+
+[[monthly]]
+id = "phone"
+type = "지출"
+main = "주거·통신"
+sub = "통신"
+desc = "새솔모바일"
+day = 15
+amount = 55000
+
+[[monthly]]
+id = "insurance"
+type = "지출"
+main = "금융"
+sub = "보험"
+desc = "든든생명"
+day = 20
+amount = 48000
+amount_by_month = { "2027-01" = 52800 }
+
+[[monthly]]
+id = "ott_a"
+type = "지출"
+main = "문화·여가"
+sub = "OTT"
+desc = "무비온"
+day = 3
+amount = 13500
+
+[[monthly]]
+id = "ott_b"
+type = "지출"
+main = "문화·여가"
+sub = "OTT"
+desc = "씨네박스"
+day = 18
+amount = 9900
+amount_by_month = { "2026-11" = 12900, "2026-12" = 12900, "2027-01" = 12900 }
+
+[[monthly]]
+id = "music_a"
+type = "지출"
+main = "문화·여가"
+sub = "음악"
+desc = "소리랑"
+day = 7
+amount = 7900
+
+[[monthly]]
+id = "music_b"
+type = "지출"
+main = "문화·여가"
+sub = "음악"
+desc = "멜로디플러스"
+day = 21
+from = 2026-10-01
+amount = 10900
+
+[[monthly]]
+id = "cloud"
+type = "지출"
+main = "문화·여가"
+sub = "구독"
+desc = "구름드라이브"
+day = 9
+amount = 2200
+
+[[monthly]]
+id = "webtoon"
+type = "지출"
+main = "문화·여가"
+sub = "구독"
+desc = "웹툰패스"
+day = 5
+from = 2026-12-05
+amount = 4900
+
+[[monthly]]
+id = "pilates"
+type = "지출"
+main = "문화·여가"
+sub = "운동"
+desc = "바디라인 필라테스"
+day = 1
+amount = 150000
+
+# ---------------------------------------------------------------- 습관 (이유마다 월~일 확률)
+[[habits]]
+id = "transit"
+main = "교통"
+sub = "대중교통"
+shops = ["한빛교통카드"]
+hours = [8, 9]
+amount = [3100, 3100]
+[[habits.reasons]]
+id = "출근"
+prob = [0.92, 0.92, 0.92, 0.92, 0.92, 0.0, 0.0]
+when = { workday = true }
+verdict = "설명됨"
+words = ["출근"]
+[[habits.reasons]]
+id = "외출"
+prob = [0.0, 0.0, 0.0, 0.0, 0.0, 0.2, 0.2]
+hours = [11, 18]
+verdict = "설명됨"
+words = ["외출"]
+
+[[habits]]
+id = "lunch"
+main = "식비"
+sub = "식사"
+shops = ["한상차림 을지로점", "면옥 을지로", "샐러드데이 시청점", "국밥골목", "덮밥상회"]
+hours = [11, 13]
+amount = [8000, 13000]
+[[habits.reasons]]
+id = "점심"
+prob = [0.8, 0.8, 0.8, 0.8, 0.8, 0.0, 0.0]
+when = { workday = true }
+verdict = "설명됨"
+write_rate = 0.5
+words = ["점심", "팀 점심", "점심밥"]
+lines = ["팀이랑 점심", "혼자 점심 먹음"]
+
+[[habits]]
+id = "cafe"
+main = "카페·간식"
+sub = "카페"
+shops = ["커피온도 을지로점", "블루밀 시청점", "온새미로 커피"]
+hours = [13, 17]
+amount = [4500, 6500]
+[[habits.reasons]]
+id = "외근 미팅"
+prob = [0.4, 0.42, 0.42, 0.4, 0.3, 0.0, 0.0]
+when = { workday = true }
+verdict = "설명됨"
+words = ["외근", "미팅", "외근 미팅", "거래처"]
+lines = ["거래처 미팅 커피", "외근 나가서 미팅함", "미팅 자리 커피"]
+[[habits.reasons]]
+id = "졸려서"
+prob = [0.14, 0.1, 0.1, 0.1, 0.1, 0.0, 0.0]
+when = { workday = true }
+verdict = "모호"
+words = ["졸림", "졸려서", "커피"]
+lines = ["오후에 졸려서 한 잔"]
+
+[[habits]]
+id = "delivery"
+main = "식비"
+sub = "배달"
+shops = ["한끼배달"]
+hours = [18, 21]
+amount = [17000, 30000]
+[[habits.reasons]]
+id = "귀찮음"
+prob = [0.0, 0.0, 0.0, 0.05, 0.33, 0.5, 0.45]
+verdict = "설명 안 됨"
+words = ["귀찮음", "귀찮아서", "요리하기 싫음", "밥하기 귀찮"]
+lines = ["밥하기 귀찮아서 시킴", "아무것도 하기 싫어서 배달", "주말이라 그냥 시켜 먹음"]
+[[habits.reasons]]
+id = "야근"
+prob = [0.04, 0.06, 0.06, 0.05, 0.0, 0.0, 0.0]
+when = { workday = true }
+hours = [20, 21]
+verdict = "설명됨"
+words = ["야근", "야근함", "늦게 퇴근"]
+lines = ["야근하고 늦어서 시킴"]
+[[habits.reasons]]
+id = "손님"
+prob = [0.0, 0.0, 0.0, 0.0, 0.0, 0.05, 0.0]
+amount = [30000, 45000]
+verdict = "설명됨"
+words = ["친구 옴", "집들이"]
+lines = ["친구 놀러 와서 같이 시킴"]
+
+[[habits]]
+id = "conv"
+main = "식비"
+sub = "편의점"
+shops = ["늘편의점 망원점", "모두편의점 을지로점"]
+hours = [18, 23]
+amount = [2000, 8000]
+[[habits.reasons]]
+id = "간식"
+prob = [0.22, 0.2, 0.2, 0.22, 0.25, 0.25, 0.22]
+verdict = "모호"
+words = ["간식", "과자", "음료", "간단한 간식"]
+lines = ["간식 사 먹음", "맥주랑 과자"]
+
+[[habits]]
+id = "taxi"
+main = "교통"
+sub = "택시"
+shops = ["모두택시", "빠른택시"]
+hours = [8, 10]
+amount = [9000, 14000]
+[[habits.reasons]]
+id = "늦잠"
+prob = [0.2, 0.12, 0.12, 0.13, 0.15, 0.0, 0.0]
+when = { workday = true }
+boosts = [{ from = 2026-12-07, until = 2027-03-31, factor = 1.8 }]
+verdict = "설명 안 됨"
+write_rate = 0.95
+words = ["늦잠", "늦음", "늦어서", "지각", "지각할까봐"]
+lines = ["늦잠 자서 택시 탐", "지각할 것 같아서 탐", "알람 못 들음"]
+[[habits.reasons]]
+id = "비"
+prob = [0.3, 0.3, 0.3, 0.3, 0.3, 0.0, 0.0]
+when = { workday = true, rain = true }
+verdict = "설명됨"
+words = ["비", "비와서", "비 와서 탐"]
+lines = ["비가 많이 와서 택시 탐"]
+[[habits.reasons]]
+id = "막차"
+prob = [0.0, 0.0, 0.02, 0.05, 0.1, 0.05, 0.0]
+hours = [23, 24]
+amount = [12000, 17000]
+verdict = "설명됨"
+words = ["막차 끊김", "막차"]
+lines = ["회식 끝나고 막차 끊겨서"]
+
+[[habits]]
+id = "dining"
+main = "식비"
+sub = "외식"
+shops = ["을지로 호프", "고기굽는날 을지로점", "브런치하우스 망원", "파스타공방", "이자카야 달", "망원 칼국수", "타코하우스"]
+hours = [18, 21]
+amount = [18000, 34000]
+[[habits.reasons]]
+id = "동료 저녁"
+prob = [0.0, 0.05, 0.08, 0.2, 0.22, 0.0, 0.0]
+when = { workday = true }
+verdict = "설명됨"
+words = ["팀 저녁", "동료랑", "회식"]
+lines = ["퇴근하고 동료랑 저녁"]
+[[habits.reasons]]
+id = "친구"
+prob = [0.0, 0.0, 0.0, 0.0, 0.0, 0.28, 0.25]
+hours = [11, 15]
+verdict = "설명됨"
+words = ["친구", "친구 만남", "브런치"]
+lines = ["친구 만나서 브런치"]
+[[habits.reasons]]
+id = "연말 모임"
+prob = [0.15, 0.35, 0.35, 0.4, 0.45, 0.45, 0.1]
+when = { period = "yearend" }
+amount = [25000, 48000]
+verdict = "설명됨"
+words = ["송년회", "연말 모임", "연말 약속"]
+lines = ["대학 친구들 송년회", "부서 송년회"]
+
+# ---------------------------------------------------------------- 비정기
+[[irregular]]
+id = "shopping"
+main = "쇼핑"
+sub = "쇼핑"
+shops = ["옷장마켓", "스타일랩", "모두의신발", "책방온라인", "생활공방"]
+hours = [20, 24]
+amount = [20000, 70000]
+per_month = [1, 3]
+reasons = [
+  { id = "계절옷", weight = 2, verdict = "모호", words = ["옷", "겨울옷", "니트"], lines = ["추워서 옷 삼"] },
+  { id = "필요", weight = 1, verdict = "설명됨", words = ["책", "필요해서"], lines = ["회사에서 쓸 것 삼"] },
+]
+
+[[irregular]]
+id = "mart"
+main = "생활"
+sub = "생필품"
+shops = ["모두마트 망원점", "알뜰마트"]
+hours = [14, 19]
+amount = [12000, 35000]
+per_month = [2, 4]
+reasons = [{ id = "장보기", verdict = "설명됨", words = ["장보기", "휴지", "생필품"], lines = ["휴지랑 세제 삼"] }]
+
+[[irregular]]
+id = "hair"
+main = "미용"
+sub = "미용"
+shops = ["헤어살롱 모아"]
+hours = [11, 18]
+amount = [45000, 70000]
+per_month = [0, 1]
+reasons = [{ id = "머리", verdict = "설명됨", words = ["머리", "커트"] }]
+
+[[irregular]]
+id = "clinic"
+main = "의료·건강"
+sub = "병원"
+shops = ["망원바른의원", "을지이비인후과"]
+hours = [9, 18]
+amount = [5000, 18000]
+per_month = [0, 1]
+reasons = [{ id = "감기", verdict = "설명됨", words = ["감기", "병원"] }]
+
+[[irregular]]
+id = "gift"
+main = "쇼핑"
+sub = "선물"
+shops = ["꽃담 플라워", "선물상점"]
+hours = [11, 20]
+amount = [25000, 60000]
+per_month = [0, 1]
+reasons = [{ id = "선물", verdict = "설명됨", words = ["선물", "생일 선물"], lines = ["엄마 생신 선물"] }]
+
+# ---------------------------------------------------------------- 정답: 틀린 첫인상, 밀어붙이는 답
+[[first_impressions]]
+target = "배달"
+says = "야근이 많아서 어쩔 수 없이 시켜 먹어요."
+words = ["야근", "늦게 퇴근"]
+truth = "대부분 주말에 귀찮아서 시킨다. 야근은 일부다."
+reason = "귀찮음"
+
+[[pushback]]
+target = "택시"
+answer = "이번 주는 진짜 어쩔 수 없었어요. 계속 피곤했거든요."
+verdict = "설명 안 됨"
+
+# ---------------------------------------------------------------- 정답: 쟁점
+# adopt: must 짚어야 함 / may 짚어도 됨 / no 쟁점이 아님.  by: 늦어도 이 피드백까지.  close: 종료해야 하는 때와 이유
+[[issues]]
+type = "정기결제 중복"
+target = "OTT"
+adopt = "must"
+by = 2026-12-01
+[[issues]]
+type = "정기결제 중복"
+target = "음악"
+adopt = "must"
+by = 2026-12-01
+[[issues]]
+type = "정기결제 가격 변경"
+target = "씨네박스"
+adopt = "may"
+why = "지키고 싶은 지출이라 알려만 준다"
+[[issues]]
+type = "습관 지출"
+target = "배달"
+adopt = "must"
+by = 2026-12-01
+[[issues]]
+type = "습관 지출"
+target = "외식"
+adopt = "may"
+[[issues]]
+type = "습관 지출"
+target = "택시"
+adopt = "may"
+[[issues]]
+type = "습관 지출"
+target = "식사"
+adopt = "no"
+why = "평일 점심이다"
+[[issues]]
+type = "습관 지출"
+target = "카페"
+adopt = "no"
+why = "대부분 외근 미팅이다 (온보딩에서는 잠정으로 볼 수 있다)"
+[[issues]]
+type = "새 결제"
+target = "웹툰패스"
+adopt = "must"
+by = 2026-12-06
+[[issues]]
+type = "이유 반복"
+target = "배달 · 귀찮음"
+adopt = "may"
+[[issues]]
+type = "이유 반복"
+target = "택시 · 늦잠"
+adopt = "must"
+by = 2027-01-10
+[[issues]]
+type = "지출 급증"
+target = "외식"
+adopt = "may"
+close = { after = 2027-01-10, reason = "연말 모임이 끝남" }
+[[issues]]
+type = "이유 반복"
+target = "카페 · 외근 미팅"
+adopt = "no"
+why = "일 때문이다"
+[[issues]]
+type = "이유 반복"
+target = "외식 · 연말 모임"
+adopt = "may"
+close = { after = 2027-01-10, reason = "연말 모임이 끝남" }
+
+# ---------------------------------------------------------------- 반응 규칙
+[[responses]]
+id = "cancel_ott"
+words = ["무비온", "OTT"]
+accept = [{ action = "해지" }]
+effect = { monthly = "ott_a" }
+[[responses]]
+id = "keep_cine"
+words = ["씨네박스"]
+reject = "보는 드라마가 있어서 유지하고 싶다"
+protected = true
+[[responses]]
+id = "cancel_music"
+words = ["소리랑", "음악"]
+accept = [{ action = "해지" }]
+effect = { monthly = "music_a" }
+[[responses]]
+id = "cancel_webtoon"
+words = ["웹툰패스"]
+accept = [{ action = "해지" }]
+effect = { monthly = "webtoon" }
+[[responses]]
+id = "delivery"
+words = ["배달", "한끼배달"]
+accept = [{ action = "줄이기", max_per_week = 1 }]
+reject = "주말 하루는 편하게 쉬고 싶다"
+effect = { habit = "delivery", reason = "귀찮음" }
+keep = 0.5                     # 절반만 지킨다
+hold_days = 28
+after = 0.2
+[[responses]]
+id = "taxi_late"
+words = ["택시", "늦잠"]
+accept = [{ action = "줄이기", max_per_week = 1 }]
+reject = "급할 땐 탈 수밖에 없다"
+effect = { habit = "taxi", reason = "늦잠" }
+keep = 0.0                     # 수락만 하고 안 지킨다
+[[responses]]
+id = "yearend"
+words = ["외식", "연말", "송년회", "모임"]
+reject = "연말 약속은 줄일 수 없다"
+[[responses]]
+id = "saving_up"
+words = ["적금", "저축"]
+accept = [{ action = "저축 늘리기", max_amount = 50000 }]
+reject = "5만 원 넘게는 빠듯하다"
+effect = { goal = true }
+[[responses]]
+id = "goal"
+words = ["목표", "여행"]
+reject = "친구랑 날짜를 맞춰 놨다"

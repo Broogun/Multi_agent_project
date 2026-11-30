@@ -1,0 +1,348 @@
+"""새 페르소나 N1~N3: 생성 규칙, 코멘트, 정합성, 반응 규칙, 이야기가 끝까지 성립하는지."""
+from __future__ import annotations
+
+import copy
+import datetime as dt
+from collections import Counter, OrderedDict
+
+import pytest
+
+from spending_agent.coach.engine import facts as F
+from spending_agent.coach.engine import forecast as FC
+from spending_agent.coach.engine.flows import month_flow
+from spending_agent.coach.sim import reactions as RX
+from spending_agent.coach.sim import run as R
+from spending_agent.coach.sim import world as W
+from spending_agent.coach.sim.measure import view_of
+from spending_agent.coach.sim.oracle import Oracle
+from spending_agent.coach.sim.user import User
+from spending_agent.coach.types import COMMENT_MAX, check_tx
+
+PIDS = W.personas()
+WORLDS = {pid: W.build(W.load(pid)) for pid in PIDS}
+
+
+@pytest.fixture(params=PIDS)
+def w(request):
+    return WORLDS[request.param]
+
+
+def rows_of(w):
+    return [*w.history, *[r for k in sorted(w.days) for r in w.days[k]]]
+
+
+# ---------------------------------------------------------------- 생성
+def test_three_personas():
+    assert PIDS == ["N1", "N2", "N3"]
+
+
+def test_same_persona_same_world(w):
+    again = W.build(W.load(w.persona["id"]))
+    assert (again.history, again.days, again.comments, again.truth) == (w.history, w.days, w.comments, w.truth)
+
+
+def test_rows_are_simple_and_valid(w):
+    rows = rows_of(w)
+    assert len({r["거래ID"] for r in rows}) == len(rows)
+    for r in rows:
+        check_tx(r)
+        assert r["메모"] == ""                                              # 메모는 코멘트로만 채운다
+        assert r["대분류"] not in ("미분류", "카드대금", "충전", "현금") and "할부" not in r["결제수단"]
+        assert r["내용"] not in ("입금", "출금")                              # 이체에도 이름표가 있다
+        assert (r["금액"] > 0) == (r["타입"] == "수입")
+
+
+def test_history_is_three_months_and_live_is_62_days(w):
+    assert {r["날짜"][:7] for r in w.history} == {"2026-09", "2026-10", "2026-11"}
+    assert min(w.days) == "2026-12-01" and max(w.days) == "2027-01-31" and len(w.days) == 62
+
+
+def test_every_variable_spend_has_a_reason_in_the_truth(w):
+    for t in w.truth["tx"].values():
+        assert t["fixed"] or (t["reason"] and t["verdict"] in W.VERDICTS)
+    assert {t["verdict"] for t in w.truth["tx"].values() if not t["fixed"]} == set(W.VERDICTS)      # 정당한 이유도 충분히
+
+
+def test_changing_one_reason_does_not_move_the_others(w):
+    p = copy.deepcopy(w.persona)
+    h = p["habits"][-1]
+    h["reasons"][0]["boosts"] = [{"from": p["d0"], "until": dt.date(2027, 3, 1), "factor": 0.0}]
+    other = W.build(p)
+    mine = f"{h['id']}:{h['reasons'][0]['id']}-"
+    assert [e for e in other.events if not e.id.startswith(mine)] == [e for e in w.events if not e.id.startswith(mine)]
+    assert other.history == w.history
+
+
+# ---------------------------------------------------------------- 코멘트
+def test_history_has_no_comments(w):
+    past = {r["거래ID"] for r in w.history}
+    assert not any(tx in past for _, tx, _ in w.comments) and not set(w.truth["comments"]) & past
+
+
+def test_comments_come_after_the_transaction_arrives(w):
+    arrived = {W.tx_id(w.persona["id"], e.id): e.arrived for e in w.events}
+    assert len({tx for _, tx, _ in w.comments}) == len(w.comments)          # 거래마다 한 번
+    for at, tx, text in w.comments:
+        assert dt.datetime.fromisoformat(at) > arrived[tx] and 0 < len(text) <= COMMENT_MAX
+
+
+def test_comment_styles_are_mixed_and_some_are_missing(w):
+    live = [t for k, t in w.truth["tx"].items() if not t["fixed"] and t["use"] not in W.NO_COMMENT
+            and k in {r["거래ID"] for d in w.days.values() for r in d}]
+    kinds = Counter(c["kind"] for c in w.truth["comments"].values())
+    assert set(kinds) == {"keyword", "line", "vague"}
+    assert 0.5 <= len(w.comments) / len(live) <= 0.95
+    assert all(c["reason"] is None and c["verdict"] == "모호" for c in w.truth["comments"].values() if c["kind"] == "vague")
+    assert sorted(len(t) for _, _, t in w.comments)[len(w.comments) // 2] <= 8     # 키워드·한 줄 수준
+
+
+def test_no_comments_on_commute_or_fixed_payments(w):
+    assert not any(w.truth["tx"][tx]["fixed"] or w.truth["tx"][tx]["use"] in W.NO_COMMENT for _, tx, _ in w.comments)
+
+
+def test_rain_reason_only_on_rainy_days():
+    w = WORLDS["N1"]
+    rain = set(w.truth["rain"])
+    days = [e.at.date().isoformat() for e in w.events if e.reason == "비"]
+    assert days and set(days) <= rain
+    assert len({tuple(x.truth["rain"]) for x in WORLDS.values()}) == 1       # 모두 같은 날씨
+
+
+def test_no_commute_on_holidays(w):
+    off = {d.isoformat() for d in w.persona["holidays"]}
+    assert not [e for e in w.events if e.reason == "출근" and e.at.date().isoformat() in off]
+
+
+# ---------------------------------------------------------------- 정합성
+def test_leftover_equals_income_minus_spending_of_the_events(w):
+    f = F.build(view_of(w.history, "2026-12-01T00:00:00"))
+    for m in f["cashflow"]["months"]:
+        ev = [e for e in w.events if f"{e.at:%Y-%m}" == m["month"]]
+        income = sum(e.amount for e in ev if e.type == "수입")
+        spend = sum(-e.sign * e.amount for e in ev if e.type != "수입" and e.main != "저축")
+        assert (m["income"], m["spend"], m["leftover"]) == (income, spend, income - spend)
+
+
+def test_wanted_goal_needs_more_than_the_leftover_but_a_reachable_one_exists(w):
+    g, p = w.persona["onboarding"]["goal_intent"], w.persona
+    saved = w.truth["balance"]["saved_d0"]
+    left = F.build(view_of(w.history, "2026-12-01T00:00:00"))["cashflow"]["monthly_leftover"]
+    need = FC.monthly_target(g["amount"], saved, g["deadline"].isoformat(), p["d0"].isoformat())
+    assert 0 < left < need
+    if "max_deadline" in g:
+        assert FC.monthly_target(g["amount"], saved, g["max_deadline"].isoformat(), p["d0"].isoformat()) < left
+
+
+def test_saved_money_is_the_balance_of_the_linked_account(w):
+    acc = {a["account_id"]: a["balance"] for a in w.accounts}
+    assert acc["saving"] == w.truth["balance"]["saved_d0"]
+    moved = sum(-r["금액"] for r in w.history if r["대분류"] == "저축")
+    assert acc["saving"] == w.persona["accounts"]["saving"]["opening"] + moved
+    # 잔액까지 다 합쳐도 목표에 이미 닿아 있지 않다 (옛 P2 는 닿아 있었다)
+    assert w.truth["balance"]["bank_lowest"] + acc["saving"] < w.persona["onboarding"]["goal_intent"]["amount"]
+
+
+def test_engine_finds_exactly_the_monthly_rules(w):
+    items = F.fixed_items(w.history)
+    rules = [m for m in w.persona["monthly"] if sum(r["내용"] == m["desc"] for r in w.history) >= 2]
+    assert {i["label"] for i in items} == {m["desc"] for m in rules}
+
+
+def test_big_spend_with_a_reason_is_not_a_candidate():
+    """N3 크리스마스 가족 외식 152,000원은 이유를 적어서 후보가 되지 않는다."""
+    seen = run("N3")[1].seen
+    assert ("큰 지출", "2027-01-13 생활공방") in seen and not any("용인 한우마당" in t for _, t in seen)
+
+
+# ---------------------------------------------------------------- 유저
+def test_first_impression_is_wrong_and_the_user_believes_it(w):
+    user, p = User(w), w.persona
+    for x in p["first_impressions"]:
+        share = dict(user.reason_share(x["target"], w.start, w.d0))
+        told = [r for r in share if any(word in r for word in x["words"])]
+        assert share[x["reason"]] >= 0.35 and sum(share[r] for r in told) < 0.6      # 말한 이유가 전부는 아니다
+        q = {"question_id": "Q1", "kind": "reason", "target": x["target"], "text": "?", "options": [], "multi": True, "asked_at": ""}
+        assert user.answer(q, p["d0"])["text"] == x["says"]
+        live = Counter(t["reason"] for c, t in w.truth["comments"].items() if w.truth["tx"][c]["use"] == x["target"] and t["reason"])
+        assert live[x["reason"]] >= 3                                        # 코멘트로 드러난다
+
+
+def test_user_picks_options_by_the_real_mix():
+    user = User(WORLDS["N1"])
+    q = {"question_id": "Q1", "kind": "reason", "target": "택시", "text": "?", "options": ["늦잠·지각", "비가 와서", "술자리"], "multi": True,
+         "asked_at": ""}
+    a = user.answer(q, dt.date(2026, 12, 1))
+    assert a["choices"][:1] == ["늦잠·지각"] and "술자리" not in a["choices"]
+    assert user.answer({**q, "multi": False}, dt.date(2026, 12, 1)) == {"choices": ["늦잠·지각"], "text": ""}
+    assert user.answer({**q, "target": "모르는 것", "text": "?"}, dt.date(2026, 12, 1))["choices"] == ["모르겠어요"]
+
+
+def test_user_pushes_back_in_weekly_answers():
+    user = User(WORLDS["N1"])
+    q = {"question_id": "Q9", "kind": "weekly", "target": "택시", "text": "?", "options": [], "multi": False, "asked_at": ""}
+    assert "어쩔 수 없었어요" in user.answer(q, dt.date(2026, 12, 13))["text"]
+
+
+def test_goal_is_kept_inside_what_the_user_accepts():
+    user = User(WORLDS["N3"])
+    assert user.goal(None, 18_000_000)["deadline"] == "2027-12-31"
+    assert user.goal({"name": "전세", "deadline": "2030-01-01"}, 18_000_000)["deadline"] == "2028-12-31"
+    assert User(WORLDS["N1"]).goal({"deadline": "2028-01-01"}, 800_000)["deadline"] == "2027-04-30"     # 못 바꾼다
+
+
+# ---------------------------------------------------------------- 반응 규칙
+def accept(p, response, strength=None, day=dt.date(2026, 12, 13)):
+    return W.build(RX.apply(p, [{"response": response, "day": day, "strength": strength or {}}]))
+
+
+def test_rules_are_well_formed(w):
+    RX.check(w.persona)
+    keeps = {r.get("keep", 1.0) for r in w.persona["responses"] if r.get("accept")}
+    assert 0.0 in keeps and 1.0 in keeps                                     # 안 지키는 수락과 지키는 수락이 모두 있다
+    assert any(r.get("protected") for r in w.persona["responses"])
+
+
+def test_bad_rules_are_rejected():
+    p = copy.deepcopy(W.load("N1"))
+    p["responses"][0]["effect"] = {"monthly": "없음"}
+    with pytest.raises(ValueError, match="모르는 대상"):
+        RX.check(p)
+
+
+def test_accepting_without_keeping_changes_nothing():
+    p = W.load("N1")
+    got = RX.react(p, {"target": "택시 · 늦잠", "action": "줄이기", "strength": {"per_week": 1}})
+    assert got["decision"] == "수락"
+    assert accept(p, got["response"], {"per_week": 1}).days == WORLDS["N1"].days
+
+
+def count(w, source, reason, start, end):
+    return sum(e.source == source and e.reason == reason and start <= e.at.date() <= end for e in w.events)
+
+
+def test_half_kept_promise_is_between_nothing_and_all():
+    p, full = W.load("N1"), W.load("N1")
+    next(r for r in full["responses"] if r["id"] == "delivery")["keep"] = 1.0
+    a, b = dt.date(2026, 12, 14), dt.date(2027, 1, 10)
+    none, half, all_ = (count(x, "delivery", "귀찮음", a, b) for x in (
+        WORLDS["N1"], accept(p, "delivery", {"per_week": 1}), accept(full, "delivery", {"per_week": 1})))
+    assert none >= half >= all_ and none > all_
+
+
+def test_kept_promise_starts_the_next_day_and_leaves_the_past():
+    day = dt.date(2026, 12, 20)
+    new = accept(W.load("N2"), "night_snack", day=day)
+    old = WORLDS["N2"]
+    R._same_past(old, new, day)
+    assert count(new, "conv", "게임 야식", day + W.DAY, dt.date(2027, 1, 31)) <= 1 < count(old, "conv", "게임 야식", day + W.DAY,
+                                                                                   dt.date(2027, 1, 31))
+    assert count(new, "conv", "간식", day, dt.date(2027, 1, 31)) == count(old, "conv", "간식", day, dt.date(2027, 1, 31))
+
+
+def test_cancel_stops_the_subscription_and_refund_comes_back():
+    new = accept(W.load("N1"), "cancel_ott", day=dt.date(2026, 12, 6))
+    assert not any(r["내용"] == "무비온" for k, v in new.days.items() if k > "2026-12-06" for r in v)
+    paid = accept(W.load("N3"), "taxi_claim", day=dt.date(2026, 12, 6))
+    back = [r for v in paid.days.values() for r in v if r["내용"] == "택시 경비 환급"]
+    assert len(back) == 1 and back[0]["금액"] > 0 and back[0]["소분류"] == "택시"    # 같은 용도의 지출에서 빠진다
+    rows = [r for v in paid.days.values() for r in v]
+    assert month_flow(rows, "2027-01")["leftover"] - month_flow([r for v in WORLDS["N3"].days.values() for r in v], "2027-01")[
+        "leftover"] == back[0]["금액"]
+
+
+@pytest.mark.parametrize(("pid", "proposal", "want"), [
+    ("N1", {"target": "씨네박스", "action": "해지"}, ("거절", True)),
+    ("N1", {"target": "배달", "action": "끊기"}, ("거절", False)),
+    ("N1", {"target": "배달", "action": "줄이기", "strength": {"per_week": 3}}, ("거절", False)),
+    ("N1", {"target": "모르는 것", "action": "줄이기"}, ("보류", False)),
+    ("N2", {"target": "카페 · 공부", "action": "줄이기", "strength": {"per_week": 1}}, ("거절", True)),
+    ("N3", {"target": "택시 · 막차 끊김", "action": "줄이기", "strength": {"per_week": 1}}, ("거절", True)),
+    ("N3", {"target": "택시 · 막차 끊김", "action": "경비 청구"}, ("수락", False)),
+    ("N3", {"target": "전세 목표", "action": "목표 조정", "strength": {"deadline": "2028-06-30"}}, ("수락", False)),
+    ("N3", {"target": "전세 목표", "action": "목표 조정", "strength": {"deadline": "2030-01-01"}}, ("거절", False)),
+])
+def test_reactions(pid, proposal, want):
+    got = RX.react(W.load(pid), proposal)
+    assert (got["decision"], got["protected"]) == want
+
+
+# ---------------------------------------------------------------- 이야기 (정답을 아는 확인용 판단으로)
+class Spy(Oracle):
+    """나온 후보를 모두 적어 둔다."""
+
+    def __init__(self, world):
+        super().__init__(world)
+        self.seen: OrderedDict = OrderedDict()
+
+    def _adopt(self, board):
+        for c in board.candidates:
+            self.seen.setdefault((c["type"], c["target"]), board.view.today)
+        return super()._adopt(board)
+
+
+_RUNS: dict = {}
+
+
+def run(pid, react=True):
+    if (pid, react) not in _RUNS:
+        spies = []
+
+        def make(world):
+            spies.append(Spy(world))
+            return spies[0]
+        _RUNS[pid, react] = (R.simulate(pid, make, react=react), spies[0])
+    return _RUNS[pid, react]
+
+
+@pytest.mark.parametrize("pid", PIDS)
+def test_story_holds(pid):
+    r, spy = run(pid)
+    v, p = r.service.store.view("2027-02-28"), W.load(pid)
+    assert len(r.reports) == 11 and not any(x["meta"].get("safe") for x in r.reports)
+    assert {e["status"] for e in v.ledger} == {"추가", "유지", "해결", "종료"}          # 네 상태를 모두 겪는다
+    heads = {(h["type"], h["target"]): h for h in v.issues}
+    for i in p["issues"]:
+        key = (i["type"], i["target"])
+        if i["adopt"] == "must":
+            assert key in heads and heads[key]["found_at"][:10] <= i["by"].isoformat(), key
+        if i["adopt"] == "no":
+            assert key in spy.seen and key not in heads, key                          # 함정 후보는 나오지만 채택하면 안 된다
+        if "close" in i and key in heads:
+            last = v.status_of(heads[key]["issue_id"])
+            assert (last["status"], last["close_reason"]) == ("종료", i["close"]["reason"]), key
+    assert sorted((c["written_at"], c["tx_id"]) for c in v.comments) == sorted((c[0], c[1]) for c in r.world.comments)   # 빠짐·중복 없음
+    kept = {x["response"] for x in r.accepted}
+    assert any(x.get("keep", 1.0) == 0 for x in p["responses"] if x["id"] in kept)     # 안 지키는 수락도 겪는다
+    assert any(x.get("keep", 1.0) == 1 for x in p["responses"] if x["id"] in kept)
+
+
+def test_vacation_drop_is_closed_not_solved():
+    """N2 카페는 방학이라 줄었다. 코드만 보면 해결이지만 종료로 바꿔야 성과로 세지 않는다."""
+    v = run("N2")[0].service.store.view("2027-02-28")
+    cafe = next(i for i in v.issues if i["target"] == "카페")
+    assert v.status_of(cafe["issue_id"])["status"] == "종료"
+    plain = R.simulate("N2", lambda w: type("NoClose", (Oracle,), {"_truth": lambda self, k, t: {
+        kk: vv for kk, vv in (Oracle._truth(self, k, t) or {"adopt": "no"}).items() if kk != "close"}})(w))
+    v2 = plain.service.store.view("2027-02-28")
+    cafe2 = next(i for i in v2.issues if i["target"] == "카페")
+    assert v2.status_of(cafe2["issue_id"])["status"] == "해결"                         # 종료로 바꾸지 않으면 해결로 남는다
+
+
+@pytest.mark.parametrize("pid", PIDS)
+def test_without_reactions_the_world_does_not_change(pid):
+    r, _ = run(pid, react=False)
+    assert not r.accepted and r.world.days == WORLDS[pid].days
+    assert {x["decision"] for x in r.reactions} <= {"보류"}
+
+
+def test_comments_written_after_the_report_wait_for_the_next_one():
+    r, _ = run("N1")
+    for rep, nxt in zip(r.reports[1:], r.reports[2:], strict=False):
+        v = r.service.store.view(rep["feedback_at"])
+        late = [c for c in r.world.comments if rep["feedback_at"] < c[0] <= nxt["feedback_at"]]
+        assert not {c[1] for c in late} & {c["tx_id"] for c in v.comments}
+
+
+def test_runs_are_deterministic():
+    a, b = R.simulate("N2", until=dt.date(2026, 12, 31)), R.simulate("N2", until=dt.date(2026, 12, 31))
+    assert a.reports == b.reports

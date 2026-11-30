@@ -28,6 +28,7 @@ Multi_agent_project/
 │  ├─ 10-llm-eval-plan.md    # LLM 평가 계획 (싱글 에이전트, 쟁점·절약 측정)
 │  ├─ 11-comment-flow-plan.md # 전체 계획: 마이데이터 통합 전제 + 매일 코멘트 (합의 전)
 │  ├─ 12-build-plan.md        # 전체 빌드 계획 (층별 영향, 새 패키지 coach/, B0~B11)
+│  ├─ 13-coach-personas.md    # 새 페르소나 N1~N5 (이야기, 정답, 명령)
 │  ├─ todo/                  # 할 일 (00-todo-list.md + 상세 파일)
 │  ├─ reports/               # 결정·완료 기록 (YYMMDD-HHMM-이니셜-slug.md)
 │  └─ learning/              # 학습 문서 (참고용)

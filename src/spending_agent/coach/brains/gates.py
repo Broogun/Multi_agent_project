@@ -46,7 +46,8 @@ def check(d: Draft, board: Board) -> list[str]:
         if iid not in open_ids:
             bad.append(f"확정할 수 없는 쟁점 {iid}")
     for x in d.close:
-        if x.get("issue_id") not in open_ids - done:
+        # 계산 코드가 해결이라고 한 것도 종료로 바꿀 수 있다: 방학·연말처럼 상황이 끝나 줄어든 것을 성과로 세지 않으려고
+        if x.get("issue_id") not in open_ids:
             bad.append(f"종료할 수 없는 쟁점 {x.get('issue_id')}")
         if not str(x.get("reason") or "").strip():
             bad.append("종료 이유가 없다")
