@@ -14,6 +14,7 @@ from spending_agent.baseline.llm import OpenAIResponses, ScriptedLLM, Step, Tool
 from spending_agent.baseline.score import _truth_items, match_issues, score
 from spending_agent.baseline.simulator import STRENGTH_FORMATS, UNKNOWN, Simulator, strengths
 from spending_agent.baseline.single import SingleAgent
+from spending_agent.baseline.single_v2 import SingleAgentV2
 from spending_agent.baseline.tools import ToolBox, View, card_bills, recurring_payments, spending_summary
 from spending_agent.demo.generator import build_world, load_persona
 from spending_agent.demo.responses import STRENGTHS
@@ -404,3 +405,11 @@ def test_flow_summary_keeps_app_types(p1):
     rows = [r for r in w.batches["onboarding"] if r["날짜"].startswith("2026-09")]
     assert sep["수입"] == sum(r["금액"] for r in rows if r["타입"] == "수입")
     assert sep["지출"] == -sum(r["금액"] for r in rows if r["타입"] == "지출")
+
+
+def test_cli_selects_single_v2_and_keeps_original():
+    from spending_agent.baseline.__main__ import _agent
+
+    v1, v2 = _agent("single", "dry", "m"), _agent("single-v2", "dry", "m")
+    assert type(v1) is SingleAgent and v1.name == "single"
+    assert type(v2) is SingleAgentV2 and v2.name == "single-v2"
