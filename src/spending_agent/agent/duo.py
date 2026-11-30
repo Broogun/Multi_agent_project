@@ -29,10 +29,11 @@ from ..baseline.single import COMMON, KIND, STATUSES, WEEKDAYS
 from ..demo.generator import ISSUE_TYPES
 from ..demo.responses import ACTIONS
 from ..search import smartchoice
-from ..search.compare_plans import compare
+from ..search.compare_plans import compare, own_cost
 from ..search.plan_spec import to_spec
 from .cashflow import monthly_report
 from .memory import Board, HandoffNote
+from .saving_evidence import saving_verdicts
 from .swarm import CONTROL_SPECS, DOMAIN, RULES, SwarmAgent, _dump, _same_target
 
 DUO_DOMAIN = sorted(set(DOMAIN["analyst"]) | set(DOMAIN["strategist"]))
@@ -47,7 +48,8 @@ _B = {"type": "boolean"}
 DUO_SPECS = {
     "cashflow_report": {
         "description": ("달마다 수입·쓴 돈·남는 돈을 코드가 계산한다 (카드대금·충전 제외, 정산 입금 포함, 환불 반영). "
-                        "매달 나가는 이름 없는 출금 중 유저가 저축이라고 답한 금액을 saving_amounts 로 주면 쓴 돈에서 뺀다."),
+                        "매달 나가는 이름 없는 출금 중 ask_user 답으로 저축임을 확인한 금액만 쓴 돈에서 뺀다. "
+                        "답에는 해당 금액과 저축 목적을 분명히 확인한다. 모호하면 다시 묻는다."),
         "parameters": {"type": "object", "properties": {
             "saving_amounts": {"type": "array", "items": {"type": "integer"},
                                "description": "저축으로 확인된 이름 없는 출금 금액 (unknown_outflows 의 amount 중에서)"}},
@@ -78,8 +80,9 @@ DUO_ROLE = {
 ① 작업판의 '규칙 전처리'로 거래 함정(카드대금·충전·정산 입금·환불)을 걷어내고 쟁점을 update_issue 로 정리한다.
 ② ask_user 로 꼭 필요한 것만 묻는다: 목표(무엇을 위해·얼마·언제까지)와 바꿀 여지(시점·금액), 목표 '용도 확인 필요'의
    정기 출금이 저축인지, 지키고 싶은 지출. 목표 대화 몫으로 질문 2개는 남겨 둔다.
-③ cashflow_report 로 달마다 남는 돈을 코드에게 계산받는다. 매달 나가는 이름 없는 출금(unknown_outflows) 중 유저가
-   저축이라고 답한 금액은 saving_amounts 로 넣어 다시 부른다. 그 결과의 달별 month·income·spending·leftover 와
+③ cashflow_report 로 달마다 남는 돈을 코드에게 계산받는다. 용도를 모르는 출금은 결과의 ask_targets 문구를 ask_user 의
+   target 으로 그대로 써서 묻는다 (금액·날짜가 없으면 답을 거래에 연결할 수 없다). 매달 나가는 이름 없는 출금(unknown_outflows) 중 유저가
+   ask_user 로 금액과 저축 목적을 분명히 확인한 뒤 saving_amounts 로 넣어 다시 부른다. 그 결과의 달별 month·income·spending·leftover 와
    monthly_leftover 를 그대로 set_report 한다 (직접 다시 계산하지 않는다).
 ④ 유저가 말한 목표로 propose_goal (필요 월 저축액은 코드가 계산). 남는 돈으로 못 닿으면 유저가 말한 범위 안에서
    시점·금액을 바꿔 다시 propose_goal.
@@ -111,6 +114,17 @@ def _next_charge(last: str) -> str:
     d = dt.date.fromisoformat(last)
     y, m = (d.year + 1, 1) if d.month == 12 else (d.year, d.month + 1)
     return dt.date(y, m, min(d.day, calendar.monthrange(y, m)[1])).isoformat()
+
+
+def _ask_targets(rows: list[dict], amounts) -> list[str]:
+    """용도를 물을 출금을 금액·날짜가 들어간 문구로 (답을 거래에 연결하려면 질문 대상에 둘 다 있어야 한다)."""
+    out = []
+    for amount in sorted(amounts, reverse=True):
+        days = sorted({int(r["날짜"][8:10]) for r in rows if r.get("타입") == "이체" and r.get("대분류") == "미분류"
+                       and -int(r["금액"]) == amount})
+        if days:
+            out.append(f"매달 {'·'.join(map(str, days))}일 {amount:,}원 출금")
+    return out
 
 
 PlanSearch = Callable[[smartchoice.PlanQuery], smartchoice.PlanResult]
@@ -181,14 +195,21 @@ class DuoAgent(SwarmAgent):
         rows = ctx.tools.view.rows
         base = monthly_report(rows, ctx.today)
         allowed = {g["amount"] for g in base["unknown_outflows"]}
-        asked = [x for x in (a.get("saving_amounts") or []) if isinstance(x, int)]
+        asked = a.get("saving_amounts", [])
+        if not isinstance(asked, list) or any(type(x) is not int or x <= 0 for x in asked):
+            return {"ok": False, "error": "saving_amounts 는 양의 정수 금액 목록이어야 한다."}
         bad = [x for x in asked if x not in allowed]
         if bad:
             return {"ok": False, "error": f"saving_amounts 는 매달 나가는 이름 없는 출금 금액 중에서만: "
                                           f"{', '.join(f'{x:,}' for x in sorted(allowed)) or '없음'}"}
-        known = [int(k.split("|")[1]) for k, v in self.memory.get("transfers", {}).items()
-                 if k.startswith("출금|") and v.get("is_saving")]          # 지난 피드백에서 확인된 저축 이체
+        known = self._confirm_savings(ctx)
+        unconfirmed = set(asked) - set(known)
+        if unconfirmed:
+            return {"ok": False, "status": "needs_info", "ask_targets": _ask_targets(rows, unconfirmed),
+                    "error": "저축이라는 사용자 확인 근거가 없다. ask_user 의 target 을 ask_targets 문구 그대로 써서 "
+                             "해당 출금이 저축인지 확인한 뒤 다시 계산하라: " + ", ".join(f"{x:,}원" for x in sorted(unconfirmed))}
         rep_ = monthly_report(rows, ctx.today, sorted(set(asked) | ({*known} & allowed)))
+        rep_ = {**rep_, "ask_targets": _ask_targets(rows, allowed - set(known))}   # 아직 용도를 모르는 출금: 물을 문구
         ctx.tools.log.append({"name": "cashflow_report", "args": a,
                               "output": {"status": "ok", "value": rep_, "calc": {"avg": rep_["calc"],
                                          **{m["month"]: m["calc"] for m in rep_["months"]}},
@@ -225,6 +246,10 @@ class DuoAgent(SwarmAgent):
             return {"ok": False, "error": "reimbursed 는 유저가 말한 금액이나 calculate 로 계산한 값이어야 한다."}
         current = {"charged": charged, "reimbursed": reimbursed, "lines": a.get("lines"), "shared": a.get("shared"),
                    "contract_left_months": a.get("contract_left_months")}
+        own, _, needed = own_cost(current)
+        if own is None:
+            return {"ok": False, "status": "needs_info", "needs_confirm": needed,
+                    "error": "본인 부담액을 확인한 뒤 다시 비교하라: " + ", ".join(needed)}
         result = self._plan_search(smartchoice.from_spec(spec))
         cmp = compare(current, result, spec)
         cmp = {**cmp, "spec": {"data_gb_min": spec["data_gb_min"], "throttle_mbps_min": spec["throttle_mbps_min"],
@@ -242,6 +267,7 @@ class DuoAgent(SwarmAgent):
 
     def _pre_run(self, ctx: FeedbackCtx) -> dict:
         """공통 전처리 + 결제 임박 (다음 피드백 전에 결제될 반복결제). swarm.py 의 전처리는 그대로 둔다."""
+        self._confirm_savings(ctx)
         out = super()._pre_run(ctx)
         rec = next((t["output"].get("value") or {} for t in reversed(ctx.tools.log)
                     if t["name"] == "recurring_payments"), {})
@@ -268,7 +294,33 @@ class DuoAgent(SwarmAgent):
 
     def _savings(self) -> list[int]:
         return [int(k.split("|")[1]) for k, v in self.memory.get("transfers", {}).items()
-                if k.startswith("출금|") and v.get("is_saving")]
+                if k.startswith("출금|") and v.get("is_saving") is True and v.get("confirmed_by")]
+
+    def _confirm_savings(self, ctx: FeedbackCtx) -> list[int]:
+        """LLM 분류만 있는 저축은 제거하고, 실제 사용자 답의 근거를 이체 메모리에 남긴다."""
+        transfers = self.memory.setdefault("transfers", {})
+        for key, value in list(transfers.items()):
+            if key.startswith("출금|") and value.get("is_saving"):
+                proof = value.get("confirmed_by")
+                valid = saving_verdicts(ctx.tools.view.rows, [proof]) if proof else {}
+                if not valid.get(int(key.split("|")[1]), {}).get("is_saving"):
+                    del transfers[key]
+        replies = self.memory.get("answered", []) + [dict(q, date=ctx.today) for q in getattr(ctx.tools, "questions", [])]
+        for amount, proof in saving_verdicts(ctx.tools.view.rows, replies).items():
+            if proof["uncertain"]:
+                transfers.pop(f"출금|{amount}", None)      # 모른다는 답은 일반 지출 확정도 아니다. 다음에 확인 가능하게 둔다
+                continue
+            transfers[f"출금|{amount}"] = {"purpose": "사용자 확인 저축" if proof["is_saving"] else "사용자 확인 일반 출금",
+                                          "is_saving": proof["is_saving"], "evidence": proof["answer"],
+                                          "confirmed_by": proof}
+        return self._savings()
+
+    def _apply_understanding(self, out: dict, ref: str | None = None) -> None:
+        proofs = {k: v["confirmed_by"] for k, v in self.memory.get("transfers", {}).items() if v.get("confirmed_by")}
+        super()._apply_understanding(out, ref)
+        for key, proof in proofs.items():
+            if self.memory["transfers"].get(key, {}).get("is_saving") is proof["is_saving"]:
+                self.memory["transfers"][key]["confirmed_by"] = proof
 
     @staticmethod
     def _variable(rows: list[dict], fixed: set[str], start: str, end: str) -> int:
