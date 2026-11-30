@@ -3,7 +3,7 @@ import json
 
 from spending_agent.baseline.harness import FeedbackCtx
 from spending_agent.baseline.llm import ScriptedLLM, Step, ToolCall
-from spending_agent.baseline.single_v2 import SingleAgentV2, same_target
+from spending_agent.baseline.single_v2 import SingleAgentV2, same_target, settlement_candidates
 
 
 class Box:
@@ -97,3 +97,29 @@ def test_cooldown_expires_and_rejection_blocks_every_action():
 def test_same_target_ignores_generic_words_and_ids():
     assert same_target("웹툰패스 2026-12-05 결제 TB8D00984B3", "2026-12-05 웹툰패스 4,900원 결제")
     assert not same_target("매월 26일 200,000원 출금", "매월 27일 650,000원 출금")
+
+
+def test_follow_up_is_allowed_once_after_accepting_a_suggestion():
+    accepted = {"date": "2026-12-01", "target": "소리랑 뮤직", "action": "해지", "decision": "수락"}
+    out, box, _ = _run([_ask("소리랑 뮤직", "해지하셨나요?"), _answer()], {**QA, "suggestions": [accepted]})
+    assert len(box.asked) == 1 and out["_meta"]["blocked_questions"] == 0
+    followed = QA["qa"] + [{"date": "2026-12-06", "target": "소리랑 뮤직", "question": "?", "answer": "아직이요"}]
+    assert _run([_ask("소리랑 뮤직"), _answer()], {"qa": followed, "suggestions": [accepted]})[1].asked == []
+
+
+def _row(day, kind, category, amount, name="x"):
+    return {"날짜": day, "타입": kind, "대분류": category, "금액": amount, "내용": name}
+
+
+def test_settlement_candidate_links_inflows_to_the_payment():
+    rows = [_row("2026-09-15", "지출", "통신", -80000, "가족통신"), _row("2026-09-10", "지출", "식비", -60000, "식당")]
+    rows += [_row(f"2026-09-{d}", "수입", "미분류", 20000) for d in (16, 17, 18)]
+    found = settlement_candidates(rows)
+    assert [(c["paid_for"], c["share"], c["people"], c["received_count"]) for c in found] == [("가족통신", 20000, 4, 3)]
+
+
+def test_no_settlement_candidate_without_matching_inflows():
+    rows = [_row("2026-09-15", "지출", "통신", -80000), _row("2026-09-01", "수입", "미분류", 20000),
+            _row("2026-09-16", "수입", "급여", 20000), _row("2026-10-20", "수입", "미분류", 20000)]
+    assert settlement_candidates(rows) == []
+

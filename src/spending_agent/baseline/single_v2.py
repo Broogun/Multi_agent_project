@@ -5,6 +5,8 @@
 원본과 다른 점 (프롬프트로 알리고 코드로도 막는다)
 - 한국어: 질문·메시지·제안·보고서에 일본어·한자가 있으면 다시 쓰게 한다.
 - 같은 질문: 지난 피드백에서 답을 받은 대상은 다시 묻지 않고 그 답을 돌려준다 (질문 한도를 쓰지 않는다).
+  단, 그 대상의 제안을 유저가 수락한 뒤에는 진행 확인을 한 번 더 물을 수 있다.
+- 나눠 낸 결제 후보: 이름 없는 입금이 어느 결제의 정산일 수 있는지 코드가 찾아 알려 준다 (확정은 유저에게 묻는다).
 - 같은 제안: 쿨다운 안의 제안은 빼게 하고, 남아 있으면 코드가 뺀다.
 
 LLM 하나를 두 가지 방식으로 부른다 (docs/10 §2).
@@ -136,6 +138,38 @@ def visible_texts(out: dict) -> list[str]:
     return texts
 
 
+def settlement_candidates(rows: list[dict], limit: int = 5) -> list[dict]:
+    """유저가 대신 결제하고 나눠 받은 것으로 보이는 후보. 추정일 뿐이라 유저에게 확인해야 한다.
+
+    같은 금액의 이름 없는 입금 n건이 한 결제 뒤 14일 안에 들어왔고, 결제액이 그 금액의 k배(2~10명)이며
+    n 이 k-1(나를 뺀 사람 수)의 절반 이상이면 후보다. 다 받은 것, 받은 건수가 많은 것, 결제와 가까운 것부터
+    고르고 입금 하나는 후보 하나에만 쓴다.
+    """
+    inflows = [r for r in rows if r["대분류"] == "미분류" and r["타입"] in ("수입", "이체") and r["금액"] >= 1000]
+    options = []
+    for pay in (r for r in rows if r["타입"] == "지출" and r["금액"] < 0):
+        total, start = -pay["금액"], dt.date.fromisoformat(pay["날짜"])
+        for share in {r["금액"] for r in inflows}:
+            k, rest = divmod(total, share)
+            if rest or not 2 <= k <= 10:
+                continue
+            got = [(gap, i) for i, r in enumerate(inflows)
+                   if r["금액"] == share and 0 <= (gap := (dt.date.fromisoformat(r["날짜"]) - start).days) <= 14]
+            got = sorted(got)[:k - 1]
+            if got and len(got) * 2 >= k - 1:
+                rank = (len(got) < k - 1, -len(got), sum(g for g, _ in got) / len(got), pay["날짜"])
+                options.append((rank, pay, share, k, [i for _, i in got]))
+    found, used, paid = [], set(), set()
+    for _, pay, share, k, got in sorted(options, key=lambda o: o[0]):
+        if used & set(got) or id(pay) in paid:
+            continue
+        used |= set(got)
+        paid.add(id(pay))
+        found.append({"paid_for": pay["내용"], "paid_date": pay["날짜"], "paid_amount": -pay["금액"], "share": share,
+                      "people": k, "received_count": len(got), "received_dates": sorted(inflows[i]["날짜"] for i in got)})
+    return sorted(found[:limit], key=lambda c: c["paid_date"])
+
+
 def parse_json(text: str) -> dict | None:
     if not text or "{" not in text:
         return None
@@ -169,6 +203,12 @@ class SingleAgentV2:
         day = dt.date.fromisoformat(ctx.today)
         user = (f"[오늘] {ctx.today} ({WEEKDAYS[day.weekday()]}) {KIND[ctx.kind]}. 다음 피드백: {ctx.next_feedback or '없음'}\n"
                 f"[유저 정보 (요약 상태)]\n{self._memory_text()}")
+        view = getattr(ctx.tools, "view", None)
+        if view and (found := settlement_candidates(view.rows)):
+            user += ("\n[나눠 낸 결제 후보 (코드가 찾은 추정. 확정이 아니다)]\n"
+                     f"{json.dumps(found, ensure_ascii=False)}\n"
+                     "아직 답을 모르면 어느 결제(이름·날짜·금액)를 대신 내고 얼마씩 돌려받은 것인지 짚어서 물어라. "
+                     "유저가 맞다고 하면 그 입금은 수입이 아니라 그 지출에서 빼고 남는 돈을 계산한다.")
         out, meta = self._loop(system, user, ctx.tools, ctx.verify)
         out = out or {"issues": [], "suggestions": [], "message": ""}
         self.memory["last_feedback"] = {"date": ctx.today, "issues": out.get("issues", []),
@@ -214,8 +254,11 @@ class SingleAgentV2:
     def _answered(self, target: str) -> dict | None:
         """지난 피드백에서 같은 대상을 물었으면 그 답을 돌려준다. '모르겠다' 는 한 번만 다시 묻는다.
         이번 피드백 안의 이어 묻기(목표 → 바꿀 여지)는 막지 않는다: qa 에는 지난 피드백 것만 있다."""
+        # 제안을 수락한 뒤에는 상황이 달라졌으므로, 그 전에 받은 답은 치지 않는다 (진행 확인을 한 번 더 물을 수 있다)
+        accepted = max((d["date"] for d in self.memory["suggestions"]
+                        if d.get("decision") == "수락" and same_target(target, d.get("target") or "")), default="")
         same = [q for q in self.memory["qa"] if _days(q["date"], self._today) <= ASK_AGAIN_DAYS
-                and same_target(target, q.get("target") or "")]
+                and q["date"] > accepted and same_target(target, q.get("target") or "")]
         known = [q for q in same if "모르" not in str(q.get("answer", ""))]
         if not known and len(same) < 2:
             return None
