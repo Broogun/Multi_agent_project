@@ -177,3 +177,28 @@ def test_screen_keeps_its_state_when_the_server_sends_only_an_error():
     html = (STATIC / "index.html").read_text(encoding="utf-8")
     assert "S = j.state || j" not in html
     assert "if (j && j.state) S = j.state;" in html and "Object.assign(S || {}, { error:" in html
+
+
+def test_question_topic_particle_follows_the_last_syllable():
+    from spending_agent.coach.brains import _topic
+    assert _topic("배달") == "은" and _topic("택시") == "는" and _topic("OTT") == "은(는)"
+
+
+def test_screen_knows_the_start_day_and_shows_a_week_of_records(live):
+    snap = live.snapshot()
+    assert snap["start"] == live.d0.isoformat()
+    import datetime as dt
+    today = dt.date.fromisoformat(snap["today"])
+    days = {dt.date.fromisoformat(r["날짜"]) for r in snap["rows"]}
+    assert days and all(today - dt.timedelta(days=6) <= d <= today for d in days)
+
+
+def test_screen_wording_for_question_numbers_plans_and_badges():
+    """질문 번호는 서버의 질문 순서, 홈의 절약 카드는 이행 상태를 함께, 배지는 뜻이 보이는 말로."""
+    from spending_agent.coach.app.server import STATIC
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    assert r"/^Q(\d+)$/" in html
+    assert "진행 중인 절약" not in html and "수락한 절약" in html
+    assert "확인 중" in html and "흐름 ${E(i.direction)}" in html and "기준과 같아요" in html
+    assert "내일부터 시작해요" in html
+    assert "}이 도착했" not in html and "iga(KIND[l.kind])" in html          # '월말 돌아보기이'가 되지 않게

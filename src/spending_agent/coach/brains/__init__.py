@@ -59,12 +59,20 @@ class Brain(Protocol):
         ...
 
 
+def _topic(word: str) -> str:
+    """받침이 있으면 '은', 없으면 '는'. 한글로 끝나지 않으면 '은(는)'."""
+    last = word.strip()[-1:] if word.strip() else ""
+    if not ("가" <= last <= "힣"):
+        return "은(는)"
+    return "은" if (ord(last) - 0xAC00) % 28 else "는"
+
+
 class EmptyBrain:
     """아무 판단도 하지 않는 구현. 흐름이 이어지는지 볼 때 쓴다."""
     name = "empty"
 
     def question_options(self, view: View, items: list[dict]) -> list[dict]:
-        return [{"target": i["target"], "text": f"{i['target']}은(는) 주로 왜 쓰셨나요?", "options": [], "multi": True}
+        return [{"target": i["target"], "text": f"{i['target']}{_topic(i['target'])} 주로 왜 쓰셨나요?", "options": [], "multi": True}
                 for i in items]
 
     def confirm_statements(self, view: View) -> list[dict]:

@@ -23,7 +23,7 @@ CONSENTS = (("거래", True, "거래 내역 (입출금·카드)"), ("가맹점",
             ("적요", False, "입금·출금 적요"), ("주문내역", False, "주문 내역"))
 REPORT_KEYS = ("kind", "feedback_at", "facts", "issues", "unknown", "goal_proposal", "forecast", "achievement",
                "trajectory", "follow_ups", "addressed", "tone", "verdicts", "proposals", "questions", "message")
-RECENT_DAYS = 2                                           # 홈에 보여 주는 거래: 오늘 포함 최근 며칠
+RECENT_DAYS = 7                                           # 기록 탭에 보여 주는 거래: 오늘 포함 최근 며칠 (메모를 단 거래가 보이도록 한 주)
 
 
 def _tx(r: dict) -> dict:
@@ -151,7 +151,7 @@ class AppSession:
             sv, phase = self.service, self.phase
             out: dict = {"persona": self.pid, "phase": phase, "error": self.error, "consents": CONSENTS, "mode": self.mode,
                          "today": self.day.isoformat() if self.day else None,
-                         "end": (self.world.end - DAY).isoformat()}
+                         "start": self.d0.isoformat(), "end": (self.world.end - DAY).isoformat()}
             if phase == "connected":
                 out["questions"] = sv.questions(self.clock.isoformat())
                 out["ready_for_report"] = not out["questions"] and self.report0 is None
