@@ -80,10 +80,16 @@ def _monthly_review_issues(board: Board) -> list[dict]:
             continue
         use, _, reason = i["target"].partition(C.SEP)
         p = pats.get(use)
+        mine_promises = [pr for pr in promises if pr["issue_id"] == iid]
+        # 수락한 해지 제안으로 정상 해결되고 최근 4주 결제가 없는 정기결제는 재검토 불필요
+        if (last["status"] == "해결" and i["type"] in (C.DUPLICATE, C.PRICE, C.NEW)
+                and any(pr.get("decision") == "수락" for pr in mine_promises)
+                and (not p or p["four_weeks"]["count"] == 0)):
+            continue
         item = {
             "issue_id": iid, "type": i["type"], "target": i["target"], "certainty": i["certainty"],
             "last_status": last["status"], "last_on": last["feedback_at"][:10], "close_reason": last.get("close_reason"),
-            "promises": [pr for pr in promises if pr["issue_id"] == iid],
+            "promises": mine_promises,
             "trajectory": traj.get(iid),
         }
         if p:
@@ -179,6 +185,7 @@ class DynamicState(TypedDict):
     objection: dict | None
     objections: int
     stage_problems: dict[str, list[str]]
+    retry_idxs: list[int]
     trace: Annotated[list[dict], operator.add]
 
 
@@ -267,6 +274,7 @@ class DynamicBrain:
                 "objection": None,
                 "objections": 0,
                 "stage_problems": {},
+                "retry_idxs": [],
                 "trace": [],
             }
         with tracing_context(enabled=False):
@@ -274,8 +282,23 @@ class DynamicBrain:
         self._state = out
         return self._to_draft(out, board)
 
+    @staticmethod
+    def _failed_target_idxs(prev: dict, p_judge: list[str]) -> list[int]:
+        """게이트 오류 문구에서 문제가 난 쟁점/후보 idx 만 추린다 (특정 불가 시 빈 목록 → 전체 재실행)."""
+        if not p_judge:
+            return []
+        joined = "\n".join(p_judge)
+        hit = []
+        for res in prev.get("judge_results") or []:
+            item, got = res.get("item") or {}, res.get("got") or {}
+            tokens = [str(item.get(k) or "") for k in ("issue_id", "candidate_id", "target") if item.get(k)]
+            tokens += [str(v.get("reason") or "") for v in _dicts(got.get("verdicts")) if v.get("reason")]
+            if any(tok and tok in joined for tok in tokens):
+                hit.append(res["idx"])
+        return sorted(set(hit))
+
     def _reopen_state(self, prev: dict, board: Board, problems: list[str]) -> DynamicState:
-        """게이트 되돌림: 문제 난 단계부터만 다시 돌린다."""
+        """게이트 되돌림: 문제 난 단계(그리고 가능하면 문제 난 쟁점 Judge 만)부터 다시 돌린다."""
         d = self._to_draft(prev, board)
         bad_ledger = set() if gates.shape_problems(d) else set(gates.ledger_problems(d, board))
         bad_prop = set() if gates.shape_problems(d) else set(gates.proposal_problems(d, board))
@@ -283,12 +306,16 @@ class DynamicBrain:
         p_strat = [p for p in problems if p in bad_prop and p not in bad_ledger]
         p_coach = [p for p in problems if p not in bad_ledger and p not in bad_prop]
         entry = "analyst" if p_judge else "strategist" if p_strat else "coach"
+        retry_idxs = self._failed_target_idxs(prev, p_judge) if entry == "analyst" else []
+        kept_results = ([r for r in prev["judge_results"] if r["idx"] not in retry_idxs]
+                        if entry == "analyst" and retry_idxs else ([] if entry == "analyst" else prev["judge_results"]))
         return {
             **prev,
             "entry": entry,
-            "judge_results": [] if entry == "analyst" else prev["judge_results"],
+            "judge_results": kept_results,
             "approval_results": [] if entry in ("analyst", "strategist") else prev["approval_results"],
             "stage_problems": {"judge": p_judge, "strategist": p_strat, "coach": p_coach},
+            "retry_idxs": retry_idxs,
             "trace": [*prev["trace"], {"who": "gate", "next": entry, "why": "; ".join(problems)[:200], "by": "code"}],
         }
 
@@ -305,6 +332,9 @@ class DynamicBrain:
     def _analyst(self, state: DynamicState) -> dict:
         board = self._board
         assert board is not None
+        if state["retry_idxs"] and state["targets"]:
+            return {"trace": [{"who": "analyst", "next": f"issue_judge×{len(state['retry_idxs'])}",
+                               "why": f"재판단 {len(state['retry_idxs'])}건", "by": "code"}]}
         contexts = list(state["contexts"])
         fresh = _fresh_words(board)
         trace = []
@@ -325,10 +355,16 @@ class DynamicBrain:
         return {"contexts": contexts, "targets": targets, "skipped_issues": skipped, "trace": trace}
 
     def _fanout_judges(self, state: DynamicState):
-        if not state["targets"]:
+        run = [t for t in state["targets"] if not state["retry_idxs"] or t["idx"] in state["retry_idxs"]]
+        if not run:
             return "merge_judges"
         return [Send("issue_judge", {"target": t, "problems": state["stage_problems"].get("judge") or []})
-                for t in state["targets"]]
+                for t in run]
+
+    def _judge_tools(self, board: Board) -> list:
+        """Issue Judge 에 꼭 필요한 조회 도구만 준다 (effect·goal_plan 은 Strategist 전용)."""
+        allow = {"transactions"} if board.kind == "onboarding" else {"transactions", "use_detail", "issue_history"}
+        return [t for t in toolbox.build(sight.JUDGE, board, self.engine, self.blind) if t.name in allow]
 
     # ================================================================ 2. 동적 Issue Judge × N
     def _issue_judge(self, payload: dict) -> dict:
@@ -352,8 +388,7 @@ class DynamicBrain:
             how = prompts.ISSUE_JUDGE_WEEKLY
         if payload.get("problems"):
             how = f"{how}\n{prompts.fix(payload['problems'])}"
-        kit = toolbox.build(sight.JUDGE, board, self.engine, self.blind)
-        got = self._ask("issue_judge", f"{board.kind}:{t['item_kind']}", how, data, kit)
+        got = self._ask("issue_judge", f"{board.kind}:{t['item_kind']}", how, data, self._judge_tools(board))
         res = {"idx": t["idx"], "item_kind": t["item_kind"], "item": t["item"],
                "raw_evidence": t.get("raw_evidence"), "got": got}
         return {"judge_results": [res]}
@@ -403,16 +438,38 @@ class DynamicBrain:
                 elif item.get("last_status") == "종료" and isinstance(got.get("reopen"), dict) and str(got["reopen"].get("reason") or "").strip():
                     reopen.append({"issue_id": iid, "reason": str(got["reopen"]["reason"]).strip()})
                     self._take_verdicts(got, iid, verdicts, seen_verdict)
+        # 같은 용도의 HABIT/SPIKE 가 열려 있거나 이번에 reopen·채택되면 동일 용도의 REPEAT 를 중복 채택하지 않는다
+        heads = {i["issue_id"]: i for i in board.view.issues}
+        closing_ids = {x["issue_id"] for x in close}
+        cands_by = {c["candidate_id"]: c for c in board.candidates}
+        active_uses = {i["target"] for i in board.view.open_issues() if i["type"] in (C.HABIT, C.SPIKE) and i["issue_id"] not in closing_ids}
+        active_uses |= {heads[x["issue_id"]]["target"] for x in reopen if x["issue_id"] in heads and heads[x["issue_id"]]["type"] in (C.HABIT, C.SPIKE)}
+        active_uses |= {(cands_by[x["candidate_id"]]["target"] if x.get("candidate_id") in cands_by else x.get("target"))
+                        for x in adopt
+                        if (cands_by[x["candidate_id"]]["type"] if x.get("candidate_id") in cands_by else x.get("type")) in (C.HABIT, C.SPIKE)}
+        dropped_cids: set[str] = set()
+        clean_adopt: list[dict] = []
+        for x in adopt:
+            src = cands_by.get(x.get("candidate_id"), x)
+            if src.get("type") == C.REPEAT and str(src.get("target") or "").partition(C.SEP)[0] in active_uses:
+                if x.get("candidate_id"):
+                    dropped_cids.add(x["candidate_id"])
+                continue
+            clean_adopt.append(x)
+        adopt = clean_adopt
+        if dropped_cids:
+            verdicts = [v for v in verdicts if v.get("issue_id") not in dropped_cids]
         # 주간 선택 스폰에서 생략한 '변화 없는 확정 쟁점'은 추가 LLM 호출 없이 지난 판정을 그대로 유지한다
         if board.kind == "weekly" and state["skipped_issues"]:
             self._carry_skipped_verdicts(board, state["skipped_issues"], verdicts, seen_verdict)
         judged = {"adopt": adopt, "confirm": confirm, "close": close, "reopen": reopen, "verdicts": verdicts}
         changed = self._changed(board, verdicts)
-        trace = ([{"who": f"issue_judge×{len(state['targets'])}", "next": "strategist",
+        ran = len(state["retry_idxs"]) if state["retry_idxs"] else len(state["targets"])
+        trace = ([{"who": f"issue_judge×{ran}", "next": "strategist",
                    "why": f"채택 {len(adopt)}·확정 {len(confirm)}·종료 {len(close)}·판정 {len(verdicts)}", "by": "code"}]
-                 if state["targets"] else [])
+                 if ran else [])
         return {"judged": judged, "changed": changed, "approved_proposals": [], "rejected_proposals": [],
-                "stage_problems": {**state["stage_problems"], "judge": []}, "trace": trace}
+                "stage_problems": {**state["stage_problems"], "judge": []}, "retry_idxs": [], "trace": trace}
 
     @staticmethod
     def _carry_skipped_verdicts(board: Board, skipped: list[str], out: list[dict], seen: set[tuple[str, str]]) -> None:
@@ -694,8 +751,7 @@ class DynamicBrain:
             "objection": obj,
         }
         how = prompts.ISSUE_JUDGE_MONTHLY if board.kind == "monthly" else prompts.ISSUE_JUDGE_WEEKLY
-        kit = toolbox.build(sight.JUDGE, board, self.engine, self.blind)
-        got = self._ask("issue_judge", f"재심:{iid}", how, data, kit)
+        got = self._ask("issue_judge", f"재심:{iid}", how, data, self._judge_tools(board))
 
         judged = {k: list(v) for k, v in state["judged"].items()}
         judged["verdicts"] = [v for v in judged["verdicts"] if v.get("issue_id") != iid]

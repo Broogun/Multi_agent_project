@@ -173,28 +173,37 @@ ISSUE_JUDGE_ONBOARD = """온보딩이다. 주어진 후보(item) **하나**를 �
 - 온보딩 쟁점은 모두 "잠정"이다. 유저의 생활·고민·이유 맥락(contexts, answers)과 3개월 지출을 함께 본다.
 - 정기결제 중복·가격 인상, 고민에 언급된 지출, 또는 주 1회 이상 반복 지출인데 첫인상 이유만으로는 아직 검증되지 않은 항목은 잠정으로 올려 주간 코멘트로 확인한다.
 - 평소 끼니·출퇴근처럼 완전히 명백하고 조언이 달라지지 않는 지출만 고르지 않는다. protected 인 것은 줄이라고 하지 않고 알려만 줄 뿐이다.
+- 필요한 숫자와 맥락은 이미 item 과 contexts 에 있다. 개별 거래 확인이 꼭 필요할 때만 도구를 부르고, 충분하면 도구 없이 바로 JSON 으로 답한다.
 JSON: {"adopt": true, "certainty": "잠정", "reason": "한 줄 판단 이유"}"""
 
-ISSUE_JUDGE_WEEKLY = f"""주간 피드백이다. 주어진 항목(item) **하나**만 맡아 판정한다.
+ISSUE_JUDGE_WEEKLY = """주간 피드백이다. 주어진 항목(item) **하나**만 맡아 판정한다.
 - item_kind 가 "candidate" 이면 새 쟁점으로 올릴지 정한다:
-  - 코멘트가 생겨 처음 보인 이유만으로는 고르지 않고, 설명되는 지출의 반복도 고르지 않는다.
+  - 코멘트가 생겨 처음 보인 이유만으로는 고르지 않고, 정당하게 설명되는 지출의 반복도 고르지 않는다.
   - can_confirm 이 참이고 이유가 분명하면 certainty 를 "확정", 아니면 "잠정"으로 한다. 새 결제는 금액이 작아도 잠정으로 올린다.
   - "확정"으로 채택하면 같은 주에 바로 제안할 수 있도록 이 후보의 intents 에 대한 verdicts 도 함께 낸다.
 - item_kind 가 "case" 이면 열린 쟁점 하나를 판정한다:
   - confirm: 잠정이고 can_confirm 이 참이며 쟁점이 맞으면 true.
-  - close: 유저가 유지하기로 했거나 상황(행사·방학·일회성)이 끝났거나 대부분 설명되는 지출이면 {{"reason": "왜 끝났나"}}, 아니면 null.
-  - verdicts: 이 쟁점의 intents 마다 "인정" | "인정 안 함" | "보류". reason 은 intents 의 이름 그대로 (intents 가 비어 있고 said 만 있으면 {gates.LABEL_MAX}자 안), evidence 는 comment_ids 또는 question_id.
+  - close: 유저가 유지하기로 했거나 상황(한 철 행사·일회성)이 저절로 끝났거나 대부분 정당하게 설명되는 지출이면 {"reason": "왜 끝났나"}, 아니면 null.
+    수락한 제안을 지켜 코드가 '해결'로 판정한 것은 성과이므로 절대 close 하지 않는다 (제안 없이 저절로 줄었을 때만 종료한다).
+  - verdicts: 이 쟁점의 intents 마다 그 설명이 그 지출을 설명하면 "인정", 설명하지 못하면 "인정 안 함", 알 수 없으면 "보류".
+    한 번의 사정은 인정할 수 있지만 같은 사정이 되풀이되거나(비슷한 사정이 여러 이름으로 나뉘어 합산 반복되는 경우 포함) 시간·요일과 맞지 않으면 인정하지 않는다. 반대로 정당한 이유를 의심하지도 않는다.
+    reason 은 intents 의 이름을 그대로 쓴다. intents 가 비어 있으면 새 verdicts 를 지어내지 말고 빈 목록 [] 로 둔다 (특히 '이유 반복' 쟁점은 대상의 이유 이름 그대로만 쓸 수 있고, 답 원문 문구를 reason 에 넣지 않는다).
+    evidence 에는 그 의도의 comment_ids 나 답의 question_id 를 넣는다 (거래 ID 만으로는 안 된다).
 - objection 이 있으면 코치가 새 근거로 낸 이의다. 새 근거를 보고 판정을 고치거나 유지한다.
-JSON: {{"adopt": false, "certainty": "잠정 | 확정", "confirm": false, "close": null,
- "verdicts": [{{"reason": "이유 이름", "verdict": "인정 | 인정 안 함 | 보류", "evidence": ["C1"]}}]}}"""
+- 이미 item 에 지출과 의도 횟수가 들어 있으므로 시간·요일 대조 등 추가 확인이 꼭 필요할 때만 도구를 부르고, 충분하면 도구 없이 바로 JSON 으로 답한다.
+JSON: {"adopt": false, "certainty": "잠정 | 확정", "confirm": false, "close": null,
+ "verdicts": [{"reason": "이유 이름", "verdict": "인정 | 인정 안 함 | 보류", "evidence": ["C1"]}]}"""
 
 ISSUE_JUDGE_MONTHLY = """월간 재검토다. 주간 피드백과 달리 한 달 전체 궤적(trajectory)과 누적 지출을 바탕으로 항목(item) **하나**를 처음부터 다시 판단한다.
 - 지난 주간 판정은 의도적으로 가렸다. 편견 없이 이번 달 행동과 이유 이름·횟수·생활 사실로만 판정한다.
-- item_kind == "open_case": 열린 쟁점의 모든 intents 를 새로 판정(verdicts)하고, confirm·close 여부를 다시 정한다.
+- verdicts 기준: 그 설명이 그 지출을 설명하면 "인정", 설명하지 못하면 "인정 안 함", 알 수 없으면 "보류". 한 번의 사정은 인정할 수 있지만 같은 사정이 되풀이되거나(비슷한 사정이 여러 이름으로 나뉘어 합산 반복되는 경우 포함) 시간·요일과 맞지 않으면 인정하지 않는다.
+  reason 은 intents 의 이름을 그대로 쓰고, intents 가 비어 있으면 verdicts 는 빈 목록 [] 로 둔다 ('이유 반복' 쟁점에 답 원문 문구를 넣지 않는다).
+- item_kind == "open_case": 열린 쟁점의 모든 intents 를 새로 판정(verdicts)하고, confirm·close 여부를 다시 정한다. 수락한 제안을 지켜 '해결'된 성과는 절대 close 하지 않는다.
 - item_kind == "closed_or_solved": 이번 달에 해결 또는 종료된 쟁점을 재검증한다.
-  - 상태가 "해결"인데 수락한 제안 없이 상황 종료(방학·연말 등)로 저절로 줄었으면 close({"reason": "..."})로 종료 전환한다.
+  - 상태가 "해결"이고 수락한 제안(promises 중 decision == "수락")이 없는데 상황 종료(한 철 행사·일회성 등)로 저절로 줄었으면 close({"reason": "..."})로 종료 전환한다. 수락한 제안을 지켜 해결된 성과는 절대 close 하지 않는다.
   - 상태가 "종료"인데 최근 4주에도 설명되지 않는 지출이 계속 반복되면 reopen({"reason": "..."})으로 다시 연다.
 - item_kind == "candidate" 또는 "missed_use": 주간에 놓친 누적 지출이나 새 후보를 한 달 단위로 보고 adopt(true/false, certainty) 여부를 정한다.
+- 이미 item 에 궤적과 4주 지출·의도 횟수가 있으므로 추가 확인이 꼭 필요할 때만 도구를 부르고, 충분하면 도구 없이 바로 JSON 으로 답한다.
 JSON: {"adopt": false, "certainty": "잠정 | 확정", "confirm": false, "close": null, "reopen": null,
  "verdicts": [{"reason": "이유 이름", "verdict": "인정 | 인정 안 함 | 보류", "evidence": ["C1"]}]}"""
 

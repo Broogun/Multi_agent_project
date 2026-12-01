@@ -360,7 +360,89 @@ def test_search_tools_isolation_and_t1_compare_plans():
     assert sv.last_search_panels[0]["panel_id"] in r["meta"]["search_panel_ids"]
 
 
-# ---------------------------------------------------------------- 8. N1~N3 전 페르소나 완주 (일반화)
+# ---------------------------------------------------------------- 8. 파일럿 발견 4종 회귀 테스트
+def test_reopen_habit_dedups_same_use_repeat_and_skips_completed_subscription():
+    """월간에서 HABIT 재오픈과 동일 용도 REPEAT 채택이 겹치면 REPEAT 를 빼고, 해지 완료 구독은 재스캔하지 않는다."""
+    seen_tools: dict[str, set[str]] = {}
+    monthly_closed_targets: list[str] = []
+
+    def scripted(system, transcript, tools):
+        role, (name, d, _) = stub.role_of(system), stub.read_task(transcript)
+        if role == "issue_judge" and not name.startswith("제안승인:"):
+            seen_tools.setdefault(d["kind"], set()).update(t["name"] for t in tools)
+            if d["kind"] == "weekly" and d.get("item_kind") == "case" and d["item"]["target"] == "택시":
+                return Step(text=json.dumps({"close": {"reason": "임시 종료"}}))
+            if d["kind"] == "monthly":
+                if d.get("item_kind") == "closed_or_solved":
+                    monthly_closed_targets.append(d["item"]["target"])
+                    if d["item"]["target"] == "택시":
+                        return Step(text=json.dumps({"reopen": {"reason": "계속 반복됨"}}))
+                if d.get("item_kind") == "candidate" and d["item"]["target"] == "택시 · 늦잠":
+                    vs = [{"reason": x["reason"], "verdict": "인정 안 함", "evidence": x["comment_ids"]}
+                          for x in d["item"].get("intents", []) if x.get("comment_ids")]
+                    return Step(text=json.dumps({"adopt": True, "certainty": "확정", "verdicts": vs}))
+        return stub.policy(system, transcript, tools)
+
+    llm = ScriptedLLM(scripted, model="stub")
+    sv = onboard_service(DynamicBrain(llm, RuleEngine()))
+    # 1주차: 택시 조기 종료 + 새 결제 구독 생성
+    sv.add_day([row("SUB1", "2026-12-03", "구독", "웹툰패스", -4900, "10:00")], "2026-12-03T21:00:00")
+    sv.weekly(SUN1)
+    # 구독 해지 제안 수락 후 해결된 상태 기록 (4주 결제 0 → 월간 재스캔 제외 대상)
+    sub_id = next(i["issue_id"] for i in sv.store.view("2026-12-06T21:00:00").issues if i["target"] == "웹툰패스")
+    sv.store.add_proposal({"proposal_id": "S99", "issue_id": sub_id, "target": "웹툰패스", "action": "해지",
+                           "strength": {}, "text": "해지", "effect": None, "proposed_at": "2026-12-06T21:00:00"})
+    sv.store.add_reaction({"proposal_id": "S99", "decision": "수락", "reacted_at": "2026-12-07T09:00:00"})
+    sv.store.add_ledger([{"issue_id": sub_id, "feedback_at": "2026-12-27T21:00:00", "status": "해결",
+                          "direction": None, "value": 0, "base": None, "close_reason": None}])
+    # 12월 중 택시 '늦잠' 3건 → 월간에 REPEAT 후보 '택시 · 늦잠' + 종료된 '택시' 재오픈 후보가 동시 등장
+    for n, d in enumerate((15, 17, 19)):
+        sv.add_day([row(f"MT{n}", f"2026-12-{d}", "택시", "모두택시", -10_000, "09:00")], f"2026-12-{d}T21:00:00")
+        sv.comment(f"MT{n}", "늦잠", f"2026-12-{d}T22:00:00")
+    rm = sv.monthly(MONTH)
+    assert not rm["meta"].get("safe") and not rm["meta"].get("gate")
+    targets = [(i["type"], i["target"], i["status"]) for i in rm["issues"]]
+    assert (C.HABIT, "택시", "유지") in targets                                      # HABIT 재오픈 유지
+    assert not any(t == "택시 · 늦잠" for _, t, _ in targets)                      # 중복 REPEAT 차단
+    assert "웹툰패스" not in monthly_closed_targets                                # 해지 완료 구독 재스캔 생략
+    # Issue Judge 도구 경계 확인 (Strategist 전용 effect·goal_plan 제거)
+    assert seen_tools["onboarding"] == {"transactions"}
+    assert seen_tools["weekly"] == {"transactions", "use_detail", "issue_history"}
+    assert seen_tools["monthly"] == {"transactions", "use_detail", "issue_history"}
+
+
+def test_targeted_gate_retry_reruns_only_failed_issue_judge():
+    """게이트 되돌림 시 문제가 난 쟁점의 Issue Judge 만 다시 돌린다 (정상 쟁점은 재실행하지 않음)."""
+    seen_targets: list[str] = []
+    sabotaged = False
+
+    def scripted(system, transcript, tools):
+        nonlocal sabotaged
+        role, (name, d, _) = stub.role_of(system), stub.read_task(transcript)
+        if role == "issue_judge" and d.get("kind") == "weekly" and not name.startswith("제안승인:"):
+            tgt = d["item"]["target"]
+            seen_targets.append(tgt)
+            if tgt == "택시" and not sabotaged:
+                sabotaged = True
+                cid = d["item"]["intents"][0]["comment_ids"][0]
+                return Step(text=json.dumps({"confirm": True, "verdicts": [
+                    {"reason": "없는이유이름", "verdict": "인정 안 함", "evidence": [cid]}
+                ]}))
+        return stub.policy(system, transcript, tools)
+
+    llm = ScriptedLLM(scripted, model="stub")
+    sv = onboard_service(DynamicBrain(llm, RuleEngine()))
+    for n, d in enumerate((2, 3, 4)):
+        sv.add_day([row(f"RD{n}", f"2026-12-0{d}", "배달"), row(f"RT{n}", f"2026-12-0{d}", "택시", "모두택시", -10_000, "09:00")],
+                   f"2026-12-0{d}T21:00:00")
+        sv.comment(f"RD{n}", "귀찮아서", f"2026-12-0{d}T22:00:00")
+        sv.comment(f"RT{n}", "늦잠", f"2026-12-0{d}T22:00:00")
+    r = sv.weekly(SUN1)
+    assert not r["meta"].get("safe") and len(r["meta"]["gate"]) == 1
+    assert seen_targets.count("택시") == 2 and seen_targets.count("배달") == 1     # 문제 난 택시만 재실행, 배달은 1회!
+
+
+# ---------------------------------------------------------------- 9. N1~N3 전 페르소나 완주 (일반화)
 @pytest.mark.parametrize("pid", ("N1", "N2", "N3"))
 def test_dynamic_brain_completes_all_personas_cleanly(pid):
     run = simulate(pid, lambda w: DynamicBrain(stub.stub_llm(), RuleEngine()))
