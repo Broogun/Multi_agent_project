@@ -139,10 +139,22 @@ class AppSession:
             sv, phase = self.service, self.phase
             out: dict = {"persona": self.pid, "phase": phase, "error": self.error, "consents": CONSENTS, "mode": self.mode,
                          "today": self.day.isoformat() if self.day else None,
-                         "end": (self.world.end - DAY).isoformat()}
+                         "end": (self.world.end - DAY).isoformat(),
+                         "goal_min": (self.clock.date() + DAY).isoformat()}    # 목표 기한은 서비스 시계의 다음 날부터
             if phase == "connected":
-                out["questions"] = sv.questions(self.clock.isoformat())
+                out["questions"] = self._with_basis(sv.questions(self.clock.isoformat()))
                 out["ready_for_report"] = not out["questions"] and self.report0 is None
+            if phase == "new":
+                out["institutions"] = [{"name": n, "group": g} for n, g, _ in self._institutions()]
+            if phase == "connected":      # 연결 결과 화면: 동의한 뒤에만 계좌와 거래 건수를 보인다
+                # 카드는 잔액이 없다. 연결한 내역의 마지막 달에 그 카드로 쓴 돈을 보인다 (환급은 뺀다, 없으면 0)
+                month = max((r["날짜"][:7] for r in self.sent.values()), default="")
+                cards = [{"institution": n, "kind": "카드", "balance": None, "month": month,
+                          "spent": -sum(r["금액"] for r in self.sent.values()
+                                        if r["결제수단"] == n and r["타입"] == "지출" and r["날짜"].startswith(month))}
+                         for n, g, _ in self._institutions() if g == "카드"]
+                out["assets"] = {"accounts": [{k: a[k] for k in ("institution", "kind", "balance")} for a in self.world.accounts] + cards,
+                                 "rows": len(self.sent)}
             if self.report0:
                 out["onboarding"] = self._report(self.report0)
             if phase in ("onboarded", "live"):
@@ -172,8 +184,26 @@ class AppSession:
                 "pending": sum(1 for p in (last or {}).get("proposals", []) if p["proposal_id"] not in self.reactions),
                 "achievement": monthly["achievement"] if monthly else None}
 
+    def _institutions(self) -> list[tuple[str, str, str]]:
+        """가상 데이터에 있는 금융사 [(이름, 은행|카드, 이름)]. 카드는 계좌가 아니라 거래의 결제수단에서 찾는다."""
+        banks = list(dict.fromkeys(a["institution"] for a in self.world.accounts))
+        cards = list(dict.fromkeys(r["결제수단"] for r in self.world.history if r["결제수단"] not in banks))
+        return [(n, "은행", n) for n in banks] + [(n, "카드", n) for n in cards]
+
+    def _with_basis(self, questions: list[dict]) -> list[dict]:
+        """이유 질문에 거래 내역의 근거(횟수·금액)를 붙인다. 숫자는 계산 코드가 질문 대상을 고를 때 쓴 값 그대로다."""
+        if not any(q["kind"] == "reason" for q in questions):
+            return questions
+        view = self.service.store.view(self.clock.isoformat())
+        by = {x["target"]: x for x in self.service.engine.pick_questions(view, 99)}
+        return [{**q, "basis": {k: by[q["target"]][k] for k in ("kind", "count", "amount", "monthly")}}
+                if q["kind"] == "reason" and q["target"] in by else q for q in questions]
+
     def _report(self, r: dict) -> dict:
         out = {k: r.get(k) for k in REPORT_KEYS}
         out["safe"] = bool((r.get("meta") or {}).get("safe"))
+        # 쟁점의 근거 거래: 무엇을 말하는지 화면에서 이름으로 보인다
+        out["issues"] = [{**i, "items": [{k: self.sent[t][k] for k in ("날짜", "내용", "금액")} for t in i.get("evidence") or [] if t in self.sent]}
+                         for i in r.get("issues") or []]
         out["reactions"] = {p["proposal_id"]: self.reactions.get(p["proposal_id"]) for p in r.get("proposals", [])}
         return out
