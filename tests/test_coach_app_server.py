@@ -1,0 +1,197 @@
+"""coach 화면 서버의 보호 (코덱스 점검 D8): 허용한 Host·Origin 만, JSON 만, 크기·시간 제한, reset 확인, 오류 내용 숨기기.
+
+실제 서버를 포트 0 으로 띄워 요청을 보낸다. 세션은 저장소(SQLite)를 쓰지 않는 가짜라서 서버 스레드에서 써도 된다.
+"""
+import http.client
+import json
+import socket
+import threading
+import time
+import urllib.parse
+
+import pytest
+
+from spending_agent.coach.app import server as srv
+
+
+class StubSession:
+    made = 0
+
+    def __init__(self):
+        StubSession.made += 1
+        self.calls = []
+
+    def snapshot(self):
+        return {"phase": "new", "mode": {"id": "stub", "label": "시험", "real": False, "note": "시험용"}}
+
+    def advance(self):
+        self.calls.append("advance")
+        return True
+
+    def onboarding(self):
+        return True
+
+    def connect(self, consents):
+        return True
+
+    def answer(self, question_id, choices, text):
+        return True
+
+    def set_goal(self, name, amount, deadline, current_saved):
+        return True
+
+    def react(self, proposal_id, decision):
+        return True
+
+    def comment(self, tx_id, text):
+        self.calls.append(("comment", tx_id, text))
+        return True
+
+
+@pytest.fixture()
+def running(monkeypatch):
+    StubSession.made = 0
+    monkeypatch.setattr(srv, "REQUEST_TIMEOUT", 0.5)
+    httpd = srv.make_server(StubSession, 0)
+    t = threading.Thread(target=httpd.serve_forever, daemon=True)
+    t.start()
+    port = httpd.server_address[1]
+    yield httpd, port
+    httpd.shutdown()
+    httpd.server_close()
+
+
+def call(port, method, path, body=None, headers=None, host=None):
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    h = {"Host": host or f"127.0.0.1:{port}", **(headers or {})}
+    if body is not None and "Content-Type" not in h:
+        h["Content-Type"] = "application/json"
+    data = body if isinstance(body, bytes) or body is None else (body if isinstance(body, str) else json.dumps(body))
+    if isinstance(data, str):
+        data = data.encode("utf-8")                      # http.client 는 문자열 본문을 latin-1 로 보낸다
+    c.request(method, urllib.parse.quote(path, safe="/?=&"), body=data, headers=h)    # 경로는 ASCII 여야 한다
+    r = c.getresponse()
+    raw = r.read()
+    c.close()
+    return r.status, r.headers, raw
+
+
+def test_state_has_security_headers(running):
+    _, port = running
+    status, headers, raw = call(port, "GET", "/api/state")
+    assert status == 200 and json.loads(raw)["phase"] == "new"
+    assert headers["X-Content-Type-Options"] == "nosniff" and headers["X-Frame-Options"] == "DENY"
+    assert "frame-ancestors 'none'" in headers["Content-Security-Policy"] and headers["Cache-Control"] == "no-store"
+
+
+def test_page_is_served_with_the_same_headers(running):
+    _, port = running
+    status, headers, raw = call(port, "GET", "/")
+    assert status == 200 and b"<title>" in raw and headers["Content-Security-Policy"]
+
+
+def test_unknown_host_is_refused_but_localhost_is_allowed(running):
+    _, port = running
+    assert call(port, "GET", "/api/state", host="evil.example")[0] == 403           # DNS 바꿔치기로 들어온 요청
+    assert call(port, "GET", "/api/state", host=f"localhost:{port}")[0] == 200
+    assert call(port, "GET", "/api/state", host=f"127.0.0.1:{port + 1}")[0] == 403   # 포트가 다르면 다른 서비스다
+
+
+@pytest.mark.parametrize("headers", [{"Origin": "http://evil.example"}, {"Origin": "null"}, {"Sec-Fetch-Site": "cross-site"},
+                                     {"Sec-Fetch-Site": "same-site"}])
+def test_cross_site_posts_are_refused_and_do_nothing(running, headers):
+    _, port = running
+    assert call(port, "POST", "/api/advance", {}, headers)[0] == 403
+
+
+def test_same_origin_and_terminal_clients_are_allowed(running):
+    _, port = running
+    assert call(port, "POST", "/api/advance", {}, {"Origin": f"http://127.0.0.1:{port}", "Sec-Fetch-Site": "same-origin"})[0] == 200
+    assert call(port, "POST", "/api/advance", {})[0] == 200                           # Origin 이 없는 요청은 로컬 도구로 본다
+
+
+def test_only_json_is_accepted(running):
+    _, port = running
+    assert call(port, "POST", "/api/advance", "x=1", {"Content-Type": "application/x-www-form-urlencoded"})[0] == 415
+    assert call(port, "POST", "/api/advance", "x=1", {"Content-Type": "text/plain"})[0] == 415
+    assert call(port, "POST", "/api/advance", "{깨진", None)[0] == 400
+    assert call(port, "POST", "/api/advance", "[1, 2]", None)[0] == 400                # 객체가 아니다
+
+
+def test_oversized_body_is_refused_before_reading(running):
+    _, port = running
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    c.putrequest("POST", "/api/advance", skip_host=True)
+    c.putheader("Host", f"127.0.0.1:{port}")
+    c.putheader("Content-Type", "application/json")
+    c.putheader("Content-Length", str(srv.MAX_BODY + 1))
+    c.endheaders()                                                                     # 본문은 보내지 않는다
+    assert c.getresponse().status == 413
+    c.close()
+
+
+def test_reset_needs_confirmation(running):
+    _, port = running
+    before = StubSession.made
+    assert call(port, "POST", "/api/reset", {})[0] == 400
+    assert call(port, "POST", "/api/reset", {"confirm": "true"})[0] == 400              # 문자열 "true" 도 확인으로 보지 않는다
+    assert StubSession.made == before
+    assert call(port, "POST", "/api/reset", {"confirm": True})[0] == 200
+    assert StubSession.made == before + 1
+
+
+def test_internal_errors_do_not_leak_details(running):
+    _, port = running
+    originals = []
+    orig = StubSession.snapshot
+
+    def boom(self):
+        originals.append(1)
+        raise RuntimeError("비밀경로 C:\\Users\\누군가\\secret.db 를 열 수 없다")
+    StubSession.snapshot = boom
+    try:
+        status, _, raw = call(port, "GET", "/api/state")
+    finally:
+        StubSession.snapshot = orig
+    assert status == 500 and originals
+    text = raw.decode("utf-8")
+    assert "비밀경로" not in text and "secret" not in text and "Traceback" not in text and "RuntimeError" not in text
+
+
+def test_a_silent_connection_does_not_block_the_server_forever(running):
+    _, port = running
+    idle = socket.create_connection(("127.0.0.1", port), timeout=5)                    # 연결만 하고 아무것도 보내지 않는다
+    started = time.time()
+    try:
+        status, _, _ = call(port, "GET", "/api/state")
+    finally:
+        idle.close()
+    assert status == 200 and time.time() - started < 4                                 # REQUEST_TIMEOUT(0.5초) 뒤에 다음 요청을 받는다
+
+
+def test_unknown_paths_and_methods(running):
+    _, port = running
+    assert call(port, "GET", "/api/없는길")[0] == 404
+    assert call(port, "POST", "/api/없는길", {})[0] == 404
+    assert call(port, "GET", "/api/state?x=1")[0] == 200                               # 쿼리는 무시한다
+
+
+def test_server_only_binds_to_loopback(running):
+    httpd, _ = running
+    assert httpd.server_address[0] == "127.0.0.1"
+
+
+def test_page_uses_the_confirmation_and_shows_the_mode():
+    html = (srv.STATIC / "index.html").read_text(encoding="utf-8")
+    assert "confirm: true" in html and "modePill" in html
+
+
+def test_refusal_reaches_a_client_that_is_still_sending_a_large_body(running):
+    """본문을 읽기 전에 거절하고 연결을 닫으면 Windows 에서 클라이언트가 거절 응답 대신 연결 중단(10053)을 받았다. 여러 번 반복해서 확인한다."""
+    _, port = running
+    big = json.dumps({"text": "가" * 15000}, ensure_ascii=False)   # 약 45KB: 한도(64KB) 안이지만 한 번에 못 보내는 크기
+    assert len(big.encode("utf-8")) < srv.MAX_BODY
+    for _ in range(25):
+        assert call(port, "POST", "/api/comment", big, {"Origin": "http://evil.example"})[0] == 403
+        assert call(port, "POST", "/api/comment", big, {"Content-Type": "text/plain"})[0] == 415
+        assert call(port, "POST", "/api/comment", big, host="evil.example")[0] == 403

@@ -14,6 +14,14 @@ from ..app.session import AppSession
 from . import world as W
 from .run import BRAINS
 
+# 이 화면에 연결된 판단기는 모두 실제 LLM 이 아니다. 실제 LLM 은 비용 승인 뒤에 따로 연결한다.
+MODES = {
+    "oracle": {"id": "oracle", "label": "확인용 판단", "real": False,
+               "note": "정답을 아는 판단기가 규칙으로 만든 문장이에요. 실제 LLM의 답이 아니에요."},
+}
+FAKE_LLM = {"id": "fake-llm", "label": "가짜 LLM", "real": False,
+            "note": "규칙으로 답하는 가짜 LLM이에요. 흐름이 이어지는지만 보여 주고 판단의 질은 말해 주지 않아요."}
+
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="python -m spending_agent.coach.sim.live", description="coach 화면 (사람이 유저가 된다)")
@@ -24,7 +32,7 @@ def main(argv: list[str] | None = None) -> None:
 
     def factory() -> AppSession:
         world = W.build(W.load(a.persona))
-        return AppSession(world, BRAINS[a.brain](world))
+        return AppSession(world, BRAINS[a.brain](world), {**MODES.get(a.brain, FAKE_LLM), "brain": a.brain})
 
     serve(factory, a.port)
 

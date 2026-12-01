@@ -85,21 +85,28 @@ def make_handler(get: Callable[[], AppSession], reset: Callable[[], None]):
                 return True
             return False
 
-        def _read_json(self) -> dict | None:
-            """본문을 JSON 객체로 읽는다. 받을 수 없으면 오류 응답을 보내고 None."""
+        def _take_body(self) -> bytes | None:
+            """본문을 (크기 한도 안에서) 먼저 다 읽는다. 거절 응답을 보내기 전에 읽어 두어야 한다:
+            본문을 읽지 않고 응답한 뒤 연결을 닫으면, 보내는 중인 클라이언트가 거절 응답 대신 연결 중단 오류를 받는다."""
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                self.close_connection = True
+                self._json(400, {"error": "본문 길이가 맞지 않는다"})
+                return None
+            if n < 0 or n > MAX_BODY:
+                self.close_connection = True                  # 한도를 넘는 본문은 읽지 않고 연결을 끊는다
+                self._json(413, {"error": "본문이 너무 크다"})
+                return None
+            return self.rfile.read(n) if n else b""
+
+        def _parse_json(self, raw: bytes) -> dict | None:
+            """읽어 둔 본문을 JSON 객체로 바꾼다. 받을 수 없으면 오류 응답을 보내고 None."""
             if not (self.headers.get("Content-Type") or "").lower().startswith("application/json"):
                 self._json(415, {"error": "JSON 만 받는다"})
                 return None
             try:
-                n = int(self.headers.get("Content-Length") or 0)
-            except ValueError:
-                self._json(400, {"error": "본문 길이가 맞지 않는다"})
-                return None
-            if n < 0 or n > MAX_BODY:
-                self._json(413, {"error": "본문이 너무 크다"})
-                return None
-            try:
-                body = json.loads(self.rfile.read(n) or b"{}") if n else {}
+                body = json.loads(raw or b"{}")
             except (json.JSONDecodeError, UnicodeDecodeError):
                 self._json(400, {"error": "JSON 형식이 아니다"})
                 return None
@@ -125,9 +132,10 @@ def make_handler(get: Callable[[], AppSession], reset: Callable[[], None]):
                 self._json(500, {"error": "서버에 문제가 생겼다"})
 
         def do_POST(self):
-            if self._refuse_host() or self._refuse_origin():
+            raw = self._take_body()                              # 거절하더라도 본문은 먼저 읽어 둔다
+            if raw is None or self._refuse_host() or self._refuse_origin():
                 return
-            body = self._read_json()
+            body = self._parse_json(raw)
             if body is None:
                 return
             path = self.path.split("?", 1)[0]

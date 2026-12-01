@@ -30,12 +30,18 @@ def _tx(r: dict) -> dict:
     return {k: r.get(k) for k in TX_KEYS}
 
 
+# 화면에 보이는 판단 방식. real=False 면 실제 LLM 이 쓴 글이 아니다. 섞어 보이면 시연의 신뢰가 깨진다.
+UNSPECIFIED_MODE = {"id": "unspecified", "label": "판단 방식 미지정", "real": False,
+                    "note": "어떤 판단기로 만든 문장인지 알려지지 않았어요. 실제 LLM의 답이라고 보면 안 돼요."}
+
+
 class AppSession:
     """world 는 화면이 보여 줄 거래를 주는 쪽이다 (코멘트·정답은 쓰지 않는다):
     persona{user_id}, d0, end, accounts, history, days. 가상 데이터를 어디서 만드는지는 이 층이 모른다 (sim/live.py)."""
 
-    def __init__(self, world, brain: Brain):
+    def __init__(self, world, brain: Brain, mode: dict | None = None):
         self.world = world
+        self.mode = {**UNSPECIFIED_MODE, **(mode or {})}
         self.pid = str(world.persona.get("id") or world.persona["user_id"])
         self.d0 = world.d0
         self.service = CoachService(Store(), world.persona["user_id"], RuleEngine(), brain)
@@ -131,7 +137,7 @@ class AppSession:
     def snapshot(self) -> dict:
         with self.lock:
             sv, phase = self.service, self.phase
-            out: dict = {"persona": self.pid, "phase": phase, "error": self.error, "consents": CONSENTS,
+            out: dict = {"persona": self.pid, "phase": phase, "error": self.error, "consents": CONSENTS, "mode": self.mode,
                          "today": self.day.isoformat() if self.day else None,
                          "end": (self.world.end - DAY).isoformat()}
             if phase == "connected":

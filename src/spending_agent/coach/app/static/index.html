@@ -32,6 +32,8 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 header.hd{padding:22px 20px 8px;display:flex;justify-content:space-between;align-items:center;gap:10px}
 header.hd .s{font-size:13px;color:var(--sub)}
 header.hd h1{margin:2px 0 0;font-size:22px;font-weight:900;letter-spacing:-.02em}
+.demo-wrap{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.demo.mode{color:var(--brand-d);border-color:var(--brand)}.demo.mode.fake{color:var(--warn-fg);background:var(--warn-bg);border-color:#FED7AA;font-weight:700}
 .demo{font-size:11px;font-weight:500;color:var(--sub);background:#fff;border:1px solid var(--line);border-radius:999px;padding:4px 9px;white-space:nowrap}
 .bar0{padding:14px 20px 0;display:flex;align-items:center;gap:8px}
 .bar0 .t{flex:1;height:4px;border-radius:999px;background:#F0EEF4;overflow:hidden}.bar0 .t i{display:block;height:100%;background:var(--brand);border-radius:999px;transition:width .3s}
@@ -178,7 +180,9 @@ nav.tabs button[aria-current=page]{color:var(--brand);font-weight:700}
   const msg = rich;
   const plain = (t) => fmtNum(E(String(t || "").split("\n").find((l) => l.trim()) || "").replace(/\*\*(.+?)\*\*/g, "$1").replace(/^[-•*#\s]+/, ""));
   const top = (pct) => `<header class="bar0"><div class="t"><i style="width:${pct}%"></i></div><span class="d">데모</span></header>`;
-  const hd = (small, title) => `<header class="hd"><div><div class="s">${E(small)}</div><h1>${E(title)}</h1></div><span class="demo">가상 데이터</span></header>`;
+  // 판단 방식(실제 LLM / 확인용 / 가짜 LLM)을 항상 보인다. 실제가 아닌 것을 실제처럼 보이게 하지 않는다.
+  const modePill = () => (S && S.mode ? `<span class="demo mode ${S.mode.real ? "" : "fake"}" title="${E(S.mode.note)}">${E(S.mode.label)}</span>` : "");
+  const hd = (small, title) => `<header class="hd"><div><div class="s">${E(small)}</div><h1>${E(title)}</h1></div><span class="demo-wrap">${modePill()}<span class="demo">가상 데이터</span></span></header>`;
   const nav = () => `<nav class="tabs" aria-label="하단 탭">${TABS.map((t) => `<button data-tab="${t}" aria-current="${t === tab ? "page" : "false"}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICON[t]}"></path></svg>${t}</button>`).join("")}</nav>`;
   function toneChip(t) {
     if (!t) return "";
@@ -360,7 +364,12 @@ nav.tabs button[aria-current=page]{color:var(--brand);font-weight:700}
       <button class="dash" id="newgoal">+ 목표 다시 정하기</button>
       <button class="btn g" id="rs" style="height:50px">처음부터 다시</button></main>` + nav() + (sheetOpen ? sheet() : "");
     document.getElementById("newgoal").onclick = () => { sheetOpen = true; render(); };
-    document.getElementById("rs").onclick = () => { picked = {}; answered = {}; nAns = 0; started = false; sheetOpen = false; tab = "홈"; post("/api/reset"); };
+    const rs = document.getElementById("rs");
+    let armed = false;                                               // 처음부터 다시는 두 번 눌러야 한다 (서버도 확인 값이 없으면 받지 않는다)
+    rs.onclick = () => {
+      if (!armed) { armed = true; rs.textContent = "정말 처음부터 다시 할까요? 한 번 더 누르세요"; rs.style.background = "var(--warn-bg)"; rs.style.color = "var(--warn-fg)"; return; }
+      picked = {}; answered = {}; nAns = 0; started = false; sheetOpen = false; tab = "홈"; post("/api/reset", { confirm: true });
+    };
   }
   function proposal(r, p) {
     const d = r.reactions[p.proposal_id];
@@ -374,6 +383,7 @@ nav.tabs button[aria-current=page]{color:var(--brand);font-weight:700}
     const qs = (r.questions || []).filter((q) => !answered[q.question_id]);
     const fu = r.follow_ups || [];
     return `<section class="hero"><div class="split pad" style="font-size:13px"><span>${E(KIND[r.kind])} · ${E((r.feedback_at || "").slice(0, 10))}</span>${toneChip(r.tone)}</div>
+        ${S.mode && !S.mode.real ? `<div style="font-size:12px;color:#EDE9FE">${E(S.mode.note)}</div>` : ""}
         ${r.safe ? '<div style="font-size:13px;color:#EDE9FE">검증을 통과하지 못해 안전 문구로 대신해요.</div>' : ""}
         <div style="font-size:16px;font-weight:700;line-height:1.55">${msg(r.message)}</div>
         ${r.tone && r.tone.why && r.tone.why.length ? `<details style="color:#EDE9FE"><summary>말투 단계 근거</summary><div class="calc">${E(r.tone.why.join("\n"))}</div></details>` : ""}</section>
