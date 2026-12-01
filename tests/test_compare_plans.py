@@ -54,3 +54,26 @@ def test_plan_with_unknown_data_is_not_a_candidate_nor_near():
     names = [x["name"] for x in c["candidates"]] + [x["name"] for x in c.get("near", [])]
     assert "가짜 빈값" not in names and "가짜 별도문의" not in names          # 값이 비어 가장 싸 보여도 제안하지 않는다
     assert any(x["name"] == "가짜플랜 15" for x in c["candidates"])
+
+
+# ---------------------------------------------------------------- 돌려받는 돈이 결제액과 같거나 넘을 때 (코드 리뷰 지적 확인)
+def test_full_reimbursement_is_a_known_zero_and_says_why_nothing_can_be_saved():
+    c = compare({"charged": 132000, "reimbursed": 132000, "shared": True, "contract_left_months": 0}, RESULT, SPEC_10)
+    assert c["own_cost"] == 0 and c["status"] == "current_cheaper" and c["candidates"] == []
+    assert "본인 몫이 0원" in c["note"] and "알뜰폰" in c["note"]                    # 이유를 말하고 기존 안내도 그대로
+
+
+def test_the_zero_note_only_appears_when_own_cost_is_actually_zero():
+    partly = compare({"charged": 132000, "reimbursed": 99000, "shared": True, "contract_left_months": 0}, RESULT, SPEC_10)
+    assert "본인 몫이 0원" not in partly["note"]
+    unknown = compare({"charged": 132000, "shared": True}, RESULT, SPEC_10)
+    assert unknown["status"] == "needs_info" and "본인 몫이 0원" not in unknown["note"]
+
+
+def test_own_cost_is_never_negative_and_a_saving_never_exceeds_it():
+    for reimbursed in [*range(-3, 132010, 997), 131999, 132000, 132001, 200000]:
+        c = compare({"charged": 132000, "reimbursed": reimbursed, "shared": True, "contract_left_months": 0}, RESULT, SPEC_10)
+        assert c["own_cost"] is None or 0 <= c["own_cost"] <= 132000, reimbursed
+        assert all(x["saving_monthly"] <= (c["own_cost"] or 0) for x in c["candidates"]), reimbursed
+        if reimbursed > 132000 or reimbursed < 0:
+            assert c["status"] == "needs_info" and c["candidates"] == [], reimbursed        # 결제액을 넘는 값은 받지 않는다

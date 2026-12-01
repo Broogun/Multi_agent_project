@@ -49,6 +49,7 @@ class Comparison(TypedDict):
 
 
 MVNO_NOTE = "알뜰폰 요금제는 비교에 없다. 검색 창의 알뜰폰허브·알뜰폰 사이트 링크에서 확인"
+ZERO_OWN_NOTE = "본인 몫이 0원이라 요금제를 바꿔도 줄일 돈이 없다."     # 결제액을 전부 돌려받는 경우. 모르는 값이 아니라 확인된 0원이다
 
 
 def own_cost(c: CurrentCost) -> tuple[int | None, str, list[str]]:
@@ -86,6 +87,8 @@ def compare(current: CurrentCost, result: PlanResult, spec: dict) -> Comparison:
     if own is None:
         return {"status": "needs_info", "own_cost": None, "own_cost_calc": calc, "candidates": [], "near": near,
                 "needs_confirm": confirm, **base}
+    if own == 0:
+        base["note"] = f"{ZERO_OWN_NOTE} {MVNO_NOTE}"
     if not ok:
         return {"status": "no_match", "own_cost": own, "own_cost_calc": calc, "candidates": [], "near": near,
                 "needs_confirm": confirm, **base}
