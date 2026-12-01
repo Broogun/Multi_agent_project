@@ -744,10 +744,12 @@ details.row1.done-yes{background:#F0FDF4}details.row1.done-no{background:#FFF1F2
     const calc = saves + (DEV && p.effect ? `<details><summary>계산식과 출처</summary><div class="calc">${E(p.effect.calc || JSON.stringify(p.effect))}</div></details>` : "");
     const why = (r.issues || []).some((i) => i.issue_id === p.issue_id) ? `<button class="link" data-why="${E(p.issue_id)}">왜 이 제안인지 보기 ›</button>` : "";
     const [kind, mark] = DEC[d] || ["later", "M6 12h12"];
-    if (d) return `<details class="row1 done-${kind}"><summary><span class="dec dec-${kind}"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${mark}"></path></svg></span><span class="grow">${E(p.target)} · ${E(p.action)}</span><span class="pill dec-${kind}">${E(d)}</span></summary><div class="in"><div class="body">${E(p.text)}</div>${calc}${why}</div></details>`;
+    const choose = (list) => `<div class="row">${list.map(([dec, label, cl]) => `<button class="btn ${cl}" data-p="${E(p.proposal_id)}" data-d="${dec}">${label}</button>`).join("")}</div>`;
+    const CHOICES = [["거절", "필요해요", "g s"], ["보류", "나중에", "g s"], ["수락", "해볼게요", "s p"]];
+    if (d) return `<details class="row1 done-${kind}"><summary><span class="dec dec-${kind}"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${mark}"></path></svg></span><span class="grow">${E(p.target)} · ${E(p.action)}</span><span class="pill dec-${kind}">${E(d)}</span></summary><div class="in"><div class="body">${E(p.text)}</div>${calc}${why}<div class="sub" style="font-size:12px">잘못 골랐다면 다시 고를 수 있어요</div>${choose(CHOICES.filter(([dec]) => dec !== d))}</div></details>`;
     return `<section class="card"><div class="split"><span class="pill v">${E(p.action)}</span><span class="sub">${E(p.target)}</span></div>
       <h2 class="t2">${E(p.text)}</h2>${calc}${why}
-      <div class="row">${[["거절", "필요해요", "g s"], ["보류", "나중에", "g s"], ["수락", "해볼게요", "s p"]].map(([dec, label, cl]) => `<button class="btn ${cl}" data-p="${E(p.proposal_id)}" data-d="${dec}">${label}</button>`).join("")}</div></section>`;
+      ${choose(CHOICES)}</section>`;
   }
   const SECTIONS = {
     "할 일": (r) => (r.proposals || []).map((p) => proposal(r, p)).join("") + openQuestions(r).map((q) => `<section class="card"><div class="lab">이번 주 질문</div><div style="font-size:16px;font-weight:700;line-height:1.5">${E(q.text)}</div>
@@ -767,10 +769,10 @@ details.row1.done-yes{background:#F0FDF4}details.row1.done-no{background:#FFF1F2
     if (!t || !(t.recent || []).length) return "";
     const slipped = t.recent.some(Boolean);
     const line = t.level > 1 && !t.recent[t.recent.length - 1] ? "이번 주는 좋았어요.<br>한 주 더 이어 가면 조금 부드러워질게요"
-      : t.level >= 3 ? "계속 놓치고 있어요. 솔직하게 말할게요"
-      : t.level === 2 ? "몇 번 놓쳐서 이번엔 콕 집어 말할게요"
-      : slipped ? "한 번쯤은 괜찮아요.<br>또 놓치면 조금 단호해질게요"
-      : "요즘 잘하고 있어서 살살 말할게요";
+      : t.level >= 3 ? "계속 놓치고 있어요. 솔직하게 말할게요!"
+      : t.level === 2 ? "몇 번 놓쳐서 이번엔 콕 집어 말할게요!"
+      : slipped ? "한 번쯤은 괜찮아요.<br>또 놓치면 조금 단호해질 거예요!"
+      : "잘하고 있어요 👍";
     return `<div style="font-size:12.5px;color:#EDE9FE">${line}</div>`;
   }
   // 근거 문장("○○ 제안을 안 지킴", "○○ 나빠짐")을 덜 딱딱하게

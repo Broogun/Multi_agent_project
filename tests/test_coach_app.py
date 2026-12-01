@@ -133,3 +133,18 @@ def test_goal_form_default_saved_money_comes_from_the_plan_the_service_made(live
     assert "current_saved" not in gp and gp["plan"]["current_saved"] > 0
     html = (__import__("pathlib").Path(__file__).resolve().parents[1] / "src/spending_agent/coach/app/static/index.html").read_text(encoding="utf-8")
     assert "gp.plan.current_saved" in html
+
+
+def test_a_reaction_can_be_changed_and_the_last_one_counts(live):
+    """잘못 고른 제안은 다시 고를 수 있어야 한다. 화면과 홈의 진행 중인 절약은 마지막 선택을 따른다."""
+    assert live.set_goal("여행", 2_000_000, "2027-12-31", 0)
+    for _ in range(14):
+        assert live.advance()
+        if live.reports and live.reports[-1].get("proposals"):
+            break
+    pid = live.reports[-1]["proposals"][0]["proposal_id"]
+    assert live.react(pid, "보류") and live.react(pid, "수락")
+    snap = live.snapshot()
+    assert next(r for r in snap["reports"] if pid in r["reactions"])["reactions"][pid] == "수락"
+    assert [p["proposal_id"] for p in snap["home"]["plans"]] == [pid]
+    assert live.react(pid, "거절") and live.snapshot()["home"]["plans"] == []
