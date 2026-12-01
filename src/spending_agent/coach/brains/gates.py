@@ -204,11 +204,19 @@ def ledger_problems(d: Draft, board: Board) -> list[str]:
                        if (last := view.status_of(i["issue_id"])) is not None
                        and last["status"] == "해결" and last["feedback_at"].startswith(view.today[:7])}
                       if board.kind == "monthly" else set())
+    solved_now = {e["issue_id"] for e in board.ledger if e["status"] == "해결"} | monthly_solved
+    last_rx = {r["proposal_id"]: r["decision"] for r in view.reactions}
+    accepted_issues = {p["issue_id"] for p in view.proposals if last_rx.get(p["proposal_id"]) == "수락"}
+    protected_solved = solved_now & accepted_issues
     closable = open_ids | monthly_solved
     for x in d.close:
         # 계산 코드가 해결이라고 한 것도 종료로 바꿀 수 있다: 방학·연말처럼 상황이 끝나 줄어든 것을 성과로 세지 않으려고
-        if x.get("issue_id") not in closable:
-            bad.append(f"종료할 수 없는 쟁점 {x.get('issue_id')}")
+        # 단, 수락한 제안이 있어 성과로 해결된 쟁점은 종료로 덮어쓸 수 없다.
+        iid = x.get("issue_id")
+        if iid not in closable:
+            bad.append(f"종료할 수 없는 쟁점 {iid}")
+        elif iid in protected_solved:
+            bad.append(f"수락한 제안을 지켜 해결된 쟁점은 종료로 덮어쓸 수 없다: {iid}")
         if not str(x.get("reason") or "").strip():
             bad.append("종료 이유가 없다")
     closing_ids = {x.get("issue_id") for x in d.close}
@@ -350,6 +358,10 @@ def proposal_problems(d: Draft, board: Board) -> list[str]:
     heads = {**known, **new_live}
     keep, shops = protected_text(view), {r["내용"] for r in view.rows}
     real = shops | {use_of(r) for r in view.rows} | reason_targets(view)
+    eff_verdicts = {(v["issue_id"], v["reason"]): v["verdict"] for _, v in view.verdicts}
+    for v in d.verdicts:
+        if isinstance(v, dict) and v.get("issue_id") and v.get("reason") and v.get("verdict") in VERDICTS:
+            eff_verdicts[(v["issue_id"], str(v["reason"]).strip())] = v["verdict"]
     for x in d.proposals:
         target, action = str(x.get("target") or ""), x.get("action")
         if x.get("issue_id") not in live:
@@ -370,6 +382,10 @@ def proposal_problems(d: Draft, board: Board) -> list[str]:
             bad.append(f"제안 대상은 쟁점의 대상이거나 실제로 있는 용도·가맹점·이유여야 한다: {target}" + (f" (고를 수 있는 것: {', '.join(can)})" if can else ""))
         if action in CUTS and is_protected(target, keep):
             bad.append(f"지키고 싶은 지출이라 제안하지 않는다: {target}")
+        if action in CUTS and SEP in target:
+            _, _, rname = target.partition(SEP)
+            if eff_verdicts.get((x.get("issue_id"), rname.strip())) == "인정":
+                bad.append(f"정당한 이유(인정)로 판정된 지출에는 감축 제안을 하지 않는다: {target} {action}")
         if (why := cooling(board, target, action)):
             bad.append(why)
     if len(d.proposals) > MAX_PROPOSALS:

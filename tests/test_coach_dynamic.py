@@ -442,7 +442,93 @@ def test_targeted_gate_retry_reruns_only_failed_issue_judge():
     assert seen_targets.count("택시") == 2 and seen_targets.count("배달") == 1     # 문제 난 택시만 재실행, 배달은 1회!
 
 
-# ---------------------------------------------------------------- 9. N1~N3 전 페르소나 완주 (일반화)
+# ---------------------------------------------------------------- 9. PR #55 피드백 및 2차 파일럿 회귀 검증
+def test_gate_blocks_closing_solved_issue_with_accepted_proposal_but_allows_spontaneous():
+    """수락한 제안 성과로 해결된 쟁점은 게이트가 종료를 결정적으로 막고, 제안 없이 저절로 해결된 쟁점은 종료를 허용한다."""
+    from spending_agent.coach.types import Board
+
+    sv = onboard_service(DynamicBrain(stub.stub_llm(), RuleEngine()))
+    issues = sv.store.view("2026-12-01T21:00:00").issues
+    i_won = next(i["issue_id"] for i in issues if i["target"] == "배달")
+    i_nat = next(i["issue_id"] for i in issues if i["target"] == "택시")
+    sv.store.add_proposal({"proposal_id": "P1", "issue_id": i_won, "target": "배달", "action": "줄이기",
+                           "strength": {"per_week": 1}, "text": "줄이기", "effect": None, "proposed_at": "2026-12-06T21:00:00"})
+    sv.store.add_reaction({"proposal_id": "P1", "decision": "수락", "reacted_at": "2026-12-07T09:00:00"})
+    sv.store.add_ledger([
+        {"issue_id": i_won, "feedback_at": "2026-12-27T21:00:00", "status": "해결", "direction": None, "value": 0, "base": 1, "close_reason": None},
+        {"issue_id": i_nat, "feedback_at": "2026-12-27T21:00:00", "status": "해결", "direction": None, "value": 0, "base": 1, "close_reason": None},
+    ])
+    view = sv.store.view("2026-12-31T21:00:00")
+    board = Board(kind="monthly", view=view, next_feedback="2027-01-03")
+    bad = gates.ledger_problems(Draft(message="m", close=[{"issue_id": i_won, "reason": "해결됐음"}]), board)
+    assert any("수락한 제안을 지켜 해결된 쟁점" in x for x in bad)
+    ok = gates.ledger_problems(Draft(message="m", close=[{"issue_id": i_nat, "reason": "상황이 저절로 끝남"}]), board)
+    assert ok == []
+
+
+def test_gate_blocks_cut_proposal_on_accepted_reason_but_allows_expense_claim():
+    """정당한 이유('인정') 대상의 감축 제안은 게이트가 결정적으로 막고, '경비 청구'나 '인정 안 함' 전환은 허용한다."""
+    from spending_agent.coach.types import Board
+
+    sv = onboard_service(DynamicBrain(stub.stub_llm(), RuleEngine()))
+    for n, d in enumerate((2, 3, 4)):
+        sv.add_day([row(f"G{n}", f"2026-12-0{d}", "배달")], f"2026-12-0{d}T21:00:00")
+        sv.comment(f"G{n}", "야근", f"2026-12-0{d}T22:00:00")
+    sv.weekly(SUN1)
+    view = sv.store.view("2026-12-13T21:00:00")
+    iid = next(i["issue_id"] for i in view.issues if i["target"] == "배달")
+    cid = next(c["comment_id"] for c in view.comments if view.labels.get(c["comment_id"], {}).get("reason") == "야근")
+    board = Board(kind="weekly", view=view, next_feedback="2026-12-20")
+    v_good = [{"issue_id": iid, "reason": "야근", "verdict": "인정", "evidence": [cid]}]
+    v_bad = [{"issue_id": iid, "reason": "야근", "verdict": "인정 안 함", "evidence": [cid]}]
+    cut_p = [{"issue_id": iid, "target": f"배달{C.SEP}야근", "action": "바꾸기", "strength": {"to": "간편식"}, "text": "바꿔보세요"}]
+    claim_p = [{"issue_id": iid, "target": f"배달{C.SEP}야근", "action": "경비 청구", "strength": {}, "text": "경비 청구해 보세요"}]
+    assert any("정당한 이유(인정)" in x for x in gates.proposal_problems(Draft(message="m", confirm=[iid], verdicts=v_good, proposals=cut_p), board))
+    assert gates.proposal_problems(Draft(message="m", confirm=[iid], verdicts=v_good, proposals=claim_p), board) == []
+    assert gates.proposal_problems(Draft(message="m", confirm=[iid], verdicts=v_bad, proposals=cut_p), board) == []
+
+
+def test_merge_prevents_same_use_habit_spike_duplicate_and_strips_cross_reason_evidence():
+    """같은 용도의 SPIKE 채택 시 종료된 HABIT 동시 재오픈을 막고, 판정 근거에 섞인 타 이유 코멘트를 걷어낸다."""
+    from spending_agent.coach.brains.dynamic import _clean_evidence
+
+    labels = {"C1": {"reason": "늦어서"}, "C2": {"reason": "늦잠"}, "C3": {"reason": "늦어서"}}
+    assert _clean_evidence(["C1", "C2", "C3"], "늦어서", labels) == ["C1", "C3"]
+    assert _clean_evidence(["C2"], "늦어서", labels) == ["C2"]           # 전부 빠질 때는 원본 유지
+
+    def scripted(system, transcript, tools):
+        role, (name, d, _) = stub.role_of(system), stub.read_task(transcript)
+        if role == "issue_judge" and not name.startswith("제안승인:"):
+            if d["kind"] == "weekly" and d.get("item_kind") == "case" and d["item"]["target"] == "택시":
+                return Step(text=json.dumps({"close": {"reason": "일시적"}}))
+            if d["kind"] == "monthly":
+                if d.get("item_kind") == "closed_or_solved" and d["item"]["target"] == "택시":
+                    return Step(text=json.dumps({"reopen": {"reason": "반복됨"}}))
+                if d.get("item_kind") == "candidate" and d["item"]["type"] == C.SPIKE and d["item"]["target"] == "택시":
+                    return Step(text=json.dumps({"adopt": True, "certainty": "잠정"}))
+        return stub.policy(system, transcript, tools)
+
+    sv = onboard_service(DynamicBrain(ScriptedLLM(scripted, model="stub"), RuleEngine()))
+    sv.weekly(SUN1)
+    # 12월 후반 택시 금액 급증(평소 주 2만원 대비 4주 16만원+) → 월간에 SPIKE 후보 '택시' + 종료된 HABIT '택시' 동시 등장
+    for n, d in enumerate((15, 16, 18, 20, 22, 24, 26, 28)):
+        sv.add_day([row(f"SP{n}", f"2026-12-{d}", "택시", "모두택시", -25_000, "23:00")], f"2026-12-{d}T21:00:00")
+    rm = sv.monthly(MONTH)
+    assert not rm["meta"].get("safe") and not rm["meta"].get("gate")
+    taxi_open = [i for i in rm["issues"] if i["target"] == "택시" and i["status"] in ("추가", "유지")]
+    assert len(taxi_open) == 1                                           # HABIT·SPIKE 이중 오픈 방지
+
+
+def test_score_tracks_skip_flipped_and_wall_seconds():
+    """주간 생략 뒤 월간 재판정에서 뒤집힌 비율(skip_flipped)과 실제 대기 시간(wall_seconds)이 채점에 잡힌다."""
+    run = simulate("N1", lambda w: DynamicBrain(stub.stub_llm(), RuleEngine()))
+    s = score(run)
+    assert "skip_flipped" in s["verdicts"]
+    assert s["verdicts"]["skip_flipped"]["of"] >= 0
+    assert "wall_seconds" in s["cost"] and s["cost"]["wall_seconds"] >= 0.0
+
+
+# ---------------------------------------------------------------- 10. N1~N3 전 페르소나 완주 (일반화)
 @pytest.mark.parametrize("pid", ("N1", "N2", "N3"))
 def test_dynamic_brain_completes_all_personas_cleanly(pid):
     run = simulate(pid, lambda w: DynamicBrain(stub.stub_llm(), RuleEngine()))

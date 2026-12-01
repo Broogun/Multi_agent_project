@@ -55,6 +55,7 @@ ONLY_N1 = {"4"}
 ROWS = (
     ("이유 판정: 너무 봐줌", "verdicts.lenient", "낮게"), ("이유 판정: 너무 엄격함", "verdicts.strict", "낮게"),
     ("이유 판정: 판정 안 함", "verdicts.unjudged", "낮게"), ("이유 판정: 근거가 맞음", "verdicts.evidence_right", "높게"),
+    ("생략 뒤 월간 판정 바뀜", "verdicts.skip_flipped", "낮게"),
     ("이행: 안 지킨 것을 넘어감", "follow.passed_over", "낮게"), ("이행: 지켰는데 짚음", "follow.kept_but_blamed", "낮게"),
     ("첫인상을 고침", "impressions.fixed", "높게"), ("첫인상을 고칠 때까지 주", "impressions.weeks_to_fix", "낮게"),
     ("맞는 믿음을 흔듦", "verdicts.shaken", "낮게"), ("심은 믿음을 고침", "planted_beliefs.fixed", "높게"),
@@ -74,7 +75,7 @@ ROWS = (
     ("판단이 반려한 제안", "baton.rejected", ""), ("다시 읽기", "baton.rereads", ""), ("이의", "baton.objections", ""),
     ("한도라 코치가 마무리", "baton.forced", "낮게"), ("자료 도구", "cost.tool_calls", ""),
     ("호출", "cost.calls", "낮게"), ("입력 토큰", "cost.input_tokens", "낮게"), ("캐시에서 읽은 토큰", "cost.cached_tokens", ""),
-    ("출력 토큰", "cost.output_tokens", "낮게"), ("그중 생각 토큰", "cost.reasoning_tokens", ""), ("거절·길이 한도", "cost.stopped", "낮게"), ("초", "cost.seconds", "낮게"),
+    ("출력 토큰", "cost.output_tokens", "낮게"), ("그중 생각 토큰", "cost.reasoning_tokens", ""), ("거절·길이 한도", "cost.stopped", "낮게"), ("초", "cost.seconds", "낮게"), ("실제 대기 초", "cost.wall_seconds", "낮게"),
     ("자: 코드 이행이 세계와 같음", "follow.code_same", "참고"), ("자: 코드 이행이 거꾸로", "follow.code_opposite", "참고"),
     ("자: 잘못된 해결", "solved.wrong", "참고"),
 )

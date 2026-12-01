@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import operator
 import threading
+import time
 from typing import Annotated, Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -60,11 +61,34 @@ def _fresh_words(board: Board) -> list[dict]:
             and a["text"] and a["question_id"] in new]
 
 
+def _protected_solved_ids(board: Board) -> set[str]:
+    """수락한 제안 성과로 '해결' 판정된 쟁점 ID — 종료로 덮어쓸 수 없다."""
+    v = board.view
+    ym = v.today[:7]
+    solved_now = {e["issue_id"] for e in board.ledger if e["status"] == "해결"}
+    if board.kind == "monthly":
+        solved_now |= {i["issue_id"] for i in v.issues
+                       if (last := v.status_of(i["issue_id"])) is not None
+                       and last["status"] == "해결" and last["feedback_at"].startswith(ym)}
+    last_rx = {r["proposal_id"]: r["decision"] for r in v.reactions}
+    accepted = {p["issue_id"] for p in v.proposals if last_rx.get(p["proposal_id"]) == "수락"}
+    return solved_now & accepted
+
+
+def _clean_evidence(evidence, reason: str, labels: dict) -> list:
+    """다른 이유 이름이 붙은 코멘트 ID 가 섞였으면 걷어낸다 (비게 되면 원본 유지)."""
+    if not isinstance(evidence, list):
+        return []
+    kept = [e for e in evidence if not (isinstance(e, str) and e in labels and (lbl := labels[e].get("reason")) and lbl != reason)]
+    return kept or evidence
+
+
 def _monthly_review_issues(board: Board) -> list[dict]:
     """월간 재검토 2축: 이번 달에 '해결' 또는 '종료'된 쟁점(열린 쟁점 제외)의 블라인드 요약."""
     v = board.view
     ym = v.today[:7]
     open_ids = board.open_ids()
+    open_hs_uses = {i["target"] for i in v.open_issues() if i["type"] in (C.HABIT, C.SPIKE)}
     pats = {p["use"]: p for p in sight.patterns(board)}
     follow = {f["proposal_id"]: f for f in board.follow_ups}
     promises = [{**p, **({k: follow[p["proposal_id"]][k] for k in ("state", "calc")} if p["proposal_id"] in follow else {})}
@@ -81,10 +105,11 @@ def _monthly_review_issues(board: Board) -> list[dict]:
         use, _, reason = i["target"].partition(C.SEP)
         p = pats.get(use)
         mine_promises = [pr for pr in promises if pr["issue_id"] == iid]
-        # 수락한 해지 제안으로 정상 해결되고 최근 4주 결제가 없는 정기결제는 재검토 불필요
-        if (last["status"] == "해결" and i["type"] in (C.DUPLICATE, C.PRICE, C.NEW)
-                and any(pr.get("decision") == "수락" for pr in mine_promises)
-                and (not p or p["four_weeks"]["count"] == 0)):
+        # 수락한 제안 성과로 해결된 쟁점은 게이트상 종료 불가이므로 월간 종료 재검토를 생략한다
+        if last["status"] == "해결" and any(pr.get("decision") == "수락" for pr in mine_promises):
+            continue
+        # 같은 용도의 HABIT/SPIKE 가 이미 열려 있으면 종료된 쟁점을 다시 열지 않는다
+        if last["status"] == "종료" and i["type"] in (C.HABIT, C.SPIKE) and i["target"] in open_hs_uses:
             continue
         item = {
             "issue_id": iid, "type": i["type"], "target": i["target"], "certainty": i["certainty"],
@@ -216,6 +241,7 @@ class DynamicBrain:
         self._seen_lock = threading.Lock()
         self._panels: list[dict] = []               # UI 직행 SearchPanelEvent (State·DB 비유입, docs/06)
         self._state: dict | None = None
+        self._t0: float = 0.0
         self.graph = self._build()
 
     def onboarding(self, board: Board, problems: list[str]) -> Draft:
@@ -255,7 +281,7 @@ class DynamicBrain:
         if retry and self._state is not None:
             init = self._reopen_state(self._state, board, problems)
         else:
-            self._seen, self._panels = [], []
+            self._seen, self._panels, self._t0 = [], [], time.monotonic()
             init: DynamicState = {
                 "entry": "analyst",
                 "contexts": self.reader.contexts(board.view),
@@ -396,6 +422,8 @@ class DynamicBrain:
     def _merge_judges(self, state: DynamicState) -> dict:
         board = self._board
         assert board is not None
+        labels = board.view.labels
+        protected_solved = _protected_solved_ids(board)
         adopt: list[dict] = []
         confirm: list[str] = []
         close: list[dict] = []
@@ -417,7 +445,7 @@ class DynamicBrain:
                             seen_adopt.add(key)
                             adopt.append({"candidate_id": item["candidate_id"], "certainty": cert})
                             if board.kind != "onboarding" and cert == "확정":
-                                self._take_verdicts(got, item["candidate_id"], verdicts, seen_verdict)
+                                self._take_verdicts(got, item["candidate_id"], verdicts, seen_verdict, labels)
                     elif res.get("raw_evidence"):
                         key = ("missed", item["type"], item["target"])
                         if key not in seen_adopt:
@@ -428,37 +456,62 @@ class DynamicBrain:
                 iid = item["issue_id"]
                 if got.get("confirm") is True and item.get("certainty") == "잠정" and item.get("can_confirm") and iid not in confirm:
                     confirm.append(iid)
-                if isinstance(got.get("close"), dict) and str(got["close"].get("reason") or "").strip():
+                if iid not in protected_solved and isinstance(got.get("close"), dict) and str(got["close"].get("reason") or "").strip():
                     close.append({"issue_id": iid, "reason": str(got["close"]["reason"]).strip()})
-                self._take_verdicts(got, iid, verdicts, seen_verdict)
+                self._take_verdicts(got, iid, verdicts, seen_verdict, labels)
             elif kind == "closed_or_solved":
                 iid = item["issue_id"]
-                if item.get("last_status") == "해결" and isinstance(got.get("close"), dict) and str(got["close"].get("reason") or "").strip():
+                if item.get("last_status") == "해결" and iid not in protected_solved and isinstance(got.get("close"), dict) and str(got["close"].get("reason") or "").strip():
                     close.append({"issue_id": iid, "reason": str(got["close"]["reason"]).strip()})
                 elif item.get("last_status") == "종료" and isinstance(got.get("reopen"), dict) and str(got["reopen"].get("reason") or "").strip():
                     reopen.append({"issue_id": iid, "reason": str(got["reopen"]["reason"]).strip()})
-                    self._take_verdicts(got, iid, verdicts, seen_verdict)
-        # 같은 용도의 HABIT/SPIKE 가 열려 있거나 이번에 reopen·채택되면 동일 용도의 REPEAT 를 중복 채택하지 않는다
+                    self._take_verdicts(got, iid, verdicts, seen_verdict, labels)
+        # 같은 용도의 HABIT/SPIKE 중복(열림·채택·재오픈 동시 공존) 및 동일 용도 REPEAT 중복 채택 차단
         heads = {i["issue_id"]: i for i in board.view.issues}
         closing_ids = {x["issue_id"] for x in close}
         cands_by = {c["candidate_id"]: c for c in board.candidates}
         active_uses = {i["target"] for i in board.view.open_issues() if i["type"] in (C.HABIT, C.SPIKE) and i["issue_id"] not in closing_ids}
-        active_uses |= {heads[x["issue_id"]]["target"] for x in reopen if x["issue_id"] in heads and heads[x["issue_id"]]["type"] in (C.HABIT, C.SPIKE)}
-        active_uses |= {(cands_by[x["candidate_id"]]["target"] if x.get("candidate_id") in cands_by else x.get("target"))
-                        for x in adopt
-                        if (cands_by[x["candidate_id"]]["type"] if x.get("candidate_id") in cands_by else x.get("type")) in (C.HABIT, C.SPIKE)}
-        dropped_cids: set[str] = set()
+        dropped_ids: set[str] = set()
+        # 1) 같은 용도에 HABIT·SPIKE 가 동시에 채택되거나 이미 열려 있으면 하나만 남긴다 (SPIKE 우선)
+        adopt_ordered = sorted(
+            enumerate(adopt),
+            key=lambda p: (0 if (cands_by.get(p[1].get("candidate_id"), p[1]).get("type") == C.SPIKE) else 1, p[0]),
+        )
+        kept_adopt_idx: set[int] = set()
+        for idx, x in adopt_ordered:
+            src = cands_by.get(x.get("candidate_id"), x)
+            if src.get("type") in (C.HABIT, C.SPIKE):
+                use = str(src.get("target") or "")
+                if use in active_uses:
+                    if x.get("candidate_id"):
+                        dropped_ids.add(x["candidate_id"])
+                    continue
+                active_uses.add(use)
+            kept_adopt_idx.add(idx)
+        adopt = [x for idx, x in enumerate(adopt) if idx in kept_adopt_idx]
+        # 2) 같은 용도의 HABIT/SPIKE 가 이미 열렸거나 이번에 채택됐으면 다른 쪽 reopen 을 생략한다
+        clean_reopen: list[dict] = []
+        for x in reopen:
+            h = heads.get(x["issue_id"])
+            if h and h["type"] in (C.HABIT, C.SPIKE):
+                if h["target"] in active_uses:
+                    dropped_ids.add(x["issue_id"])
+                    continue
+                active_uses.add(h["target"])
+            clean_reopen.append(x)
+        reopen = clean_reopen
+        # 3) 같은 용도의 HABIT/SPIKE 가 활성이면 동일 용도의 REPEAT 를 중복 채택하지 않는다
         clean_adopt: list[dict] = []
         for x in adopt:
             src = cands_by.get(x.get("candidate_id"), x)
             if src.get("type") == C.REPEAT and str(src.get("target") or "").partition(C.SEP)[0] in active_uses:
                 if x.get("candidate_id"):
-                    dropped_cids.add(x["candidate_id"])
+                    dropped_ids.add(x["candidate_id"])
                 continue
             clean_adopt.append(x)
         adopt = clean_adopt
-        if dropped_cids:
-            verdicts = [v for v in verdicts if v.get("issue_id") not in dropped_cids]
+        if dropped_ids:
+            verdicts = [v for v in verdicts if v.get("issue_id") not in dropped_ids]
         # 주간 선택 스폰에서 생략한 '변화 없는 확정 쟁점'은 추가 LLM 호출 없이 지난 판정을 그대로 유지한다
         if board.kind == "weekly" and state["skipped_issues"]:
             self._carry_skipped_verdicts(board, state["skipped_issues"], verdicts, seen_verdict)
@@ -495,13 +548,14 @@ class DynamicBrain:
                     out.append({"issue_id": iid, "reason": r["reason"], "verdict": prev, "evidence": list(r["comment_ids"])})
 
     @staticmethod
-    def _take_verdicts(got: dict, iid: str, out: list[dict], seen: set[tuple[str, str]]) -> None:
+    def _take_verdicts(got: dict, iid: str, out: list[dict], seen: set[tuple[str, str]], labels: dict | None = None) -> None:
         for v in _dicts(got.get("verdicts")):
             reason = str(v.get("reason") or "").strip()
             if not reason or (iid, reason) in seen:
                 continue
             seen.add((iid, reason))
-            out.append({"issue_id": iid, "reason": reason, "verdict": v.get("verdict"), "evidence": v.get("evidence") or []})
+            ev = _clean_evidence(v.get("evidence") or [], reason, labels or {})
+            out.append({"issue_id": iid, "reason": reason, "verdict": v.get("verdict"), "evidence": ev})
 
     @staticmethod
     def _changed(board: Board, verdicts: list[dict]) -> list[dict]:
@@ -756,9 +810,9 @@ class DynamicBrain:
         judged = {k: list(v) for k, v in state["judged"].items()}
         judged["verdicts"] = [v for v in judged["verdicts"] if v.get("issue_id") != iid]
         seen_v: set[tuple[str, str]] = {(v["issue_id"], v["reason"]) for v in judged["verdicts"]}
-        self._take_verdicts(got, iid, judged["verdicts"], seen_v)
+        self._take_verdicts(got, iid, judged["verdicts"], seen_v, board.view.labels)
         judged["close"] = [c for c in judged["close"] if c.get("issue_id") != iid]
-        if isinstance(got.get("close"), dict) and str(got["close"].get("reason") or "").strip():
+        if iid not in _protected_solved_ids(board) and isinstance(got.get("close"), dict) and str(got["close"].get("reason") or "").strip():
             judged["close"].append({"issue_id": iid, "reason": str(got["close"]["reason"]).strip()})
         approved = [p for p in state["approved_proposals"] if p.get("issue_id") != iid] if any(
             c.get("issue_id") == iid for c in judged["close"]) else state["approved_proposals"]
@@ -800,6 +854,7 @@ class DynamicBrain:
             "handoffs": len(batons), "chosen": sum(b.get("by") == "agent" for b in batons),
             "rejected": len(state["rejected_proposals"]), "fixed": False,
             "spawned_judges": len(state["targets"]), "skipped_issues": list(state["skipped_issues"]),
+            "wall_seconds": round(max(0.0, time.monotonic() - self._t0), 1) if self._t0 else 0.0,
             **self.reader.meter.meta(),
         }
         return d

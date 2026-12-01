@@ -77,10 +77,19 @@ class Meter:
                 self.stops[stop] = self.stops.get(stop, 0) + 1
             self.by_role[role] = self.by_role.get(role, 0) + 1
 
+    def add_tool(self, n: int = 1) -> None:
+        with self._lock:
+            self.tools += n
+
+    def add_blocked(self, n: int = 1) -> None:
+        with self._lock:
+            self.blocked += n
+
     def meta(self) -> dict:
-        return {"calls": self.calls, "input_tokens": self.input_tokens, "output_tokens": self.output_tokens,
-                "seconds": round(self.seconds, 1), "tool_calls": self.tools, "cached_tokens": self.cached_tokens, "reasoning_tokens": self.reasoning_tokens, "by_role": dict(self.by_role),
-                "stops": dict(self.stops), "blocked": self.blocked}
+        with self._lock:
+            return {"calls": self.calls, "input_tokens": self.input_tokens, "output_tokens": self.output_tokens,
+                    "seconds": round(self.seconds, 1), "tool_calls": self.tools, "cached_tokens": self.cached_tokens, "reasoning_tokens": self.reasoning_tokens, "by_role": dict(self.by_role),
+                    "stops": dict(self.stops), "blocked": self.blocked}
 
 
 def parse_json(text: str) -> dict | None:
@@ -121,7 +130,7 @@ def talk(llm: LLM, role: str, system: str, transcript: list[dict], tools: list[T
         if step.calls:
             for c in step.calls:
                 out = {"error": "도구를 더 쓸 수 없다"} if last else _run(by, c.name, c.args)
-                meter.tools += 1
+                meter.add_tool()
                 if "error" not in out:
                     seen.append(gates.grounds(out, c.args))
                 transcript.append({"role": "tool", "call_id": c.id, "name": c.name,
@@ -158,10 +167,10 @@ def turn(llm: LLM, role: str, system: str, transcript: list[dict], tools: list[T
                 if why is None:
                     return c.name, args
                 blocked, out = blocked + 1, {"error": why}
-                meter.blocked += 1
+                meter.add_blocked()
             else:
                 out = {"error": "자료 도구를 더 쓸 수 없다"} if last else _run(by, c.name, c.args)
-                meter.tools += 1
+                meter.add_tool()
                 if "error" not in out:
                     seen.append(gates.grounds(out, c.args))
             transcript.append({"role": "tool", "call_id": c.id, "name": c.name,

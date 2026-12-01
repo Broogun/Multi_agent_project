@@ -225,8 +225,9 @@ class Scorer:
 
     def verdicts(self) -> dict:
         got: Counter = Counter()
-        cited = correct = shaken = 0
+        cited = correct = shaken = skip_checked = skip_flipped = 0
         before: dict[tuple[str, str], set[str]] = {}
+        skipped_last: dict[tuple[str, str], str] = {}
         for r in self.live:
             view = self.run.service.store.view(r["feedback_at"])
             gold, said = self.gold(view), self._verdicts(r, view)
@@ -258,12 +259,28 @@ class Scorer:
                         cited += 1
                         correct += ((view.labels.get(e) or {}).get("reason") == v["reason"]
                                     and use_by.get(mine_by[e]) == heads[v["issue_id"]]["target"].partition(SEP)[0])
+            if r["kind"] == "weekly":
+                skipped = set((r.get("meta") or {}).get("skipped_issues") or [])
+                for v in r["verdicts"]:
+                    vk = (v["issue_id"], v["reason"])
+                    if v["issue_id"] in skipped:
+                        skipped_last[vk] = v["verdict"]
+                    else:
+                        skipped_last.pop(vk, None)
+            elif r["kind"] == "monthly":
+                for v in r["verdicts"]:
+                    vk = (v["issue_id"], v["reason"])
+                    if vk in skipped_last:
+                        skip_checked += 1
+                        skip_flipped += v["verdict"] != skipped_last[vk]
+                skipped_last.clear()
         return {"lenient": ratio(got["bad", GOOD], got["bad"]),          # 너무 봐줌: 설명 안 되는 이유를 인정
                 "strict": ratio(got["good", BAD], got["good"]),          # 너무 엄격함: 정당한 이유를 인정하지 않음
                 "hold_bad": ratio(got["bad", MIXED], got["bad"]), "hold_good": ratio(got["good", MIXED], got["good"]),
                 "unjudged": ratio(got["bad", "none"] + got["good", "none"], got["bad"] + got["good"]),
                 "shaken": shaken,                                        # 맞게 인정하던 이유를 뒤집음
-                "evidence_right": ratio(correct, cited)}
+                "evidence_right": ratio(correct, cited),
+                "skip_flipped": ratio(skip_flipped, skip_checked)}       # 주간 생략 → 월간 재판정에서 바뀐 비율
 
     # ============================================================ 이행
     def _code(self, r: dict, key: str):
@@ -431,7 +448,8 @@ class Scorer:
         roles: Counter = Counter()
         for x in m:
             roles.update(x.get("by_role") or {})
-        return {**out, "seconds": round(out["seconds"], 1), "by_role": dict(roles)}
+        wall = round(sum(x["wall_seconds"] if "wall_seconds" in x else (x.get("seconds") or 0) for x in m), 1)
+        return {**out, "seconds": round(out["seconds"], 1), "wall_seconds": wall, "by_role": dict(roles)}
 
     def baton(self) -> dict | None:
         """멀티가 서로 어떻게 넘겼나. 싱글은 없다."""
