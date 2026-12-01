@@ -128,6 +128,7 @@ BRAINS: dict[str, Callable[[W.World], Brain]] = {
     "multi-open": lambda w: MultiBrain(stub_llm(), RuleEngine(), blind=False),
     "multi-fixed": lambda w: MultiBrain(stub_llm(), RuleEngine(), fixed=True),
     "dynamic": lambda w: DynamicBrain(stub_llm(), RuleEngine()),
+    "dynamic-words": lambda w: DynamicBrain(stub_llm(), RuleEngine(), strategist_words=True),
 }
 
 

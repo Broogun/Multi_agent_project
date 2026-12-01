@@ -537,3 +537,17 @@ def test_dynamic_brain_completes_all_personas_cleanly(pid):
     assert s["proposals"]["protected"] == 0
     assert s["verdicts"]["evidence_right"]["n"] == s["verdicts"]["evidence_right"]["of"]
     assert s["verdicts"]["unjudged"]["n"] <= 1
+
+
+def test_dynamic_case_6b_gives_words_only_to_strategist_keeping_judges_blind():
+    """케이스 6b(원문 전략가): Strategist 에게만 원문 코멘트·답을 열고, Issue Judge / 승인 Judge 차단은 그대로 유지한다."""
+    llm = ScriptedLLM(stub.policy, model="stub")
+    brain = DynamicBrain(llm, RuleEngine(), strategist_words=True)
+    sv = onboard_service(brain)
+    for n, d in enumerate((2, 3, 4)):
+        sv.add_day([row(f"BW{n}", f"2026-12-0{d}", "배달")], f"2026-12-0{d}T21:00:00")
+        sv.comment(f"BW{n}", f"귀찮아서 {SECRET}", f"2026-12-0{d}T22:00:00")
+    r = sv.weekly(SUN1)
+    assert brain.name == "dynamic-words" and not r["meta"].get("safe")
+    assert SECRET in texts_for(llm, "strategist")
+    assert SECRET not in texts_for(llm, "issue_judge")
