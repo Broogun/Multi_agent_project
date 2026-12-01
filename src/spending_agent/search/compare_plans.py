@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Literal, TypedDict
 
-from .smartchoice import ATTRIBUTION, Plan, PlanResult, meets
+from .smartchoice import ATTRIBUTION, Plan, PlanResult, data_ok, meets
 
 MAX_CANDIDATES = 3
 MAX_NEAR = 2
@@ -116,8 +116,7 @@ def _switch_checks(c: CurrentCost) -> list[str]:
 
 
 def _data_ok(p: Plan, spec: dict) -> bool:
-    need = spec.get("data_gb_min")
-    return need is None or p["data_gb"] is None or p["data_gb"] >= need
+    return data_ok(p, spec.get("data_gb_min"))                    # 제공량을 모르는 요금제는 가까운 후보도 아니다
 
 
 def _near(p: Plan, spec: dict) -> dict:

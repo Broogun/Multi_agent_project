@@ -1,4 +1,4 @@
-from test_smartchoice import FAKE
+from test_smartchoice import FAKE, MISSING
 
 from spending_agent.search import smartchoice as sc
 from spending_agent.search.compare_plans import compare, own_cost
@@ -47,3 +47,10 @@ def test_api_error_is_passed_through_with_links_note():
 def test_small_saving_is_not_a_candidate():
     c = compare({"charged": 49000, "shared": False, "contract_left_months": 0}, RESULT, SPEC_10)
     assert c["status"] == "current_cheaper"                                    # 2,000원 차이는 후보 아님
+
+
+def test_plan_with_unknown_data_is_not_a_candidate_nor_near():
+    c = compare({"charged": 90000, "shared": False, "contract_left_months": 0}, sc.parse(MISSING), SPEC_10)
+    names = [x["name"] for x in c["candidates"]] + [x["name"] for x in c.get("near", [])]
+    assert "가짜 빈값" not in names and "가짜 별도문의" not in names          # 값이 비어 가장 싸 보여도 제안하지 않는다
+    assert any(x["name"] == "가짜플랜 15" for x in c["candidates"])

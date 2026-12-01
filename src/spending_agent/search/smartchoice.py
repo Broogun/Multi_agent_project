@@ -7,7 +7,9 @@
 - 알뜰폰 요금제는 이 API에 없다 (SKT·KT·LGU+ 만). 알뜰폰은 검색 창 링크(gpt_search)로 보여 준다.
 
 API (261130 실제 호출로 확인, 문서와 다른 점은 ⚠️):
-- 주소 http://api.smartchoice.or.kr/api/openAPI.xml  ⚠️ 문서의 /openAPI.xml 은 404
+- 주소 https://api.smartchoice.or.kr/api/openAPI.xml  ⚠️ 문서의 /openAPI.xml 은 404
+  (261201: 키 없이 연결해 HTTPS 인증서 검증과 같은 XML 형식(result_code)을 확인했다. 실제 키로 부른 결과는 이 시점에 다시 확인하지 않았다.
+   키를 쿼리에 실어 보내는 것이 이 API의 방식이라 HTTP가 아닌 주소로만 보낸다)
 - 입력 (모두 필수): authkey, voice(분), data(MB), sms(건), age(20 성인·18 청소년·65 실버), type(2 3G·3 LTE·6 5G),
   dis(약정 0·12·24개월). 무제한은 999999.
 - 응답 XML  ⚠️ 이름이 문서와 다르다: root/{result_code, result_date, result_count, items/item/{v_tel, v_plan_price,
@@ -29,7 +31,7 @@ from typing import Literal, TypedDict
 from .. import config
 from .plan_spec import UNLIMITED_FROM_GB
 
-URL = "http://api.smartchoice.or.kr/api/openAPI.xml"
+URL = "https://api.smartchoice.or.kr/api/openAPI.xml"
 ATTRIBUTION = "[자료 출처: 스마트초이스(http://www.smartchoice.or.kr)]"
 SOURCE = {"id": "SMARTCHOICE_API", "name": "스마트초이스 요금제 추천 open API", "type": "public_api",
           "url": "http://www.smartchoice.or.kr"}
@@ -42,6 +44,7 @@ NETWORK = {"3G": 2, "LTE": 3, "5G": 6}
 CONTRACT = (0, 12, 24)
 RANK = {"1": "으뜸", "2": "알뜰", "3": "넉넉"}
 ERRORS = {"001": "인증키가 없거나 틀렸다", "002": "하루 호출 한도(10,000회)를 넘었다", "099": "스마트초이스 쪽 오류"}
+LIMITED, UNLIMITED_DATA, UNKNOWN_DATA = "제한", "무제한", "모름"
 AGE_LIMITED = re.compile(r"청년|청소년|유쓰|Y덤|\bY\b|0청년|시니어|실버|어르신|키즈|주니어")
 
 
@@ -60,7 +63,8 @@ class Plan(TypedDict):
     monthly_price: int | None       # 원 (v_plan_price)
     contract_discount: int | None   # 원 (v_dis_price)
     rank: str                       # 으뜸 | 알뜰 | 넉넉
-    data_gb: float | None           # None 이면 무제한
+    data_gb: float | None           # None 이면 무제한이거나 모름. 구분은 data_kind 로 한다
+    data_kind: str                  # 제한 | 무제한 | 모름 (모름은 요구량을 채운다고 보지 않는다)
     throttle_kbps: int | None       # 다 쓴 뒤 속도. 없으면 None
     data_text: str
     voice_text: str
@@ -135,6 +139,13 @@ def parse_data(text: str) -> tuple[float | None, int | None]:
     return gb, kbps
 
 
+def data_kind(text: str, gb: float | None) -> str:
+    """제공량 표기에서 읽은 값이 있으면 제한, 무제한이라고 적혀 있으면 무제한, 그 밖에(빈 값·알 수 없는 말)는 모름."""
+    if gb is not None:
+        return LIMITED
+    return UNLIMITED_DATA if "무제한" in (text or "") else UNKNOWN_DATA
+
+
 def _int(text: str | None) -> int | None:
     digits = re.sub(r"[^\d]", "", text or "")
     return int(digits) if digits else None
@@ -157,10 +168,12 @@ def parse(xml_text: str) -> PlanResult:
         name = g.get("v_plan_name", "")
         plans.append({"carrier": g.get("v_tel", ""), "name": name, "monthly_price": _int(g.get("v_plan_price")),
                       "contract_discount": _int(g.get("v_dis_price")), "rank": RANK.get(g.get("rn", ""), "기타"),
-                      "data_gb": gb, "throttle_kbps": kbps, "data_text": data_text,
+                      "data_gb": gb, "data_kind": data_kind(data_text, gb), "throttle_kbps": kbps, "data_text": data_text,
                       "voice_text": g.get("v_plan_display_voice", ""), "sms_text": g.get("v_plan_display_sms", ""),
                       "age_limited": bool(AGE_LIMITED.search(name))})
     caveats = list(CAVEATS)
+    if any(p["data_kind"] == UNKNOWN_DATA for p in plans):
+        caveats.append("데이터 제공량을 읽지 못한 요금제가 있다. 조건 비교에서는 뺀다")
     if any(p["age_limited"] for p in plans):
         caveats.append("이름에 나이 조건(청년·Y 등)이 보이는 요금제가 있다. 가입 가능 나이 확인 필요")
     return {"status": "ok", "plans": plans, "count": len(plans), "as_of": (root.findtext("result_date") or None),
@@ -173,13 +186,32 @@ def _error(msg: str) -> PlanResult:
 
 
 # ------------------------------------------------------------------ 조건 다시 거르기
+def _kind(plan: Plan) -> str:
+    """data_kind 가 없는 값(옛 방식으로 만든 것)은 이전 약속을 따른다: data_gb 가 None 이면 무제한."""
+    kind = plan.get("data_kind") or (UNLIMITED_DATA if plan.get("data_gb") is None else LIMITED)
+    return UNKNOWN_DATA if kind == LIMITED and plan.get("data_gb") is None else kind      # 제한이라면서 값이 없으면 모르는 것이다
+
+
+def data_ok(plan: Plan, need_gb: float | None) -> bool:
+    """데이터 요구량을 채운다고 **확인할 수 있는지**. 무제한은 통과, 모름은 채운다고 보지 않는다."""
+    if need_gb is None:
+        return True
+    kind = _kind(plan)
+    return kind == UNLIMITED_DATA or (kind == LIMITED and plan["data_gb"] >= need_gb)
+
+
 def meets(plan: Plan, spec: dict) -> bool:
-    """plan_spec 의 필요 조건을 채우는지. 데이터는 하한 이상(무제한은 통과), 다 쓴 뒤 속도는 하한 이상."""
-    need_gb, need_mbps = spec.get("data_gb_min"), spec.get("throttle_mbps_min")
-    if need_gb is not None and plan["data_gb"] is not None and plan["data_gb"] < need_gb:
+    """plan_spec 의 필요 조건을 채우는지. 데이터는 하한 이상(무제한은 통과, 모름은 탈락), 다 쓴 뒤 속도는 하한 이상."""
+    need_mbps = spec.get("throttle_mbps_min")
+    if not data_ok(plan, spec.get("data_gb_min")):
         return False
-    slow = need_mbps and (plan["throttle_kbps"] or 0) < need_mbps * 1000
-    return not (slow and plan["data_gb"] is not None)          # 무제한이면 속도 하한은 따지지 않는다
+    if need_mbps:
+        kind = _kind(plan)
+        if kind == UNKNOWN_DATA:
+            return False                                       # 제공량을 모르면 다 쓴 뒤 속도도 확인할 수 없다
+        if kind == LIMITED and (plan["throttle_kbps"] or 0) < need_mbps * 1000:
+            return False                                       # 무제한이면 속도 하한은 따지지 않는다
+    return True
 
 
 def matching(result: PlanResult, spec: dict) -> list[Plan]:
@@ -197,6 +229,11 @@ def _http_get(url: str, timeout: float) -> bytes:
         return r.read()
 
 
+def _https_only(url: str) -> str | None:
+    """인증키가 실린 주소가 HTTPS 가 아니면 보내지 않을 이유를 돌려준다. 주소(키)는 문구에 넣지 않는다."""
+    return None if urllib.parse.urlparse(url).scheme == "https" else "HTTPS 가 아닌 주소로는 인증키를 보내지 않는다"
+
+
 def search(q: PlanQuery, *, key: str | None = None, fetch: Fetch = _http_get, timeout: float = TIMEOUT) -> PlanResult:
     """요금제 추천을 한 번 조회한다. 실패해도 예외 대신 status=error 를 돌려준다 (호출부는 링크만 보여 주면 된다)."""
     key = key or config.get("SMART_CHOICE_API_KEY")
@@ -207,6 +244,8 @@ def search(q: PlanQuery, *, key: str | None = None, fetch: Fetch = _http_get, ti
     except ValueError as e:
         return _error(str(e))
     url = f"{URL}?{urllib.parse.urlencode({'authkey': key, **params})}"
+    if (why := _https_only(url)):                                       # 상수가 아니라 실제로 보낼 주소를 본다 (키가 쿼리에 실린다)
+        return _error(why)
     try:
         body = fetch(url, timeout)
     except (urllib.error.URLError, TimeoutError, OSError) as e:     # 메시지에 주소(키)가 들어갈 수 있어 이름만 남긴다

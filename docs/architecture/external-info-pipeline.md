@@ -18,7 +18,7 @@
 | (T3 팀 룰) | 플레이북 (아래 4장) | "구독 중복이면 해지 점검" | 계산식만 정의 | 코드에 있음 |
 
 스마트초이스 API (261130 확인, 실제 호출 1회):
-- 주소 `http://api.smartchoice.or.kr/api/openAPI.xml` (문서의 `/openAPI.xml` 은 404), XML.
+- 주소 `https://api.smartchoice.or.kr/api/openAPI.xml` (문서의 `/openAPI.xml` 은 404), XML. 261201 키 없이 연결해 HTTPS 인증서 검증과 같은 XML 형식을 확인했다 (실제 키 호출은 다시 확인하지 않음). 키는 쿼리로 보내는 방식이라 HTTPS가 아니면 보내지 않는다.
 - 입력: `voice`(분) `data`(MB) `sms`(건) `age`(20·18·65) `type`(2·3·6) `dis`(0·12·24), 모두 필수.
 - 응답 필드는 문서와 이름이 다르다: `result_code` `result_count` `items/item/{v_tel, v_plan_price, v_dis_price, v_plan_name, v_plan_display_data, v_plan_display_voice, v_plan_display_sms, rn}`.
 - 결과: 으뜸(1)·알뜰(2)·넉넉(3)마다 3사 1개씩. **알뜰폰 없음.** 알뜰 추천은 요청량보다 데이터가 적을 수 있다. 성인(20)에도 청년 요금제가 섞인다.
