@@ -280,6 +280,7 @@ details.why{background:#FFF4CC;border-radius:14px;padding:8px 14px;color:#4A3A10
     return "이번엔 놓쳤어요";
   }
   const stateText = (f) => (f.state === "안 지킴" ? missed(f) : f.state);
+  const subject = (w) => w + ((w.charCodeAt(w.length - 1) - 0xAC00) % 28 ? "이" : "가");
   const stateStyle = (s) => ({ 지킴: "v", "일부 지킴": "b", "안 지킴": "o" }[s] || "");
   const KINDS = {
     "정기결제 중복": ["겹치는 구독", "같은 종류의 구독을 2개 이상 내고 있어요"],
@@ -324,7 +325,19 @@ details.why{background:#FFF4CC;border-radius:14px;padding:8px 14px;color:#4A3A10
       <div class="leg"><span><i style="background:var(--brand)"></i>예상 <b>${won(f.expected)}</b></span>${f.target != null ? `<span><i style="background:var(--ink)"></i>월 목표 <b>${won(f.target)}</b></span>` : ""}<span><i style="background:#C9BEFA"></i>범위 <b>${won(f.low)} ~ ${won(f.high)}</b></span></div>`;
   }
   const JUDGE = { "닿을 것 같음": "v", "모자랄 것 같음": "o", "아직 모름": "" };
+  const over = (f) => f && f.days_left === 0 && f.target != null;
+  // [꼬리표 글, 색] 또는 null
+  const verdict = (f) => over(f) ? (f.expected >= f.target ? ["목표 달성", "v"] : ["목표 못 채움", "o"]) : f && f.judge ? [f.judge, JUDGE[f.judge]] : null;
+  function resultCard(f, asOf) {
+    const diff = f.expected - f.target, m = +f.month.slice(5);
+    return `<section class="card"><div class="split sub"><span>${m}월에 남은 돈</span><span>${m}월 마감</span></div>
+      <div class="big" style="font-size:34px;color:var(--ink);white-space:nowrap">${num(f.expected)}<span style="font-size:16px;font-weight:700">원</span></div>
+      <div style="font-size:15px;font-weight:700;color:${diff >= 0 ? "#15803D" : "var(--warn-fg)"}">${diff >= 0 ? (diff ? `목표보다 ${won(diff)} 더 모았어요` : "목표를 딱 채웠어요") : `목표보다 ${won(-diff)} 모자랐어요`}</div>
+      <div class="tiles" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div><div class="k">월 목표</div><div class="v">${won(f.target)}</div></div><div><div class="k">남은 돈 (수입−지출)</div><div class="v">${won(f.expected)}</div></div></div>
+      ${DEV ? `<details><summary>계산 보기</summary><div class="calcbox">${E(f.calc)}</div></details>` : ""}<div class="sub" style="font-size:12px">${E(asOf)} 기준</div></section>`;
+  }
   function forecastCard(f, asOf) {
+    if (over(f)) return resultCard(f, asOf);
     const pill = f.judge ? `<span class="pill ${JUDGE[f.judge]}">${E(f.judge)}</span>` : '<span class="pill">1주차라 판정은 다음 주부터</span>';
     return `<section class="card"><div class="split sub"><span>${+f.month.slice(5)}월 남는 돈 예상</span><span>D-${f.days_left} 월말</span></div>
       <div class="big" style="font-size:34px;color:var(--ink);white-space:nowrap">${num(f.expected)}<span style="font-size:16px;font-weight:700">원</span></div><div>${pill}</div>
@@ -611,8 +624,8 @@ details.why{background:#FFF4CC;border-radius:14px;padding:8px 14px;color:#4A3A10
   const savedNow = (g) => (S.home && S.home.achievement ? S.home.achievement.total : g.current_saved);
   function goalCard(g, h) {
     const saved = savedNow(g), p = pct(g, saved), left = Math.max(0, g.amount - saved), f = h && h.forecast;
-    return `<section class="card"><div class="split"><b style="font-size:15px">${E(g.name)}</b><span class="sub" style="font-size:12px">${+g.deadline.slice(0, 4)}년 ${+g.deadline.slice(5, 7)}월까지</span></div>
-      <div class="split"><span style="font-size:23px;font-weight:900;letter-spacing:-.03em;color:var(--brand-d)">${left ? won(left) + " 남았어요" : "다 모았어요!"}</span>${f && f.judge ? `<span class="pill ${JUDGE[f.judge]}">${E(f.judge)}</span>` : ""}</div>
+    return `<section class="card"><div class="split"><span style="display:flex;gap:8px;align-items:center;min-width:0"><b style="font-size:15px">${E(g.name)}</b>${verdict(f) ? `<span class="pill ${verdict(f)[1]}">${E(verdict(f)[0])}</span>` : ""}</span><span class="sub" style="font-size:12px;white-space:nowrap">${+g.deadline.slice(0, 4)}년 ${+g.deadline.slice(5, 7)}월까지</span></div>
+      <div style="font-size:min(23px,6vw);font-weight:900;letter-spacing:-.03em;color:var(--brand-d);white-space:nowrap">${left ? won(left) + " 남았어요" : "다 모았어요!"}</div>
       <div class="meter" role="img" aria-label="목표까지 ${p}%"><i style="width:${Math.max(2, p)}%"></i></div>
       <div class="split"><div><div class="sub" style="font-size:12px">모은 돈</div><b>${won(saved)}</b></div><div style="text-align:right"><div class="sub" style="font-size:12px">목표</div><b>${won(g.amount)}</b></div></div>
       <div style="font-size:13px;font-weight:700;color:var(--brand-d);background:var(--tint2);border-radius:12px;padding:10px 12px">매달 ${won(g.monthly_target)}씩 모으면 돼요</div></section>`;
@@ -620,7 +633,7 @@ details.why{background:#FFF4CC;border-radius:14px;padding:8px 14px;color:#4A3A10
   // 홈의 모아 말: 상황에 맞는 말과 평소 말을 번갈아 보인다. LLM 을 쓰지 않고, 숫자는 서버가 계산해 준 값만 넣는다
   function homeLines(g, h) {
     const now = [], f = h.forecast;
-    if (isFresh()) now.push(`오늘 ${KIND[latestReport().kind]}이 도착했어! 리포트 탭에서 봐.`);
+    if (isFresh()) now.push(`오늘 ${subject(KIND[latestReport().kind])} 도착했어! 리포트 탭에서 봐.`);
     if (h.pending) now.push(`답을 기다리는 제안이 ${h.pending}개 있어. 리포트에서 골라 줘!`);
     const spent = (S.rows || []).filter((r) => r.날짜 === S.today && r.타입 === "지출" && !r.comment).length;
     if (spent) now.push(`오늘 쓴 돈 ${spent}건, 왜 썼는지 남겨 줄래?`);
@@ -628,8 +641,9 @@ details.why{background:#FFF4CC;border-radius:14px;padding:8px 14px;color:#4A3A10
       const p = pct(g, savedNow(g));
       now.push(p >= 100 ? `${g.name} 목표를 다 모았어! 대단해!` : `${g.name} 목표까지 ${p}% 왔어. 한 걸음씩 가자!`);
     }
-    if (f && f.judge === "닿을 것 같음") now.push("이번 달은 목표에 닿을 것 같아. 이대로 가자!");
-    if (f && f.judge === "모자랄 것 같음") now.push(f.gap > 0 ? `이번 달은 ${won(f.gap)} 모자랄 것 같아. 같이 줄여 보자.` : "이번 달은 조금 모자랄 것 같아. 같이 줄여 보자.");
+    if (over(f)) now.push(f.expected >= f.target ? "이번 달 목표를 채웠어! 잘했어!" : `이번 달은 ${won(f.target - f.expected)} 모자랐어. 다음 달에 같이 해 보자.`);
+    else if (f && f.judge === "닿을 것 같음") now.push("이번 달은 목표에 닿을 것 같아. 이대로 가자!");
+    else if (f && f.judge === "모자랄 것 같음") now.push(f.gap > 0 ? `이번 달은 ${won(f.gap)} 모자랄 것 같아. 같이 줄여 보자.` : "이번 달은 조금 모자랄 것 같아. 같이 줄여 보자.");
     const out = [];
     for (let i = 0; i < Math.max(now.length, POKES.length); i++) {
       if (now[i]) out.push(now[i]);
@@ -644,7 +658,7 @@ details.why{background:#FFF4CC;border-radius:14px;padding:8px 14px;color:#4A3A10
     scr.className = "scr";
     scr.innerHTML = hd("안녕하세요,", "오늘 " + (+S.today.slice(5, 7)) + "월 " + (+S.today.slice(8, 10)) + "일") + `<main class="mn">${err()}
       <section class="moabox"><button id="moa" aria-label="모아 캐릭터, 눌러서 한마디 듣기">${MOA(96)}</button><div class="bubble"><span>${E(say)}</span><small>모아를 눌러 보세요</small></div></section>
-      ${isFresh() ? `<button class="banner" id="gor"><span style="flex:1"><b>${E(KIND[l.kind])}이 도착했어요</b><span class="x">${E(l.tone ? "말투 " + l.tone.name : "")}</span></span><span aria-hidden="true">›</span></button>` : ""}
+      ${isFresh() ? `<button class="banner" id="gor"><span style="flex:1"><b>${E(subject(KIND[l.kind]))} 도착했어요</b><span class="x">${E(l.tone ? "말투 " + l.tone.name : "")}</span></span><span aria-hidden="true">›</span></button>` : ""}
       ${h.forecast ? forecastCard(h.forecast, h.as_of + " " + KIND[h.kind]) : `<section class="card"><div class="lab">이번 달 예상</div><p class="body" style="margin:0">다음 일요일 첫 점검 뒤에 예상이 나와요.</p></section>`}
       <div class="sec"><b>내 목표</b><button id="togoal">전체 보기</button></div>
       ${g ? goalCard(g, h) : ""}
@@ -713,7 +727,7 @@ details.why{background:#FFF4CC;border-radius:14px;padding:8px 14px;color:#4A3A10
     return `<section class="hero"><div class="split pad" style="font-size:13px"><b style="font-size:15px;color:#fff">${E(g.name)}</b><span>${+g.deadline.slice(0, 4)}년 ${ym(g.deadline)}까지</span></div>
       <div class="path" role="img" aria-label="목표까지 ${p}%"><div class="road"><i style="width:${p}%"></i></div>
         <span class="walker" style="left:clamp(0px, calc(${p}% - 34px), calc(100% - 112px))"><b class="at">${p >= 100 ? "도착!" : p + "%"}</b>${MOA(66)}</span><span class="dest" aria-hidden="true">${goalIcon(g.name)}</span></div>
-      <div class="split"><span style="font-size:13px;color:#EDE9FE">${won(saved)} 모음 · ${won(left)} 남음</span>${f && f.judge ? `<span class="pill" style="background:rgba(255,255,255,.2);color:#fff">${E(f.judge)}</span>` : ""}</div>
+      <div class="split"><span style="font-size:13px;color:#EDE9FE">${won(saved)} 모음 · ${won(left)} 남음</span>${verdict(f) ? `<span class="pill" style="background:rgba(255,255,255,.2);color:#fff">${E(verdict(f)[0])}</span>` : ""}</div>
       <div style="font-size:13px;background:rgba(255,255,255,.16);border-radius:12px;padding:10px 12px">매달 ${won(g.monthly_target)}씩</div></section>`;
   }
   // 달마다 모은 돈: 월말 리포트가 낸 값만 보인다
