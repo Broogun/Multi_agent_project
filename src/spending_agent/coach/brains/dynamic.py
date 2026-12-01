@@ -166,11 +166,15 @@ class DynamicBrain:
         engine: Engine,
         *,
         blind: bool = True,
+        strategist_words: bool = False,
         plan_fetcher: PlanFetcher | None = None,
         searcher: Any = None,
         max_concurrency: int | None = None,
     ):
         self.llm, self.engine, self.blind = llm, engine, blind
+        self.strategist_words = strategist_words
+        if strategist_words:
+            self.name = "dynamic-words"
         self.plan_fetcher, self.searcher = plan_fetcher, searcher
         self.max_concurrency = (1 if getattr(llm, "model", "") == "stub" else 4) if max_concurrency is None else max_concurrency
         self.reader = Reader(llm, sight.READER)
@@ -517,7 +521,9 @@ class DynamicBrain:
         assert board is not None
         v = board.view
         judged = state["judged"]
-        base_tools = [t for t in toolbox.build(sight.JUDGE, board, self.engine, self.blind) if t.name in ("effect", "goal_plan")]
+        base_tools = ([t for t in toolbox.build(sight.COACH, board, self.engine, self.blind) if t.name in ("effect", "goal_plan", "comments")]
+                      if self.strategist_words
+                      else [t for t in toolbox.build(sight.JUDGE, board, self.engine, self.blind) if t.name in ("effect", "goal_plan")])
         search_tools = build_search_tools(self._panels, plan_fetcher=self.plan_fetcher, searcher=self.searcher)
 
         if board.kind == "onboarding":
@@ -551,8 +557,12 @@ class DynamicBrain:
             "resting": sight.resting(board),
             "protected": gates.protected_text(v),
             "follow_ups": board.follow_ups,
-            "contexts": [*sight.contexts(v, names_only=self.blind), *state["contexts"]],
+            "contexts": [*sight.contexts(v, names_only=self.blind and not self.strategist_words), *state["contexts"]],
         }
+        if self.strategist_words:
+            data["answers"] = sight.answers(v)
+            data["comments"] = sight.comments(v, board.new_comments, amount=True)
+            data["proposals"] = sight.proposals(v)
         how = prompts.STRATEGIST_MONTHLY if board.kind == "monthly" else prompts.STRATEGIST_REVIEW
         if (bad := state["stage_problems"].get("strategist")):
             how = f"{how}\n{prompts.fix(bad)}"

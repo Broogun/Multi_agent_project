@@ -50,6 +50,7 @@ CONDITIONS: dict[str, tuple[str, Callable[[LLM], Brain]]] = {
     "4": ("멀티 스웜 (차단 없음)", lambda llm: MultiBrain(llm, RuleEngine(), blind=False)),
     "5": ("멀티 (순서 고정)", lambda llm: MultiBrain(llm, RuleEngine(), fixed=True)),
     "6": ("멀티 동적 쟁점판단 (4역할)", lambda llm: DynamicBrain(llm, RuleEngine())),
+    "6b": ("멀티 동적 쟁점판단 (원문 전략가)", lambda llm: DynamicBrain(llm, RuleEngine(), strategist_words=True)),
     "7": ("2명 단방향 (판단→코치)", lambda llm: DuoBrain(llm, RuleEngine())),
 }
 ONLY_N1 = {"4"}

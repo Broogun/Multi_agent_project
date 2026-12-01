@@ -26,6 +26,7 @@ from ..store import Store
 from ..types import Goal, Report
 from . import reactions as RX
 from . import world as W
+from .names import Names
 from .oracle import Oracle
 from .stub import stub_llm
 from .user import User
@@ -89,8 +90,9 @@ def simulate(pid: str, make_brain: Callable[[W.World], Brain] = Oracle, engine: 
             run.reports.append(r)
             now = dt.datetime.fromisoformat(cutoff)
             new = []
+            names = Names(sv.store.view(cutoff), world.truth)       # 유저는 자기 실제 이유를 안다 (에이전트가 지은 이름에 휘둘리지 않는다)
             for i, x in enumerate(r["proposals"]):
-                got = RX.react(p, x) if react else {"decision": "보류", "response": None, "why": "", "protected": False}
+                got = RX.react(p, x, names.real) if react else {"decision": "보류", "response": None, "why": "", "protected": False}
                 sv.react(x["proposal_id"], got["decision"], (now + dt.timedelta(minutes=1 + i)).isoformat())
                 run.reactions.append({"date": day.isoformat(), **{k: x[k] for k in ("proposal_id", "target", "action")}, **got})
                 if got["decision"] == "수락":
@@ -128,6 +130,7 @@ BRAINS: dict[str, Callable[[W.World], Brain]] = {
     "multi-open": lambda w: MultiBrain(stub_llm(), RuleEngine(), blind=False),
     "multi-fixed": lambda w: MultiBrain(stub_llm(), RuleEngine(), fixed=True),
     "dynamic": lambda w: DynamicBrain(stub_llm(), RuleEngine()),
+    "dynamic-words": lambda w: DynamicBrain(stub_llm(), RuleEngine(), strategist_words=True),
 }
 
 

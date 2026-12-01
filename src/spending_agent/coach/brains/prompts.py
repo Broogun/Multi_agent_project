@@ -28,7 +28,7 @@ ROLES = {
     "coach": "역할: 코치. 판단이 정한 것을 바탕으로 제안하고 유저에게 말하는 유일한 창구다. 판정을 바꾸지 못한다.",
     "analyst": "역할: 유저 이해(분석). 온보딩 질문 답(생활·고민·이유)과 코멘트를 사실 맥락과 의도 이름으로 정리한다. 판정하거나 유저에게 말하지 않는다.",
     "issue_judge": "역할: 쟁점 판단. 쟁점 또는 후보 하나만 맡아 거래·이유 이름·횟수·생활 사실로 판정한다. 유저의 원문은 보지 못하고 유저에게 말하지 않는다.",
-    "strategist": "역할: 전략가. 확정된 쟁점과 목표 부족분을 보고 현실적 대안(제안)과 목표안을 조합한다. 필요하면 공식 요금제 비교나 별도 검색 창을 연다. 유저에게 직접 말하지 않는다.",
+    "strategist": "역할: 전략가. 확정된 쟁점과 목표 부족분을 보고 현실적 제안과 목표안을 조합한다. 필요하면 공식 요금제 비교나 별도 검색 창을 연다. 유저에게 직접 말하지 않는다.",
 }
 
 # ---------------------------------------------------------------- 유저의 말을 읽는 일
@@ -234,19 +234,19 @@ STRATEGIST_ONBOARD = """온보딩 목표안을 만든다.
 - 지출을 조금 줄여도 닿기 어려우면 유저가 바꿀 수 있다고 한 범위 안에서 시점이나 금액을 조정한다. amount 는 정수(원), deadline 은 YYYY-MM-DD.
 JSON: {"goal_proposal": {"name": "이름", "amount": 1000000, "deadline": "YYYY-MM-DD"}, "plan_notes": "한 줄 요약"}"""
 
-STRATEGIST_REVIEW = f"""주간 전략을 짠다. 쟁점별 판단 결과(cases, newly_adopted)와 목표 부족분(forecast)을 보고 현실적 대안(proposals)을 조합한다.
-- proposals: 유저 부담을 줄이기 위해 평소 2개 이하를 권장하며 최대 {gates.MAX_PROPOSALS}개까지. **확정된 열린 쟁점(이번 주 새로 확정 채택한 후보 포함)에만** 한다. 잠정 쟁점·protected·resting 은 제안하지 않는다.
+STRATEGIST_REVIEW = f"""주간 제안을 짠다. 쟁점별 판단 결과(cases, newly_adopted)와 목표 부족분(forecast)을 보고 현실적 제안(proposals)을 조합한다.
+- proposals: 유저 부담을 줄이기 위해 평소 2개 이하를 권장하며 최대 {gates.MAX_PROPOSALS}개까지. **확정된 열린 쟁점(이번 주 새로 확정 채택한 후보 포함)에만** 한다. 잠정 쟁점·protected·resting 은 제안하지 않는다. 의도가 갈리는 용도는 문제인 의도에만 한다 (target 을 "용도 · 의도"로).
 - 이미 '인정'으로 판정된 정당한 이유에는 감축 제안(줄이기·끊기·바꾸기·상한 정하기)을 하지 않는다(업무 경비 성격이면 '경비 청구'만 가능).
-- action 은 {', '.join(gates.ACTIONS)} 중 하나. target 은 그 쟁점의 targets 에 있는 것을 그대로 쓴다. 해지는 실제 결제 이름이다.
-- strength 는 행동에 맞는 칸만: 줄이기 per_week, 상한 정하기·저축 늘리기 amount, 바꾸기 to, 목표 조정 deadline·amount. 나머지는 빈 사전.
+- action 은 {', '.join(gates.ACTIONS)} 중 하나. target 은 그 쟁점의 targets 에 있는 것을 그대로 쓴다. 해지는 실제 결제 이름(내역의 이름)이다.
+- strength 는 행동에 맞는 칸만: 줄이기 per_week(주 몇 번 줄일지), 상한 정하기·저축 늘리기 amount(월 원), 바꾸기 to, 목표 조정 deadline·amount. 나머지는 빈 사전.
 - 효과 금액을 말하려면 effect 도구로 계산한다. 통신비 비교가 필요하면 compare_plans 도구(본인 몫 확인 시), 사용자가 직접 볼 외부 링크가 필요하면 open_search_panel 도구를 쓴다 (검색 창 결과의 가격을 추정하지 않는다).
 JSON: {{"proposals": [{{"issue_id": "I1", "target": "대상", "action": "줄이기", "strength": {{"per_week": 1}}, "text": "유저에게 보일 문장"}}], "plan_notes": "한 줄 요약"}}"""
 
-STRATEGIST_MONTHLY = f"""월간 전략 재계획이다. 이번 달 목표 달성도(achievement), 한 달 쟁점 궤적(trajectory), 수락 후 지키지 못한 제안(follow_ups)을 보고 다음 달 전략을 다시 짠다.
-- 같은 방식으로 실패하거나 거절된 제안은 되풀이하지 말고, 강도를 낮추거나 다른 대안·목표 조정을 조합한다.
-- proposals: 유저 부담을 줄이기 위해 평소 2개 이하를 권장하며 최대 {gates.MAX_PROPOSALS}개까지. **확정된 열린 쟁점(이번 달 재오픈·새로 확정 채택 포함)에만** 한다. protected·resting 은 제안하지 않는다.
+STRATEGIST_MONTHLY = f"""월간 전략 재계획이다. 이번 달 목표 달성도(achievement), 한 달 쟁점 궤적(trajectory), 수락 후 지키지 못한 제안(follow_ups)을 보고 다음 달 제안을 다시 짠다.
+- 같은 방식으로 실패하거나 거절된 제안은 되풀이하지 말고, 강도를 낮추거나 다른 행동·목표 조정을 조합한다.
+- proposals: 유저 부담을 줄이기 위해 평소 2개 이하를 권장하며 최대 {gates.MAX_PROPOSALS}개까지. **확정된 열린 쟁점(이번 달 재오픈·새로 확정 채택 포함)에만** 한다. protected·resting 은 제안하지 않는다. 의도가 갈리는 용도는 문제인 의도에만 한다 (target 을 "용도 · 의도"로).
 - 이미 '인정'으로 판정된 정당한 이유에는 감축 제안(줄이기·끊기·바꾸기·상한 정하기)을 하지 않는다(업무 경비 성격이면 '경비 청구'만 가능).
-- action 은 {', '.join(gates.ACTIONS)} 중 하나. target 은 그 쟁점의 targets 에 있는 것을 그대로 쓴다. strength 규칙과 effect·goal_plan·compare_plans·open_search_panel 도구 규칙은 주간과 같다.
+- action 은 {', '.join(gates.ACTIONS)} 중 하나. target 은 그 쟁점의 targets 에 있는 것을 그대로 쓴다. strength 규칙(줄이기 per_week 주 몇 번 줄일지, 상한 정하기·저축 늘리기 amount 월 원, 바꾸기 to, 목표 조정 deadline·amount)과 effect·goal_plan·compare_plans·open_search_panel 도구 규칙은 주간과 같다.
 JSON: {{"proposals": [{{"issue_id": "I1", "target": "대상", "action": "줄이기", "strength": {{"per_week": 1}}, "text": "유저에게 보일 문장"}}], "plan_notes": "다음 달 전략 한 줄 요약"}}"""
 
 COACH_DYNAMIC_ONBOARD = f"""온보딩 보고서 메시지를 쓴다.
