@@ -205,6 +205,26 @@ def resolution(seeds: int, factor: float = 1.0) -> dict:
     return {"now": now / n, "two_weeks_rule": old / n, "median_week": st.median(when) if when else None, "n": n}
 
 
+def false_solved(seeds: int) -> dict:
+    """새 페르소나 N1~N3 를 제안 없이(모두 보류) 8주 돌릴 때 쟁점마다 한 번이라도 잘못 '해결'이 된 비율 (docs/11 §11 점검 3)."""
+    from .run import simulate
+    from .score import Scorer, ratio
+    issues = {"n": 0, "of": 0}
+    entries = {"n": 0, "of": 0}
+    runs = skipped = 0
+    for pid in W.personas():
+        for seed in range(1, seeds + 1):
+            try:
+                got = Scorer(simulate(pid, persona={**W.load(pid), "seed": seed}, react=False)).solved()
+            except ValueError:                               # 이 난수에서는 잔액이 음수가 된다 (정합성 검사)
+                skipped += 1
+                continue
+            runs += 1
+            issues = ratio(issues["n"] + got["ever_wrong"]["n"], issues["of"] + got["ever_wrong"]["of"])
+            entries = ratio(entries["n"] + got["wrong"]["n"], entries["of"] + got["wrong"]["of"])
+    return {"issues": issues, "entries": entries, "runs": runs, "skipped": skipped}
+
+
 def spikes() -> dict:
     """개입이 없는 세계에서 '지출 급증' 후보가 얼마나 나오나: 한 주 1.5배 규칙과 2주 연속 규칙."""
     one = two = n = 0
@@ -247,6 +267,9 @@ def main(argv: list[str] | None = None) -> None:
         r = resolution(a.seeds, factor)
         print(f"[해결 판정, 8주 동안 매주] {name}: 지금 규칙 {r['now']:.0%} (중앙 {r['median_week']}주차), "
               f"처음 안(2주 연속 25%) {r['two_weeks_rule']:.0%} (n={r['n']})")
+    w = false_solved(min(a.seeds, 20))
+    print(f"[잘못된 해결, N1~N3 × 난수 {min(a.seeds, 20)}가지, 제안 없음] 쟁점 {w['issues']['n']}/{w['issues']['of']}, "
+          f"해결로 찍힌 것 중 {w['entries']['n']}/{w['entries']['of']} (실행 {w['runs']}, 잔액이 음수라 뺀 것 {w['skipped']})")
     s = spikes()
     print(f"[급증 후보, 개입 없음] 한 주 규칙 {s['one_week']}건, 2주 연속 규칙 {s['two_weeks']}건 (용도·주 {s['weeks']}개 중)")
     for known in (True, False):

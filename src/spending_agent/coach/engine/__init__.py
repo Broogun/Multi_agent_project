@@ -37,6 +37,10 @@ class Engine(Protocol):
         """열린 쟁점마다 이번 상태 (유지·해결). 추가·종료는 판단 구간이 정한 뒤 service 가 적는다."""
         ...
 
+    def readings(self, view: View) -> dict[str, dict]:
+        """종료되지 않은 쟁점마다 이번 값과 기준 {value, base}. 상태는 없다 (상태를 스스로 정하는 조건에서 쓴다)."""
+        ...
+
     def unknown(self, view: View) -> list[str]:
         """아직 모르는 것 (온보딩 보고서)."""
         ...
@@ -91,6 +95,9 @@ class NullEngine:
     def ledger(self, view: View, kind: str) -> list[LedgerEntry]:
         return [LedgerEntry(issue_id=i["issue_id"], feedback_at=view.cutoff, status="유지", direction="그대로",
                             value=None, base=None, close_reason=None) for i in view.open_issues()]
+
+    def readings(self, view: View) -> dict[str, dict]:
+        return {i["issue_id"]: {"value": None, "base": None} for i in view.open_issues()}
 
     def unknown(self, view: View) -> list[str]:
         return []

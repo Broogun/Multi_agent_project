@@ -26,6 +26,9 @@ class RuleEngine:
     def ledger(self, view: View, kind: str) -> list[LedgerEntry]:
         return ledger.entries(view)
 
+    def readings(self, view: View) -> dict[str, dict]:
+        return ledger.readings(view)
+
     def unknown(self, view: View) -> list[str]:
         return questions.unknown(view)
 

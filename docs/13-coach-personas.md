@@ -65,6 +65,6 @@ uv run python -m spending_agent.coach.sim.measure              # 계산 규칙 �
 
 ## 5. 한계
 - 유저 시뮬레이터의 확인 화면 답은 아직 늘 "맞아요"다 (B4).
-- 세 세계 비교와 채점은 아직 없다 (B8).
+- 세 세계 비교와 채점은 `sim/score.py` ([리포트](reports/261201-0043-c-coach-compare.md)). 믿음 전파를 볼 때만 심는 틀린 맥락은 파일의 `[[planted]]`다. 시뮬레이터가 쓰는 것은 `[onboarding.hints]`(보기에서 같은 뜻으로 볼 말), `[[onboarding.usage]]`(정기결제를 얼마나 쓰나), 채점이 쓰는 것은 `[comment.bare]`(산 물건뿐이라 이유를 알 수 없는 글)다.
 - 금액·빈도·작성률에 통계 근거가 없다. 현실보다 규칙적이다.
 - 세 명의 이야기는 정답을 아는 판단으로만 확인했다. 실제 LLM이 해낼 수 있는지는 B8에서 본다.

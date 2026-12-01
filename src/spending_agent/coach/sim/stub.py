@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 
 from ...baseline.llm import ScriptedLLM, Step
-from ..engine.candidates import REPEAT, SEP
+from ..engine.candidates import REPEAT
 
 ASK_MIN = 2                  # 같은 이유가 이만큼이면 인정하지 않는다 (규칙일 뿐이다)
 
@@ -28,13 +28,15 @@ def role_of(system: str) -> str:
 
 
 def label(d: dict) -> dict:
-    out, names = [], list(d["known_reasons"])
-    for c in d["comments"]:
-        name = next((n for n in names if n in c["text"] or c["text"] in n), None) or c["text"].split()[0][:12]
-        if name not in names:
-            names.append(name)
-        out.append({"comment_id": c["comment_id"], "purpose": c["use"], "reason": name})
-    return {"labels": out, "contexts": []}
+    groups = []
+    for u in d["uses"]:
+        names = {x["name"]: x["n"] for x in u["intents"]}
+        for c in u["comments"]:
+            name = next((n for n in names if n in c["text"] or c["text"] in n), None)
+            if name is None:
+                names[name := c["text"].split()[0][:12]] = None
+            groups.append({"use": u["use"], "n": names[name], "name": None if names[name] else name, "comment_ids": [c["comment_id"]]})
+    return {"groups": groups, "contexts": []}
 
 
 def questions(d: dict) -> dict:
@@ -50,26 +52,50 @@ def statements(d: dict) -> dict:
 
 
 # ---------------------------------------------------------------- 판단
-def judge(d: dict, reasons: dict | None = None) -> dict:
+def judge(d: dict) -> dict:
     """후보를 채택하고, 근거가 있으면 확정하고, 코드가 세어 준 횟수로 이유를 판정한다."""
     adopt = [{"candidate_id": c["candidate_id"], "certainty": "잠정"} for c in d["candidates"] if not c["protected"]]
-    confirm = [i["issue_id"] for i in d["issues"] if i["certainty"] == "잠정" and i["can_confirm"] and i["now"] and i["now"]["status"] == "유지"]
-    verdicts = []
-    for i in d["issues"]:
-        use, sep, reason = i["target"].partition(SEP)
-        for p in d["patterns"]:
-            if p["use"] == use:
-                verdicts += [{"issue_id": i["issue_id"], "reason": r["reason"], "verdict": "인정 안 함" if r["count"] > ASK_MIN else "보류",
-                              "evidence": r["comment_ids"]} for r in p["reasons"] if r["comment_ids"] and (not sep or r["reason"] == reason)]
-    helped = {p["issue_id"] for p in d["proposals"] if p["decision"] == "수락"}
-    close = [{"issue_id": i["issue_id"], "reason": "제안 없이 줄었다"} for i in d["issues"]
+    confirm = [i["issue_id"] for i in d["cases"] if i["certainty"] == "잠정" and i["can_confirm"] and i["now"] and i["now"]["status"] == "유지"]
+    verdicts = [{"issue_id": i["issue_id"], "reason": r["reason"], "verdict": "인정 안 함" if r["count"] > ASK_MIN else "보류", "evidence": r["comment_ids"]}
+                for i in d["cases"] for r in i.get("intents", []) if r["comment_ids"]]
+    helped = {p["issue_id"] for i in d["cases"] for p in i["promises"] if p["decision"] == "수락"}
+    close = [{"issue_id": i["issue_id"], "reason": "제안 없이 줄었다"} for i in d["cases"]
              if i["now"] and i["now"]["status"] == "해결" and i["issue_id"] not in helped]          # 저절로 끝난 것은 성과로 세지 않는다
     return {"adopt": adopt, "confirm": confirm, "close": close, "verdicts": verdicts}
 
 
+def promised(d: dict) -> list[dict]:
+    """지난 제안 모두 (쟁점 안의 것과 밖의 것)."""
+    return [*(p for i in d["cases"] for p in i["promises"]), *d["proposals"]]
+
+
+def own(d: dict) -> dict:
+    """상태도 스스로 정하는 조건: 이번 주 값만 보고 정한다 (코드와 다를 수 있다)."""
+    states = []
+    for i in d["cases"]:
+        v, b = (i["now"] or {}).get("value"), (i["now"] or {}).get("base")
+        low, high = bool(b) and v is not None and v <= 0.75 * b, bool(b) and v is not None and v >= 1.25 * b
+        if i["before"] == "해결":
+            states += [{"issue_id": i["issue_id"], "status": "유지", "direction": "나빠짐"}] if high else []
+        elif low and i["before"] == "유지":
+            states.append({"issue_id": i["issue_id"], "status": "해결", "direction": None})
+        else:
+            states.append({"issue_id": i["issue_id"], "status": "유지", "direction": "좋아짐" if low else "나빠짐" if high else "그대로"})
+    return {"states": states, "kept": [{"proposal_id": p["proposal_id"], "state": "지킴"} for p in promised(d) if p["decision"] == "수락"], "tone_level": 1}
+
+
+def with_own(d: dict, got: dict) -> dict:
+    """자기가 정한 상태로 바꾼 자료 (나머지 규칙은 조건마다 같다)."""
+    state, kept = {x["issue_id"]: x for x in got["states"]}, {x["proposal_id"]: x["state"] for x in got["kept"]}
+    mark = lambda ps: [{**p, "state": kept[p["proposal_id"]]} if p["proposal_id"] in kept else p for p in ps]
+    return {**d, "cases": [{**i, "now": {**i["now"], **state[i["issue_id"]]}, "promises": mark(i["promises"])} for i in d["cases"] if i["issue_id"] in state],
+            "proposals": mark(d["proposals"]), "tone": {"name": ""},
+            "resting": [*d["resting"], *(p["target"] for p in promised(d) if kept.get(p["proposal_id"]) in ("지킴", "아직 모름"))]}
+
+
 def propose(d: dict, confirmed: set[str]) -> list[dict]:
     rest, out = " ".join(d["resting"]), []
-    for i in d["issues"]:
+    for i in d["cases"]:
         if i["issue_id"] not in confirmed or i["protected"] or not i["now"] or i["now"]["status"] != "유지" or i["target"] in rest:
             continue
         if i["type"] in ("습관 지출", "지출 급증", REPEAT):
@@ -82,13 +108,13 @@ def propose(d: dict, confirmed: set[str]) -> list[dict]:
 
 def speak(d: dict) -> dict:
     tone = (d.get("tone") or {}).get("name", "")
-    broken = [f for f in d.get("follow_ups", []) if f["state"] in ("안 지킴", "일부 지킴")]
+    broken = [p for p in promised(d) if p.get("state") in ("안 지킴", "일부 지킴")]
     words = [f"이번 점검이에요. ({tone})"] + [f"{f['target']} 제안은 {f['state']}이에요." for f in broken]
     f = d.get("forecast")
     if f:
         words.append(f"이번 달은 {f['expected']:,}원쯤 남을 것 같아요.")
     asks = [{"target": i["target"], "text": f"{i['target']}은(는) 요즘 어떤 때 쓰세요?", "options": ["일 때문에", "귀찮아서"], "multi": True}
-            for i in d["issues"] if i["certainty"] == "잠정" and not i["can_confirm"]][:2]
+            for i in d["cases"] if i["certainty"] == "잠정" and not i["can_confirm"]][:2]
     return {"questions": asks, "addressed": [f["proposal_id"] for f in broken], "message": " ".join(words)}
 
 
@@ -115,8 +141,12 @@ def policy(system: str, transcript: list[dict], tools: list[dict]) -> Step:
         out = {"goal_proposal": goal(d), "message": "3개월 내역을 확인했어요.", "next": "user", **(judge(d) if role == "single" else {})}
         out |= {"confirm": [], "verdicts": []} if role == "single" else {}
     else:
-        mine = judge(d) if role == "single" else {}
-        sure = {i["issue_id"] for i in d["issues"] if i["certainty"] == "확정"} | set((mine or d["judged"])["confirm"])
+        extra = {}
+        if "levels" in (d.get("tone") or {}):
+            extra = own(d)
+            d = with_own(d, extra)
+        mine = {**judge(d), **extra} if role == "single" else {}
+        sure = {i["issue_id"] for i in d["cases"] if i["certainty"] == "확정"} | set((mine or d["judged"])["confirm"])
         out = {**mine, **speak(d), "proposals": propose(d, sure), "next": "user"}
     return Step(text=json.dumps(out, ensure_ascii=False))
 

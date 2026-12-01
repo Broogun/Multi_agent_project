@@ -5,6 +5,7 @@
 - 해지: 다음 예정일이 지나도록 결제가 없으면 지킴, 결제됐으면 안 지킴.
 - 줄이기·끊기: 수락 전 주당 횟수와 수락 뒤(2주 이상, 최근 4주까지) 주당 횟수를 비교한다. 줄이기로 한 만큼의 70% 이상이면 지킴,
   30% 미만이면 안 지킴. 최근 4주로 보는 것은 지키다가 되돌아간 것도 보려는 것이다. "용도 · 이유"는 이유를 단 코멘트만 센다.
+  이때 그 용도의 횟수도 줄지 않았으면 아직 모름이다: 이유 이름이 바뀌었거나 코멘트를 안 달아서 안 보이는 것일 수 있다.
 - 상한 정하기: 그달에 상한을 넘으면 안 지킴, 그달이 끝났는데 안 넘었으면 지킴.
 - 경비 청구: 같은 용도의 환급이 들어오면 지킴, 45일이 지나도 없으면 안 지킴.
 - 나머지(바꾸기·저축 늘리기·목표 조정)는 거래로 확인하지 않는다 (아직 모름).
@@ -19,7 +20,7 @@ from .candidates import SEP
 from .effects import RECENT, matcher, usual
 from .facts import is_active
 from .flows import DAY, between, flow, is_purchase, month_end, spend_of, use_of
-from .patterns import WEEK, today_of, variable_rows
+from .patterns import WEEK, connected_on, today_of, variable_rows
 
 KEPT, PARTLY, BROKEN, UNKNOWN = "지킴", "일부 지킴", "안 지킴", "아직 모름"
 STATES = (KEPT, PARTLY, BROKEN, UNKNOWN)
@@ -60,7 +61,19 @@ def _less(p: Proposal, view: View, since: dt.date) -> dict:
         return _result(UNKNOWN, "수락 전 횟수를 알 수 없음")
     got = (before - after) / want
     calc = f"주 {before:.1f}번 → {after:.1f}번 (줄이기로 한 것 주 {want:.1f}번)"
+    if SEP in p["target"] and got >= NONE:
+        use = p["target"].partition(SEP)[0]
+        first = max(connected_on(view), since - (RECENT - 1) * DAY)             # 이유의 수락 전 횟수를 센 기간과 같게
+        all_before, all_after = _per_week(view, use, first, since), _per_week(view, use, start, today)
+        if (all_before - all_after) / want < NONE:
+            return _result(UNKNOWN, f"{calc}, 그런데 {use} 전체는 주 {all_before:.1f}번 → {all_after:.1f}번")
     return _result(KEPT if got >= FULL else BROKEN if got < NONE else PARTLY, calc)
+
+
+def _per_week(view: View, use: str, start: dt.date, end: dt.date) -> float:
+    """그 용도의 주당 횟수."""
+    rows = [r for r in between(variable_rows(view), start, end) if use_of(r) == use and is_purchase(r)]
+    return len(rows) * WEEK / ((end - start).days + 1)
 
 
 def _cap(p: Proposal, view: View, since: dt.date) -> dict:

@@ -11,7 +11,7 @@ from . import Draft, gates, prompts, sight, toolbox
 from .loop import Meter, talk
 
 LABEL_BATCH = 40
-DRAFT_KEYS = ("adopt", "confirm", "close", "verdicts", "proposals", "questions", "contexts", "relabels", "addressed")
+DRAFT_KEYS = ("adopt", "confirm", "close", "verdicts", "proposals", "questions", "contexts", "relabels", "addressed", "states", "kept", "tone_level")
 
 
 def to_draft(data: dict, **more) -> Draft:
@@ -52,15 +52,12 @@ class Reader:
 
     def label(self, view: View, comments: list[Comment], known_reasons: list[str]) -> list[ReasonLabel]:
         self.start(view.cutoff)
-        out, names, self._at, self._contexts = [], list(known_reasons), view.cutoff, []
+        out, known, self._at, self._contexts = [], sight.intents(view), view.cutoff, []
         for n in range(0, len(comments), LABEL_BATCH):
             part = comments[n:n + LABEL_BATCH]
-            data = {"today": view.today, "known_reasons": names, "comments": sight.comments(view, part, amount=False),
-                    "contexts": sight.contexts(view, names_only=False)}
+            data = {"today": view.today, "uses": sight.by_use(view, part, known), "contexts": sight.contexts(view, names_only=False)}
             got = self._ask("코멘트 읽기", prompts.LABEL, data)
-            labels = [x for x in got.get("labels") or [] if isinstance(x, dict)] if isinstance(got.get("labels"), list) else []
-            names = sorted({*names, *(str(x["reason"]) for x in labels if x.get("reason"))})     # 다음 묶음에서도 같은 이름을 쓰게
-            out += labels
+            out += gates.grouped(got.get("groups"), view, part, known)                  # 새 의도는 known 에 더해 다음 묶음에서도 고르게 한다
             self._contexts += got["contexts"] if isinstance(got.get("contexts"), list) else []
         return out                                                  # type: ignore[return-value]
 
@@ -73,8 +70,10 @@ class Reader:
 class SingleBrain:
     name = "single"
 
-    def __init__(self, llm: LLM, engine: Engine):
-        self.llm, self.engine = llm, engine
+    def __init__(self, llm: LLM, engine: Engine, own_states: bool = False):
+        self.llm, self.engine, self.own_states = llm, engine, own_states
+        if own_states:
+            self.name = "single-own"                                # 상태·이행·말투도 스스로 정하는 조건 (docs/12 §4.2 ①)
         self.reader = Reader(llm, sight.SINGLE)
         self.question_options, self.confirm_statements, self.label = self.reader.question_options, self.reader.confirm_statements, self.reader.label
         self._talk: list[dict] = []
@@ -86,7 +85,7 @@ class SingleBrain:
 
     def review(self, board: Board, problems: list[str]) -> Draft:
         self.reader.start(board.view.cutoff)
-        return self._judge(board, problems, board.kind, prompts.SINGLE_REVIEW)
+        return self._judge(board, problems, board.kind, prompts.SINGLE_OWN if board.own_states else prompts.SINGLE_REVIEW)
 
     def _judge(self, board: Board, problems: list[str], name: str, how: str) -> Draft:
         if problems:
@@ -94,7 +93,7 @@ class SingleBrain:
         else:
             data = sight.for_single(board)
             self._talk, self._seen = [{"role": "user", "text": prompts.task(name, how, data)}], []
-        got = talk(self.llm, sight.SINGLE, prompts.system(sight.SINGLE), self._talk,
+        got = talk(self.llm, sight.SINGLE, prompts.system(sight.SINGLE, board.own_states), self._talk,
                    toolbox.build(sight.SINGLE, board, self.engine), self.reader.meter, self._seen)
         d = to_draft(got, seen=list(self._seen))
         have = {(x.get("ref"), x.get("text")) for x in d.contexts if isinstance(x, dict)} if isinstance(d.contexts, list) else set()

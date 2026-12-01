@@ -171,6 +171,17 @@ def entries(view: View) -> list[LedgerEntry]:
     return out
 
 
+def readings(view: View) -> dict[str, dict]:
+    """종료되지 않은 쟁점마다 이번 값과 기준 (상태 없이)."""
+    rows, out = variable_rows(view), {}
+    for i in view.issues:
+        last = view.status_of(i["issue_id"])
+        if last is None or last["status"] != "종료":
+            e = state(i, view, rows)
+            out[i["issue_id"]] = {"value": e["value"], "base": e["base"]}
+    return out
+
+
 def trajectory(view: View) -> dict | None:
     """이번 달 쟁점 궤적: 쟁점마다 피드백 날짜와 상태·방향·값."""
     ym = view.today[:7]

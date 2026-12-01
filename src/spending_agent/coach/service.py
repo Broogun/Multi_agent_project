@@ -17,6 +17,7 @@ from collections.abc import Callable, Iterable
 from . import schedule
 from .brains import Brain, Draft, gates
 from .engine import Engine
+from .engine.candidates import REPEAT_MIN
 from .store import Store
 from .types import (
     DECISIONS,
@@ -249,9 +250,12 @@ class CoachService:
                       new_comments=new, since=reports[-1]["feedback_at"] if reports else None)
         board.follow_ups = self.engine.follow_ups(view)
         board.tone = self.engine.tone(view, board.ledger, board.follow_ups)
+        if getattr(self.brain, "own_states", False):                        # 비교 조건 ①: 값만 주고 상태는 판단 구간이 정한다
+            board.own_states, board.readings = True, self.engine.readings(view)
         if kind == "monthly":
             board.achievement = self.engine.achievement(view)
-            board.trajectory = self.engine.trajectory(dataclasses.replace(view, ledger=(*view.ledger, *board.ledger)))
+            board.trajectory = self.engine.trajectory(view if board.own_states else
+                                                      dataclasses.replace(view, ledger=(*view.ledger, *board.ledger)))
         # 5~7. 판단 → 게이트 → 저장
         return self._save(board, self._judge(self.brain.review, board), labels)
 
@@ -278,7 +282,7 @@ class CoachService:
 
     # ================================================================ 판단·저장
     def _judge(self, call: Callable[[Board, list[str]], Draft], board: Board) -> Draft:
-        """게이트를 통과하지 못하면 이유를 알려 한 번 되돌리고, 그래도 안 되면 고정 문구로 낸다."""
+        """게이트를 통과하지 못하면 이유를 알려 한 번 되돌린다. 그래도 안 되면 문제 있는 것만 빼고, 쟁점·판정까지 틀렸으면 고정 문구로 낸다."""
         problems: list[str] = []
         tried: list[list[str]] = []
         draft = Draft()
@@ -289,12 +293,16 @@ class CoachService:
                 draft.meta = {**draft.meta, "gate": tried}
                 return draft
             tried.append(problems)
-        out = gates.safe(draft)
+        out = gates.trim(draft, board)
         out.meta["gate"] = tried
         return out
 
     def _save(self, board: Board, d: Draft, labels: list[ReasonLabel], phase: str | None = None) -> Report:
         """한 번의 피드백을 통째로 저장한다. 같은 시점의 리포트가 이미 있으면 DB 가 막는다."""
+        code = {}
+        if board.own_states:                                                # 계산 코드가 정했을 것은 채점하려고 따로 남긴다
+            code = {"code": {"ledger": board.ledger, "follow_ups": board.follow_ups, "tone": board.tone}}
+            board = board if d.meta.get("safe") else gates.with_own_states(d, board)      # 안전 문구면 계산 코드의 상태로 남는다
         at, view = board.view.cutoff, board.view
         heads = {i["issue_id"]: i for i in view.issues}
         with self.store.transaction():
@@ -347,7 +355,8 @@ class CoachService:
                 "forecast": board.forecast, "achievement": board.achievement, "trajectory": board.trajectory,
                 "follow_ups": board.follow_ups, "addressed": list(d.addressed), "tone": board.tone,
                 "verdicts": verdicts, "proposals": proposals, "questions": asked, "message": d.message,     # type: ignore[typeddict-item]
-                "meta": {"brain": self.brain.name, **d.meta},
+                "meta": {"brain": self.brain.name, "candidates": [[c["type"], c["target"]] for c in board.candidates],
+                         "repeats": [[p["use"], x["reason"]] for p in board.patterns for x in p.get("reasons", []) if x["count"] >= REPEAT_MIN], **code, **d.meta},
             }
             self.store.add_report(report)
             if phase:

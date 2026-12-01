@@ -8,7 +8,7 @@ import pathlib
 import pytest
 
 from spending_agent.coach import schedule
-from spending_agent.coach.brains import Draft, EmptyBrain, gates
+from spending_agent.coach.brains import Draft, EmptyBrain
 from spending_agent.coach.engine import NullEngine
 from spending_agent.coach.service import UNKNOWN, CoachService, FlowError
 from spending_agent.coach.sim.legacy import load
@@ -371,7 +371,7 @@ def test_gate_returns_once_then_falls_back_to_safe_message():
     b = Brain(onboarding=Draft(message="m", adopt=[adopt()]), reviews=[bad, bad])
     r = live(b).weekly(SUN)
     assert b.problems[-1] == ["잠정 쟁점에는 제안하지 않는다 I1"]            # 되돌린 이유를 알려 준다
-    assert r["message"] == gates.SAFE_MESSAGE and not r["proposals"] and r["meta"]["safe"] and len(r["meta"]["gate"]) == 2
+    assert r["message"] == "m" and not r["proposals"] and r["meta"]["trimmed"] == ["배달 줄이기"] and len(r["meta"]["gate"]) == 2
     assert [i["status"] for i in r["issues"]] == ["유지"]                   # 장부는 계산 코드의 상태로 남는다
 
 
@@ -409,14 +409,14 @@ def test_proposal_on_confirmed_issue_is_saved_and_reactable():
 ])
 def test_gate_blocks(draft, why):
     r = live(Brain(onboarding=draft)).store.reports()[0]
-    assert r["meta"].get("safe") and any(why in x for x in r["meta"]["gate"][0])
+    assert (r["meta"].get("safe") or r["meta"].get("trimmed")) and any(why in x for x in r["meta"]["gate"][0])
 
 
 def test_verdict_needs_what_the_user_said():
     def verdict(evidence):
         return lambda board: Draft(message="m", verdicts=[{"issue_id": "I1", "reason": "비", "verdict": "인정", "evidence": evidence}])
 
-    sv = live(Brain(onboarding=Draft(message="m", adopt=[adopt()]),
+    sv = live(Brain(onboarding=Draft(message="m", adopt=[{**adopt(), "target": "식비"}]),
                     reviews=[verdict(["H1"]), verdict(["H1"]), verdict(["C1", "T1"])]))
     sv.add_day([row("T1", "2026-12-02")], "2026-12-02T21:00:00")
     sv.comment("T1", "비와서", "2026-12-06T21:30:00")

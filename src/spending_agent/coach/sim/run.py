@@ -35,8 +35,11 @@ class Run:
     service: CoachService
     reports: list[Report]
     world: W.World                                    # 마지막 세계 (수락한 제안이 반영됨)
+    base: W.World                                     # 개입이 없는 세계
     accepted: list[dict] = field(default_factory=list)  # {response, day, strength, proposal_id}
     reactions: list[dict] = field(default_factory=list)
+    comments: bool = True                             # 유저가 코멘트를 다나
+    planted: list[dict] = field(default_factory=list)   # 온보딩 뒤에 심은 틀린 믿음
 
 
 def _same_past(old: W.World, new: W.World, day: dt.date) -> None:
@@ -49,7 +52,9 @@ def _same_past(old: W.World, new: W.World, day: dt.date) -> None:
 
 
 def simulate(pid: str, make_brain: Callable[[W.World], Brain] = Oracle, engine: Engine | None = None, store: Store | None = None,
-             until: dt.date | None = None, persona: dict | None = None, react: bool = True) -> Run:
+             until: dt.date | None = None, persona: dict | None = None, react: bool = True, comments: bool = True,
+             plant: bool = False) -> Run:
+    """react=False 는 제안을 모두 보류, comments=False 는 코멘트를 달지 않는 유저, plant=True 는 온보딩 뒤에 틀린 믿음을 하나 심는다."""
     p = persona or W.load(pid)
     world = W.build(p)
     brain, user = make_brain(world), User(world)
@@ -63,12 +68,17 @@ def simulate(pid: str, make_brain: Callable[[W.World], Brain] = Oracle, engine: 
     first = sv.onboarding(at.isoformat())
     saved = sum(a["balance"] for a in world.accounts if a["kind"] == "적금")
     sv.set_goal(at=(at + dt.timedelta(minutes=1)).isoformat(), **user.goal(first["goal_proposal"], saved))
-    run = Run(pid, sv, [first], world)
+    run = Run(pid, sv, [first], world, world, comments=comments)
+    for x in p.get("planted", []) if plant else []:          # 유저 이해가 다듬은 맥락처럼 들어간다 (모든 역할이 본다)
+        sv.store.add_context({"context_id": sv.store.next_id("contexts", "X"), "text": x["text"], "start": p["d0"].isoformat(), "end": None,
+                              "source": "comment", "ref": "", "certainty": "추정",
+                              "created_at": (at + dt.timedelta(minutes=2)).isoformat()})
+        run.planted.append(x)
 
     day, last = p["d0"], min(until or world.end, world.end - W.DAY)
     while day <= last:
         cutoff = schedule.cutoff_on(day)
-        today = [c for c in world.comments if c[0][:10] == day.isoformat()]
+        today = [c for c in world.comments if comments and c[0][:10] == day.isoformat()]
         sv.add_day(world.days[day.isoformat()], cutoff)   # 하루 한 번 들어온다. 그 뒤(밤) 거래는 일어난 시각에 보인다
         for c in (c for c in today if c[0] < cutoff):     # 그 전에 쓴 것은 지난 거래의 코멘트
             sv.comment(c[1], c[2], c[0])
@@ -92,7 +102,7 @@ def simulate(pid: str, make_brain: Callable[[W.World], Brain] = Oracle, engine: 
                 user.w = fresh
                 if isinstance(brain, Oracle):
                     brain.w = fresh
-        for c in sorted(c for c in world.comments if c[0][:10] == day.isoformat() and c[0] >= cutoff):
+        for c in sorted(c for c in world.comments if comments and c[0][:10] == day.isoformat() and c[0] >= cutoff):
             sv.comment(c[1], c[2], c[0])
         day += W.DAY
     return run
@@ -100,8 +110,10 @@ def simulate(pid: str, make_brain: Callable[[W.World], Brain] = Oracle, engine: 
 
 BRAINS: dict[str, Callable[[W.World], Brain]] = {
     "oracle": Oracle,
+    "single-own": lambda w: SingleBrain(stub_llm(), RuleEngine(), own_states=True),
     "single": lambda w: SingleBrain(stub_llm(), RuleEngine()),
     "multi": lambda w: MultiBrain(stub_llm(), RuleEngine()),
+    "multi-open": lambda w: MultiBrain(stub_llm(), RuleEngine(), blind=False),
 }
 
 

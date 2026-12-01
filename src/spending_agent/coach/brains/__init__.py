@@ -2,6 +2,7 @@
 
 약속(Brain)만 지키면 service 가 그대로 부른다. 입력(Board)·게이트·저장은 구조와 상관없이 같다.
 싱글(single.py)과 멀티(multi.py)가 있고, 흐름만 볼 때는 빈 구현(EmptyBrain)을 쓴다.
+own_states 가 참인 구현은 상태·이행·말투를 코드 대신 스스로 정한다 (비교 조건 ①).
 """
 from __future__ import annotations
 
@@ -26,6 +27,10 @@ class Draft:
     addressed: list[str] = field(default_factory=list)    # 메시지에서 짚은, 안 지킨 제안의 ID
     seen: list = field(default_factory=list)              # 이번에 부른 도구의 결과 (숫자 검증에 쓴다. LLM 이 쓰는 칸이 아니다)
     goal_proposal: dict | None = None                     # 온보딩 목표안 {name, amount, deadline}
+    # 상태를 스스로 정하는 조건(board.own_states)에서만 쓴다. 다른 조건에서 내면 버려진다
+    states: list[dict] | None = None                      # 쟁점 상태 {issue_id, status, direction}
+    kept: list[dict] | None = None                        # 수락한 제안의 이행 {proposal_id, state}
+    tone_level: int | None = None                         # 말투 단계 1~3
     message: str = ""
     meta: dict = field(default_factory=dict)
 

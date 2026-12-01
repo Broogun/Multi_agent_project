@@ -234,6 +234,9 @@ class Board:
     follow_ups: list[dict] = field(default_factory=list)    # 수락한 제안의 이행 (코드)
     tone: dict | None = None                                # 말투 단계 (코드)
     new_comments: list[Comment] = field(default_factory=list)   # 지난 피드백 뒤에 쓴 코멘트
+    # 판단 구간이 상태·이행·말투를 스스로 정하는 조건 (docs/12 §4.2 ①). 이때 ledger·follow_ups·tone 은 보여 주지 않고 값만 준다
+    own_states: bool = False
+    readings: dict[str, dict] = field(default_factory=dict)     # 쟁점 ID → {value, base} (해결된 것도)
 
     def open_ids(self) -> set[str]:
         """판단이 다룰 수 있는 쟁점: 열린 것과 이번에 계산 코드가 되살린 것."""

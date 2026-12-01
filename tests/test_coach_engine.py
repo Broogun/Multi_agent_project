@@ -258,6 +258,26 @@ def test_new_subscription_and_big_spend_without_reason():
     assert (C.BIG, "2026-12-09 병원") not in live_candidates([row("2026-12-09", -150_000, "병원", "병원")])
 
 
+def test_a_missed_payment_candidate_is_shown_for_four_weeks():
+    """결제 한 번에서 나온 후보는 그 주에 고르지 않아도 다음 달 결제 전까지 남는다."""
+    new, big = row("2026-12-08", -4900, "구독", "웹툰"), row("2026-12-09", -150_000, "쇼핑", "옷집")
+    for at, shown in (("2026-12-13", True), ("2026-12-27", True), ("2027-01-03", True), ("2027-01-10", False)):
+        got = live_candidates([new, big], at=f"{at}T21:00:00")
+        assert ((C.NEW, "웹툰") in got) == ((C.BIG, "2026-12-09 옷집") in got) == shown, at
+    assert (C.NEW, "웹툰") not in live_candidates([new, row("2027-01-08", -4900, "구독", "웹툰")], at="2027-01-10T21:00:00")   # 두 번째부터는 새 결제가 아니다
+    assert (C.BIG, "2026-12-09 옷집") not in live_candidates([big], [(big, "출근 구두")], at="2026-12-27T21:00:00")            # 이유를 적으면 빠진다
+    rise = row("2026-12-15", -12_900, "OTT", "영상")
+    hist = HIST + monthly([15, 15, 15])
+    assert (C.PRICE, "영상") in live_candidates([rise], at="2026-12-20T21:00:00", hist=hist)
+    assert (C.PRICE, "영상") in live_candidates([rise], at="2027-01-10T21:00:00", hist=hist)
+    assert (C.NEW, "영상") not in live_candidates([rise], at="2026-12-20T21:00:00", hist=hist)
+
+
+def test_payments_before_the_connection_are_not_new():
+    old = row("2026-11-25", -4900, "구독", "웹툰")
+    assert (C.NEW, "웹툰") not in live_candidates([], at="2026-12-06T21:00:00", hist=[*HIST, old])
+
+
 def test_known_issue_is_not_proposed_again():
     new = row("2026-12-08", -4900, "구독", "웹툰")
     assert (C.NEW, "웹툰") not in live_candidates([new], issues=[(C.NEW, "웹툰", "2026-12-06")])
@@ -507,12 +527,14 @@ def test_quitting_means_all_of_it():
 def test_reason_proposals_count_only_that_reason():
     """수락 앞 운영 기간(2주)의 늦잠과 비교한다. 비 오는 날은 세지 않는다."""
     late = [row(f"2026-12-{d:02d}", -9000, "택시", "택시") for d in (1, 3, 8, 10, 12)]                # 앞 13일에 5번 = 주 2.7
-    rain = [row(f"2026-12-{d:02d}", -9000, "택시", "택시") for d in (15, 17, 22, 24)]
+    rain = [row(f"2026-12-{d:02d}", -9000, "택시", "택시") for d in (15, 17, 22, 24, 26)]
     said = [(r, "늦잠") for r in late] + [(r, "비") for r in rain]
-    got = kept("택시 · 늦잠", "줄이기", late + rain, "2026-12-27T21:00:00", {"per_week": 1}, "2026-12-13", said)
+    got = kept("택시 · 늦잠", "줄이기", late + rain[:1], "2026-12-27T21:00:00", {"per_week": 1}, "2026-12-13", said[:6])
     assert got == ("지킴", "주 2.7번 → 0.0번 (줄이기로 한 것 주 1.0번)")
-    said = [(r, "늦잠") for r in late + rain]
-    assert kept("택시 · 늦잠", "줄이기", late + rain, "2026-12-27T21:00:00", {"per_week": 1}, "2026-12-13", said)[0] == "일부 지킴"
+    hidden = kept("택시 · 늦잠", "줄이기", late + rain, "2026-12-27T21:00:00", {"per_week": 1}, "2026-12-13", said)
+    assert hidden[0] == "아직 모름" and "택시 전체는" in hidden[1]        # 늦잠이 안 보여도 택시를 그대로 타면 지켰다고 하지 않는다
+    said = [(r, "늦잠") for r in late + rain[:4]]
+    assert kept("택시 · 늦잠", "줄이기", late + rain[:4], "2026-12-27T21:00:00", {"per_week": 1}, "2026-12-13", said)[0] == "일부 지킴"
 
 
 def test_cancelling_is_checked_at_the_due_date():
