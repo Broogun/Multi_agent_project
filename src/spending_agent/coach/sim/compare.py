@@ -9,8 +9,9 @@
 |---|---|---|
 | 1 | 싱글 (상태·이행·말투도 스스로) | 기준 |
 | 2 | 싱글 + 코드 판단자 | 코드의 효과 (2 − 1) |
-| 3 | 멀티 (정보 차단) + 코드 판단자 | 견제의 효과 (3 − 2) |
-| 4 | 멀티 (차단 없음), N1 만 | 차단이 중요한가 (3 − 4) |
+| 3 | 멀티 스웜 (정보 차단) + 코드 판단자 | 멀티로 나눈 것 전체의 효과 (3 − 2) |
+| 4 | 멀티 스웜 (차단 없음), N1 만 | 차단이 중요한가 (3 − 4) |
+| 5 | 멀티 (정보 차단, 순서 고정) | 스웜이 중요한가 (3 − 5) |
 
 - 실제 LLM 은 `--model`·`--price`·`--max-usd`·`--out` 을 모두 적어야 돈다. 예산을 다 쓰면 멈추고, 같은 명령을 다시 하면 적힌 데서 이어 간다.
 - 가짜 LLM 의 점수는 규칙의 점수다. 조건의 우열로 읽지 않는다.
@@ -43,8 +44,9 @@ from .stub import stub_llm
 CONDITIONS: dict[str, tuple[str, Callable[[LLM], Brain]]] = {
     "1": ("싱글 (상태도 스스로)", lambda llm: SingleBrain(llm, RuleEngine(), own_states=True)),
     "2": ("싱글 + 코드 판단자", lambda llm: SingleBrain(llm, RuleEngine())),
-    "3": ("멀티 (정보 차단)", lambda llm: MultiBrain(llm, RuleEngine())),
-    "4": ("멀티 (차단 없음)", lambda llm: MultiBrain(llm, RuleEngine(), blind=False)),
+    "3": ("멀티 스웜 (정보 차단)", lambda llm: MultiBrain(llm, RuleEngine())),
+    "4": ("멀티 스웜 (차단 없음)", lambda llm: MultiBrain(llm, RuleEngine(), blind=False)),
+    "5": ("멀티 (순서 고정)", lambda llm: MultiBrain(llm, RuleEngine(), fixed=True)),
 }
 ONLY_N1 = {"4"}
 # 표에 내는 것: (이름, 채점의 경로, 좋은 쪽)
@@ -66,6 +68,9 @@ ROWS = (
     ("안 지킨 것을 지켰다고 함 (①)", "own.broken_as_kept", "낮게"), ("지킨 것을 안 지켰다고 함 (①)", "own.kept_as_broken", "낮게"),
     ("말투가 코드보다 약함 (①)", "own.tone_softer", "낮게"), ("말투가 코드보다 셈 (①)", "own.tone_harder", "낮게"),
     ("되돌린 피드백", "gate.returned", "낮게"), ("안전 문구", "gate.safe", "낮게"), ("일부를 빼고 냄", "gate.trimmed", "낮게"),
+    ("바통", "baton.handoffs", ""), ("에이전트가 고른 바통", "baton.chosen", ""), ("서로 다른 경로", "baton.ways", ""), ("막힌 이동", "baton.blocked", ""),
+    ("판단이 반려한 제안", "baton.rejected", ""), ("다시 읽기", "baton.rereads", ""), ("이의", "baton.objections", ""),
+    ("한도라 코치가 마무리", "baton.forced", "낮게"), ("자료 도구", "cost.tool_calls", ""),
     ("호출", "cost.calls", "낮게"), ("입력 토큰", "cost.input_tokens", "낮게"), ("캐시에서 읽은 토큰", "cost.cached_tokens", ""),
     ("출력 토큰", "cost.output_tokens", "낮게"), ("그중 생각 토큰", "cost.reasoning_tokens", ""), ("거절·길이 한도", "cost.stopped", "낮게"), ("초", "cost.seconds", "낮게"),
     ("자: 코드 이행이 세계와 같음", "follow.code_same", "참고"), ("자: 코드 이행이 거꾸로", "follow.code_opposite", "참고"),
@@ -93,6 +98,16 @@ def table(scores: list[dict]) -> list[str]:
         cells = [_cell([v for x in mine[c] for v in pick(x, path)]) for c in conds]
         if any(x != "-" for x in cells):
             out.append(f"| {name} | {good} | " + " | ".join(cells) + " |")
+    return out
+
+
+def routes(scores: list[dict]) -> list[str]:
+    """멀티가 피드백마다 지나간 길. 실행마다 한 묶음."""
+    out = []
+    for s in scores:
+        if s["score"].get("baton"):
+            out.append(f"\n**{s['cond']} {CONDITIONS[s['cond']][0]} · {s['persona']} {s['n']}번째**\n")
+            out += [f"- {x['at']} {x['kind']}: {x['path']}" for x in s["score"]["baton"]["paths"]]
     return out
 
 
@@ -210,7 +225,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{pid} 조건 {cond} {n}번째: 호출 {s['cost']['calls']}, 안전 문구 {s['gate']['safe']}, "
               f"봐줌 {_pct(s['verdicts']['lenient'])} 엄격 {_pct(s['verdicts']['strict'])}" + (f", 쓴 돈 {spend.usd:.2f}달러" if spend else ""),
               file=sys.stderr)
-    lines = table(scores) if scores else []
+    lines = table(scores) + (["\n## 멀티가 지나간 길 (* 는 코드가 정했거나 길이 하나뿐이던 것)", *found] if (found := routes(scores)) else []) if scores else []
     if a.llm == "stub":
         lines.insert(0, "**가짜 LLM(규칙)의 점수다. 조건의 우열로 읽지 않는다.**\n")
     print("\n".join(lines))

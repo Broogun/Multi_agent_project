@@ -799,7 +799,9 @@ class Roles:
             got = stub.policy(system, transcript, tools)
             if d.get("kind") == "onboarding" and role in ("single", "judge"):
                 two = {"adopt": [{"candidate_id": "K1"}, {"candidate_id": "K2"}]}
-                return stub.move("coach", two) if role == "judge" else say(**{**json.loads(got.text), **two})
+                if role == "judge":
+                    return put(stub.move("coach", two)) if any(t["name"] == "submit" for t in tools) else stub.move("coach", two)
+                return say(**{**json.loads(got.text), **two})
             return got
         self.asked.append((role, d, fixes))
         x = self.q.get(role, [])
@@ -966,7 +968,9 @@ def test_who_is_next_is_what_the_agent_picked():
     ways = {"coach": [("judge", "coach"), ("coach", "user")], "reader": [("judge", "reader"), ("reader", "judge"), ("judge", "coach"), ("coach", "user")]}
     for to, want in ways.items():
         r = with_roles(Roles(judge=[judge(to, use="배달"), judge()], coach=[coach()], reader=[read()])).weekly(SUN)
-        assert path(r) == want and r["meta"]["chosen"] == r["meta"]["handoffs"] == len(want)
+        by = [b["by"] for b in r["meta"]["batons"]]
+        assert path(r) == want and by == {"coach": ["agent", "agent"], "reader": ["agent", "only", "only", "agent"]}[to]
+        assert r["meta"]["chosen"] == by.count("agent") == 2 and r["meta"]["handoffs"] == len(want)         # 길이 하나뿐이면 골랐다고 세지 않는다
     r = with_roles(Roles(judge=[judge(), judge()], coach=[coach(to="reader", use="배달"), coach()], reader=[read("coach")])).weekly(SUN)
     assert path(r) == [("judge", "coach"), ("coach", "reader"), ("reader", "coach"), ("coach", "user")]      # 고칠 것이 없으면 코치에게 돌려준다
     fix = {"labels": [{"comment_id": "C1", "reason": "야근"}]}
@@ -1136,6 +1140,75 @@ def test_a_stop_inside_the_graph_comes_out_as_it_is():
     live_week(sv)
     with pytest.raises(llms.BudgetExceeded):
         sv.weekly(SUN)
+
+
+# ---------------------------------------------------------------- 순서를 고정한 조건 (docs/14 케이스 5)
+def put(step):
+    """같은 것을 submit 으로 낸다."""
+    return Step(calls=[ToolCall("m", "submit", {k: v for k, v in step.calls[0].args.items() if k != "send_if_approved"})])
+
+
+def fixed_run(judges, coaches, readers=(), **kw):
+    roles = Roles(judge=[put(x) for x in judges], coach=[put(x) for x in coaches], reader=[put(x) for x in readers])
+    sv = with_roles(roles, lambda llm, e, **k: MultiBrain(llm, e, fixed=True, **k), **kw)
+    return roles, sv
+
+
+def test_fixed_order_has_one_way_to_go():
+    roles, sv = fixed_run([judge(), judge(approve=[1])], [coach(prop())])
+    r = sv.weekly(SUN)
+    assert path(r) == [("judge", "coach"), ("coach", "judge"), ("judge", "coach"), ("coach", "user")] and [p["target"] for p in r["proposals"]] == ["배달"]
+    assert {b["by"] for b in r["meta"]["batons"]} == {"code"} and r["meta"]["chosen"] == 0 and r["meta"]["fixed"] and r["meta"]["turns"] == 3
+    roles, sv = fixed_run([judge()], [coach()])                                      # 제안이 없으면 판단을 다시 부르지 않는다
+    assert path(sv.weekly(SUN)) == [("judge", "coach"), ("coach", "user")]
+    moves = {t for x in roles.llm.inputs if "[일] weekly" in x["transcript"][0]["text"] for t in x["tools"] if t == "submit" or not looks([{"name": t}])}
+    assert moves == {"submit"} and sv.brain.name == "multi-fixed"
+    for role, d, _ in roles.asked:
+        assert "rereadable" not in d
+    g = {(e.source, e.target) for e in sv.brain.graph.get_graph().edges}
+    assert ("judge", "reader") not in g and ("coach", "reader") not in g and ("coach", "judge") in g
+
+
+def test_fixed_order_keeps_every_wall():
+    """고르는 것만 빼고 막는 것은 스웜과 같다: 정보 차단, 승인, 반려된 제안."""
+    half = prop(strength={"per_week": 0.5})
+    roles, sv = fixed_run([judge(), judge(reject=[{"n": 1, "reason": "세다"}])], [coach(prop(), reason=f"{SECRET} 불쌍하다"), coach(half), coach(message="뺐어요")])
+    r = sv.weekly(SUN)
+    assert r["proposals"] == [] and r["message"] == "뺐어요" and r["meta"]["blocked"] == 1 and r["meta"]["rejected"] == 1
+    told = [t["output"] for x in roles.llm.inputs for t in x["transcript"] if t["role"] == "tool"]
+    assert "승인받을 차례가 지났다" in told[0] and any("세다" in n for n in roles.asked[3][1]["notes"])
+    assert SECRET not in json.dumps([d for role, d, _ in roles.asked if role == "judge"], ensure_ascii=False)
+    roles, sv = fixed_run([judge(), judge(reject=[{"n": 1, "reason": "세다"}])], [coach(prop()), coach(prop()), coach(prop())])
+    r = sv.weekly(SUN)                                                               # 끝내 안 빼도 나가지 않는다
+    assert r["proposals"] == [] and r["meta"]["blocked"] == 2
+    roles, sv = fixed_run([judge(), judge(approve=[1], verdicts=[{**V1, "verdict": "보류"}])], [coach(prop()), coach(prop(), message="다시 썼어요")])
+    assert sv.weekly(SUN)["message"] == "다시 썼어요"                                 # 판정이 바뀌면 코치가 다시 본다
+
+
+def test_fixed_order_gives_another_review_after_the_gate():
+    _, sv = fixed_run([judge(), judge(approve=[1]), judge(approve=[1])], [coach(prop(), message="핑계예요"), coach(prop(strength={"per_week": 0.5}), message="고쳤어요")])
+    r = sv.weekly(SUN)
+    assert r["message"] == "고쳤어요" and [p["strength"] for p in r["proposals"]] == [{"per_week": 0.5}] and not r["meta"].get("trimmed")
+
+
+def test_fixed_order_starts_with_the_reader_and_ends_at_the_limit():
+    sv = start(MultiBrain(stub.stub_llm(), RuleEngine(), fixed=True), text="귀찮아서")
+    assert path(sv.store.reports()[0]) == [("reader", "judge"), ("judge", "coach"), ("coach", "user")]
+    roles, sv = fixed_run([judge(), judge()], [coach(prop()), coach(prop())], max_turns=4)
+    r = sv.weekly(SUN)
+    assert r["meta"]["forced"] and r["proposals"] == [] and prompts.FINAL_FIXED in roles.llm.inputs[-1]["transcript"][0]["text"]
+
+
+def test_fixed_order_is_told_the_same_except_for_choosing():
+    """두 조건의 글이 고르는 말에서만 다르다 (비교 조건)."""
+    for a, b in ((prompts.JUDGE_REVIEW, prompts.JUDGE_REVIEW_FIXED), (prompts.COACH_REVIEW, prompts.COACH_REVIEW_FIXED),
+                 (prompts.JUDGE_ONBOARD, prompts.JUDGE_ONBOARD_FIXED), (prompts.COACH_ONBOARD, prompts.COACH_ONBOARD_FIXED), (prompts.READ_TURN, prompts.READ_FIXED)):
+        assert "handoff_to_" not in b and "네가 고른다" not in b and len(b) < len(a)
+    assert prompts.JUDGE_PROPOSED in prompts.JUDGE_REVIEW and prompts.JUDGE_PROPOSED in prompts.JUDGE_REVIEW_FIXED
+    assert prompts.COACH_NOTES in prompts.COACH_REVIEW and prompts.COACH_NOTES in prompts.COACH_REVIEW_FIXED
+    for role in ("reader", "judge", "coach"):
+        s = prompts.system(role, baton=True, fixed=True)
+        assert "submit 도구로 끝낸다" in s and "네가 정한다" not in s and "답은 JSON 하나만" not in s
 
 
 def test_turn_ends_with_a_move():
@@ -1460,7 +1533,7 @@ def test_brains_do_not_read_the_truth_or_call_the_network():
 def test_real_llm_is_not_wired_into_the_runner():
     """실제 LLM 은 sim/llms.py 한 곳에서만 만들고, 부르는 곳은 예산을 거는 compare 뿐이다."""
     from spending_agent.coach.sim import run
-    assert set(run.BRAINS) == {"oracle", "single-own", "single", "multi", "multi-open"}
+    assert set(run.BRAINS) == {"oracle", "single-own", "single", "multi", "multi-open", "multi-fixed"}
     root = pathlib.Path(run.__file__).parents[1]
     texts = {f.name: f.read_text(encoding="utf-8") for f in root.rglob("*.py")}
     assert [n for n, t in texts.items() if "OpenAIResponses" in t] == ["gpt.py"]

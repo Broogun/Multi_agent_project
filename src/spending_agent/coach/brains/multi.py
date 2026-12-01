@@ -10,9 +10,11 @@
 
 - **다음에 누가 할지는 에이전트가 `handoff_to_*`·`respond_to_user` 도구로 고른다.** 루프는 LangGraph `StateGraph` 이고 노드가 `Command(goto=...)` 로 넘긴다.
 - 코드는 막기만 한다: 정보 차단(sight·toolbox), 승인 안 된 제안, 횟수 한도. 막힌 이동은 이유를 알려 주고 다시 고르게 한다.
-  코드가 대신 정하는 것은 처음 시작, 되돌림, 한도에 걸린 마무리, 끝내 못 고른 때뿐이고 바통 기록에 by="code" 로 남는다.
+  코드가 대신 정하는 것은 처음 시작, 되돌림, 한도에 걸린 마무리, 끝내 못 고른 때뿐이고 바통 기록에 by="code" 로, 갈 길이 하나뿐이던 때는 by="only" 로 남는다.
 - 판단에게 가는 것은 정해진 칸뿐이다. 바통에 적은 이유 글은 판단과 유저 이해에게 넘기지 않는다 (유저의 말이나 금액이 돌아서 들어가지 않게).
 - 월간에는 판단이 지난 판정을 보지 않고 다시 판정하고, 달라졌으면 유저에게 확인 질문을 한다.
+- 비교 조건: `blind=False` 정보 차단을 끔 (docs/14 케이스 4), `fixed=True` 순서를 고정함 (케이스 5: 유저 이해 → 판단 → 코치 → 판단 승인 → 코치.
+  같은 그래프 위에서 고를 길을 submit 하나로 줄이고 코드가 넘긴다. 다시 읽기·이의·여러 번 주고받기가 없다).
 """
 from __future__ import annotations
 
@@ -40,8 +42,8 @@ MAX_OBJECTIONS = 1
 JUDGE_KEYS = ("adopt", "confirm", "close", "verdicts")
 COACH_KEYS = ("proposals", "questions", "addressed", "message", "goal_proposal")
 REASON_MAX = 200             # 바통에 적는 이유 글 (글자)
-SAY = "respond_to_user"
-CODE, AGENT = "code", "agent"
+SAY, SUBMIT = "respond_to_user", "submit"
+CODE, AGENT, ONLY = "code", "agent", "only"      # 누가 다음을 정했나: 코드, 에이전트(길이 둘 이상), 길이 하나뿐
 
 _TEXT, _ROWS = {"type": "string"}, {"type": "array", "items": {"type": "object"}}
 _TEXTS = {"type": "array", "items": _TEXT}
@@ -94,6 +96,7 @@ class Desk:
     handed: dict = field(default_factory=dict)            # 방금 받은 바통 (누가, 왜)
     send: bool = False                                    # 코치가 "모두 승인되면 이대로 보내라" 하고 맡겼다
     moved: bool = False                                   # 코치의 마지막 차례 뒤에 판정이 바뀌었다
+    reviewed: bool = False                                # 순서 고정: 제안을 이미 판단에게 보냈다
     dropped: list[str] = field(default_factory=list)
     seen: dict[str, list] = field(default_factory=dict)   # 역할별 도구 결과 (숫자 검증의 근거)
 
@@ -121,14 +124,13 @@ class State(TypedDict):
 Went = tuple[str | None, str, str, str]
 
 
-
 class MultiBrain:
     name = "multi"
 
-    def __init__(self, llm: LLM, engine: Engine, blind: bool = True, max_turns: int = MAX_TURNS):
-        self.llm, self.engine, self.blind, self.max_turns = llm, engine, blind, max_turns
-        if not blind:
-            self.name = "multi-open"                                # 정보 차단을 끈 조건 (docs/12 §4.2 ④)
+    def __init__(self, llm: LLM, engine: Engine, blind: bool = True, max_turns: int = MAX_TURNS, fixed: bool = False):
+        self.llm, self.engine, self.blind, self.max_turns, self.fixed = llm, engine, blind, max_turns, fixed
+        if not blind or fixed:
+            self.name = "multi-fixed" if fixed else "multi-open"    # 비교 조건 (docs/14 케이스 4·5)
         self.reader = Reader(llm, sight.READER)
         self.question_options, self.confirm_statements, self.label = self.reader.question_options, self.reader.confirm_statements, self.reader.label
         self._desk: Desk | None = None
@@ -144,10 +146,11 @@ class MultiBrain:
 
     # ================================================================ 그래프
     def _build(self):
+        back = () if self.fixed else (sight.READER,)                # 순서를 고정하면 유저 이해로 돌아가는 길이 없다
         g = StateGraph(State)
-        g.add_node(sight.READER, self._node(sight.READER, self._read), destinations=(sight.JUDGE, sight.COACH))
-        g.add_node(sight.JUDGE, self._node(sight.JUDGE, self._judge), destinations=(sight.READER, sight.COACH))
-        g.add_node(sight.COACH, self._node(sight.COACH, self._coach), destinations=(sight.JUDGE, sight.READER, END))
+        g.add_node(sight.READER, self._node(sight.READER, self._read), destinations=(sight.JUDGE,) if self.fixed else (sight.JUDGE, sight.COACH))
+        g.add_node(sight.JUDGE, self._node(sight.JUDGE, self._judge), destinations=(*back, sight.COACH))
+        g.add_node(sight.COACH, self._node(sight.COACH, self._coach), destinations=(sight.JUDGE, *back, END))
         g.add_conditional_edges(START, lambda s: s["desk"].entry, [sight.READER, sight.JUDGE, sight.COACH])
         return g.compile()
 
@@ -156,10 +159,11 @@ class MultiBrain:
         def node(state: State) -> Command:
             desk = state["desk"]
             if who == sight.COACH and desk.settled():               # 맡긴 대로 보낸다 (LLM 을 다시 부르지 않는다)
-                desk.baton(who, None, "모두 승인되어 맡긴 대로 보냄", AGENT)
+                desk.baton(who, None, "모두 승인되어 맡긴 대로 보냄", CODE if self.fixed else AGENT)
                 return Command(goto=END, update={"desk": desk})
             desk.turns += 1
             to, why, by, reason = play(desk)
+            by = CODE if self.fixed else by
             if desk.forced:
                 to, why, by = None, "한도", CODE
             elif to is not None and desk.turns + 1 >= desk.limit and not (to == sight.COACH and desk.settled()):
@@ -196,7 +200,7 @@ class MultiBrain:
         bad = set() if gates.shape_problems(d) else set(gates.ledger_problems(d, desk.board))
         desk.problems = {sight.JUDGE: [p for p in problems if p in bad], sight.COACH: [p for p in problems if p not in bad]}
         desk.limit = desk.turns + MAX_FIX_TURNS
-        desk.forced = desk.send = False
+        desk.forced = desk.send = desk.reviewed = False
         desk.handed = {"from": "gate"}
         to = sight.JUDGE if desk.problems[sight.JUDGE] else sight.COACH
         desk.baton("gate", to, "; ".join(problems)[:200], CODE)
@@ -208,13 +212,25 @@ class MultiBrain:
             data["handoff"], desk.handed = desk.handed, {}
         talk_ = [{"role": "user", "text": prompts.task(name, how, data)}]
         kit = toolbox.build(role, desk.board, self.engine, self.blind) if tools else []
-        return turn(self.llm, role, prompts.system(role, baton=True), talk_, kit, moves, self.reader.meter, desk.seen.setdefault(role, []))
+        return turn(self.llm, role, prompts.system(role, baton=True, fixed=self.fixed), talk_, kit, moves, self.reader.meter, desk.seen.setdefault(role, []))
 
     @staticmethod
     def _move(to: str, what: str, args: dict, take: Callable[[dict], str | None], more: dict | None = None, need: tuple[str, ...] = ()) -> Move:
         say = to == SAY
         props = {**args, **(more or {}), **({} if say else {"reason": _WHY})}
         return Move(to if say else handoff(to), what, {"type": "object", "properties": props, "required": [*need, *([] if say else ["reason"])]}, take)
+
+    def _submit(self, args: dict, take: Callable[[dict], str | None], need: tuple[str, ...] = ("reason",)) -> list[Move]:
+        """순서를 고정한 조건에서 고를 수 있는 하나."""
+        return [Move(SUBMIT, "낸다. 다음 차례는 정해져 있다.", {"type": "object", "properties": {**args, "reason": _WHY}, "required": [*need]}, take)]
+
+    @staticmethod
+    def _by(move: str | None, moves: list[Move]) -> str:
+        """길이 하나뿐이면 골랐다고 세지 않는다."""
+        return CODE if move is None else AGENT if len(moves) > 1 else ONLY
+
+    def _text(self, name: str) -> str:
+        return getattr(prompts, f"{name}_FIXED" if self.fixed else name)
 
     @staticmethod
     def _why(got: dict) -> str:
@@ -247,10 +263,13 @@ class MultiBrain:
             return gates.clean_labels([mine[x["comment_id"]] for x in _dicts(a.get("labels")) if x.get("comment_id") in mine], _dicts(a.get("labels")))
 
         moves = [self._move(sight.JUDGE, "판단에게: 다듬은 맥락과 고친 이유로 판단해 달라고 넘긴다.", READER_ARGS, lambda a: None)]
-        if desk.asked_by == sight.COACH:
+        if self.fixed:
+            moves = self._submit(READER_ARGS, lambda a: None)
+        elif desk.asked_by == sight.COACH:
             moves.append(self._move(sight.COACH, "코치에게: 다시 읽어 봤지만 고칠 이유가 없을 때 돌려준다.", READER_ARGS,
                                     lambda a: "이유 이름을 고쳤으면 판단이 다시 봐야 한다" if fixes(a) else None))
-        move, got = self._turn(desk, sight.READER, "말 다시 읽기" if desk.reread else "답 읽기", prompts.READ_TURN, data, moves)
+        move, got = self._turn(desk, sight.READER, "말 다시 읽기" if desk.reread else "답 읽기", prompts.READ_FIXED if self.fixed else prompts.READ_TURN,
+                               data, moves)
         said = desk.board.view.said_ids()
         new, fixed = [c for c in _dicts(got.get("contexts")) if gates.good_context(c, said)], fixes(got)
         again = {c["ref"] for c in new}                             # 같은 말을 다시 다듬었으면 나중 것만
@@ -261,7 +280,7 @@ class MultiBrain:
             desk.reread = None
         desk.asked_by = None
         back = sight.COACH if move == handoff(sight.COACH) else sight.JUDGE
-        return back, f"맥락 {len(desk.contexts)}, 고친 이유 {len(fixed)}", AGENT if move else CODE, self._why(got)
+        return back, f"맥락 {len(desk.contexts)}, 고친 이유 {len(fixed)}", self._by(move, moves), self._why(got)
 
     # ================================================================ 판단
     def _judge(self, desk: Desk) -> Went:
@@ -269,7 +288,8 @@ class MultiBrain:
         data = sight.for_judge(desk.board, self.blind)
         # 이번에 유저 이해가 다듬은 것. 아직 저장 전이라 보드에는 없다
         data["contexts"] = [*data["contexts"], *({k: c.get(k) for k in ("text", "start", "end", "ref")} for c in desk.contexts)]
-        data["rereadable"] = self._rereadable(desk)
+        if not self.fixed:
+            data["rereadable"] = self._rereadable(desk)
         if not first:
             data["judged"] = {k: desk.judged.get(k, []) for k in JUDGE_KEYS}
         if waiting:
@@ -278,7 +298,7 @@ class MultiBrain:
             data["reread_done"] = desk.reread_done
         if desk.objection:
             data["objection"] = desk.objection
-        how = prompts.JUDGE_ONBOARD if desk.board.kind == "onboarding" else prompts.JUDGE_REVIEW
+        how = self._text("JUDGE_ONBOARD" if desk.board.kind == "onboarding" else "JUDGE_REVIEW")
         if (bad := desk.problems.pop(sight.JUDGE, None)):
             how = f"{how}\n{prompts.fix(bad, prompts.ALL_ARGS)}"
         before = self._dump(desk.judged)
@@ -298,19 +318,20 @@ class MultiBrain:
 
         args = ONBOARD_ARGS[sight.JUDGE] if desk.board.kind == "onboarding" else JUDGE_ARGS
         to_coach = self._move(sight.COACH, "코치에게: 판정을 냈으니 제안과 메시지를 맡긴다. 코치의 제안이 있으면 승인·반려도 함께 적는다.", args, lambda a: put(a))
-        move, got = self._turn(desk, sight.JUDGE, desk.board.kind, how, data, [to_coach, *self._reread_move(desk, sight.JUDGE, put, args)])
+        moves = self._submit(args, lambda a: put(a)) if self.fixed else [to_coach, *self._reread_move(desk, sight.JUDGE, put, args)]
+        move, got = self._turn(desk, sight.JUDGE, desk.board.kind, how, data, moves)
         if move is None:
             put(got)
         desk.objection = None
         changed = not first and before != self._dump(desk.judged)
         desk.moved = desk.moved or changed
-        by, reason = AGENT if move else CODE, self._why(got)
+        by, reason = self._by(move, moves), self._why(got)
         if move == handoff(sight.READER):
             return sight.READER, f"다시 읽기: {desk.reread}", by, reason
         for p in desk.refused():
             desk.notes.append(f"제안 반려: {p.get('target')} {p.get('action')} — {desk.rejected[_key(p)]}")
         if desk.waiting():
-            desk.notes.append("승인도 반려도 안 된 제안이 있다. 빼거나 다시 승인을 받는다")
+            desk.notes.append("승인도 반려도 안 된 제안이 있다. " + ("빼고 낸다" if self.fixed else "빼거나 다시 승인을 받는다"))
         if changed:
             desk.notes.append("판단이 판정을 고쳤다")
         return sight.COACH, "판정" if first else "판정 고침" if changed else "제안 검토", by, reason
@@ -340,7 +361,7 @@ class MultiBrain:
         desk.send = desk.moved = False
         data = sight.for_coach(desk.board, {k: desk.judged.get(k, []) for k in JUDGE_KEYS}, self.blind)
         data["contexts"] = [*data["contexts"], *desk.contexts]
-        if not desk.forced:
+        if not desk.forced and not self.fixed:
             data["rereadable"] = self._rereadable(desk)
         if desk.reread_done:
             data["reread_done"] = desk.reread_done
@@ -352,11 +373,11 @@ class MultiBrain:
             data["draft"] = {k: desk.coached.get(k) for k in COACH_KEYS if desk.coached.get(k)}
             data["approved"] = [self._structured(p) for p in _dicts(desk.coached.get("proposals")) if _key(p) in desk.approved]
             desk.seen.setdefault(sight.COACH, []).extend(p["effect"] for p in data["approved"])
-        how = prompts.COACH_ONBOARD if onboard else prompts.COACH_REVIEW
+        how = self._text("COACH_ONBOARD" if onboard else "COACH_REVIEW")
         if (bad := desk.problems.pop(sight.COACH, None)):
             how = f"{how}\n{prompts.fix(bad, prompts.ALL_ARGS)}"
         if desk.forced:
-            how = f"{how}\n{prompts.FINAL}"
+            how = f"{how}\n{self._text('FINAL')}"
 
         def put(a: dict) -> None:
             desk.coached = {**desk.coached, **{k: a[k] for k in COACH_KEYS if a.get(k) is not None}}
@@ -388,9 +409,22 @@ class MultiBrain:
             desk.send = a.get("send_if_approved") is True and bool(str(desk.coached.get("message") or "").strip())      # 글이 있어야 맡길 수 있다
             return None
 
+        def submit(a: dict) -> str | None:
+            """순서 고정: 처음 낸 제안은 판단에게 가고, 그 뒤에는 승인된 것만 낸다."""
+            put(a)
+            if desk.forced:
+                return None
+            if (why := stale()):
+                return why
+            if desk.reviewed and desk.waiting() and not onboard:
+                return f"승인받을 차례가 지났다. 승인되지 않은 제안은 빼고 낸다: {', '.join(str(p.get('target')) for p in desk.waiting())}"
+            return None
+
         args = ONBOARD_ARGS[sight.COACH] if onboard else COACH_ARGS
         moves = [self._move(SAY, "유저에게: 메시지를 보내고 이번 피드백을 끝낸다.", args, reply, need=("message",))]
-        if not onboard and not desk.forced:
+        if self.fixed:
+            moves = self._submit(args, submit, ("message",))
+        elif not onboard and not desk.forced:
             moves.append(self._move(sight.JUDGE, "판단에게: 제안을 승인받거나 판정에 이의를 낸다.", args, to_judge, {
                 "objection": {"type": "object", "description": "이의가 있을 때만. issue_id, reason, evidence"},
                 "send_if_approved": {"type": "boolean", "description": "제안이 모두 승인되고 판정이 그대로면 지금 적은 글을 그대로 보낸다"}},
@@ -400,13 +434,19 @@ class MultiBrain:
         if move is None:
             put(got)
         reason = self._why(got)
+        if self.fixed:
+            desk.coached["proposals"] = [p for p in _dicts(desk.coached.get("proposals")) if _key(p) not in desk.rejected]
+            if not desk.forced and not onboard and desk.waiting() and not desk.reviewed:
+                desk.reviewed, desk.send = True, bool(str(desk.coached.get("message") or "").strip())
+                return sight.JUDGE, "제안 승인 요청", CODE, reason
+            return None, "마무리", CODE, ""
         if move == handoff(sight.READER):
-            return sight.READER, f"다시 읽기: {desk.reread}", AGENT, reason
+            return sight.READER, f"다시 읽기: {desk.reread}", self._by(move, moves), reason
         if move == handoff(sight.JUDGE):
             why = " · ".join([*(["제안 승인 요청"] if desk.waiting() else []), *([f"이의: {desk.objection['issue_id']}"] if desk.objection else [])])
-            return sight.JUDGE, why, AGENT, reason
+            return sight.JUDGE, why, self._by(move, moves), reason
         if move == SAY:
-            return None, "마무리", AGENT, ""
+            return None, "마무리", self._by(move, moves), ""
         desk.coached["proposals"] = [p for p in _dicts(desk.coached.get("proposals")) if _key(p) not in desk.rejected]      # 끝내 못 골랐다
         if desk.waiting() and not onboard:
             return sight.JUDGE, "제안 승인 요청", CODE, ""
@@ -459,6 +499,6 @@ class MultiBrain:
         d = to_draft(data, seen=list(desk.seen.get(sight.COACH, [])))   # 유저에게 말하는 것은 코치라 코치가 본 숫자만
         d.meta = {"llm": self.llm.model, "batons": list(desk.batons), "turns": desk.turns, "forced": desk.forced,
                   "dropped": list(desk.dropped), "objections": desk.objections, "rereads": desk.rereads, "blind": self.blind,
-                  "handoffs": len(desk.batons), "chosen": sum(b["by"] == AGENT for b in desk.batons),
+                  "handoffs": len(desk.batons), "chosen": sum(b["by"] == AGENT for b in desk.batons), "rejected": len(desk.rejected), "fixed": self.fixed,
                   **self.reader.meter.meta()}
         return d

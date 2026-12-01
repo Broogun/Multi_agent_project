@@ -235,7 +235,7 @@ class Puppet(Client):
         if kw.get("tools") and not asked and not kw.get("tool_choice"):
             return reply(thinking(f"s{self.n}"), use(self.n, "goal_plan", amount=1_000_000, deadline="2027-06-30"), stop="tool_use", cache_creation_input_tokens=90)
         t = [{"role": "user", "text": b["text"]} for m in kw["messages"] for b in m["content"] if m["role"] == "user" and b["type"] == "text"]
-        got = stub.policy(system, t, [])                              # 멀티는 차례를 도구로 끝낸다
+        got = stub.policy(system, t, kw.get("tools") or [])           # 멀티는 차례를 도구로 끝낸다
         said = [use(self.n, got.calls[0].name, **got.calls[0].args)] if got.calls else [text(got.text)]
         return reply(thinking(f"s{self.n}"), *said, stop="tool_use" if got.calls else "end_turn", cache_read_input_tokens=90)
 

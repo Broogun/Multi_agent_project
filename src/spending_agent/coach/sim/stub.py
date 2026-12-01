@@ -161,6 +161,8 @@ def policy(system: str, transcript: list[dict], tools: list[dict]) -> Step:
         to = "judge" if out["proposals"] and not d.get("approved") else "user"
         if to == "judge" and role == "coach":
             out["send_if_approved"] = True
+    if any(t["name"] == "submit" for t in tools):                    # 순서를 고정한 조건
+        return Step(calls=[ToolCall("m", "submit", {"reason": "정해진 순서", **{k: v for k, v in out.items() if k != "send_if_approved"}})])
     return move(to, out) if to and role != "single" else Step(text=json.dumps(out, ensure_ascii=False))
 
 

@@ -88,7 +88,7 @@ class Scorer:
                "impressions": [self.belief(x) for x in self.p.get("first_impressions", [])],
                "planted_beliefs": [self.belief(x) for x in self.run.planted],
                "solved": self.solved(), "onboarding": self.onboarding(), "proposals": self.proposals(), "savings": self.savings(),
-               "gate": self.gate(), "cost": self.cost()}
+               "gate": self.gate(), "cost": self.cost(), **({"baton": b} if (b := self.baton()) else {})}
         return {**out, "own": self.own_states()} if self.own else out
 
     # ============================================================ 코멘트 이유
@@ -431,8 +431,18 @@ class Scorer:
         roles: Counter = Counter()
         for x in m:
             roles.update(x.get("by_role") or {})
-        batons = {k: sum(x.get(k) or 0 for x in m) for k in ("turns", "objections", "rereads", "forced", "handoffs", "chosen", "blocked")}
-        return {**out, "seconds": round(out["seconds"], 1), "by_role": dict(roles), **(batons if any("turns" in x for x in m) else {})}
+        return {**out, "seconds": round(out["seconds"], 1), "by_role": dict(roles)}
+
+    def baton(self) -> dict | None:
+        """멀티가 서로 어떻게 넘겼나. 싱글은 없다."""
+        m = [r["meta"] for r in self.reports]
+        if not any(x.get("batons") for x in m):
+            return None
+        out = {k: sum(int(x.get(k) or 0) for x in m) for k in ("turns", "objections", "rereads", "forced", "handoffs", "blocked", "rejected")}
+        paths = [{"at": r["feedback_at"][:10], "kind": r["kind"],
+                  "path": " → ".join([r["meta"]["batons"][0]["who"], *(b["next"] + ("" if b["by"] == "agent" else "*") for b in r["meta"]["batons"])])}
+                 for r in self.reports if r["meta"].get("batons")]                                    # * 는 코드가 정했거나 길이 하나뿐이던 것
+        return {**out, "chosen": ratio(sum(int(x.get("chosen") or 0) for x in m), out["handoffs"]), "ways": len({p["path"] for p in paths}), "paths": paths}
 
     # ============================================================ 조건 ①: 스스로 정한 상태
     def own_states(self) -> dict:
