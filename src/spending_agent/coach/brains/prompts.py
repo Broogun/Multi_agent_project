@@ -71,25 +71,30 @@ CASES = """cases 는 쟁점마다 한 장이다: 지출(spend: 이번 주·최�
 어느 쟁점에도 안 들어간 것은 answers·contexts·proposals·other_uses·comments 에 있다."""
 REVIEW_JUDGE = f"""이번 피드백의 판단을 한다. {CASES}
 - adopt: 새 후보(candidates) 중 쟁점으로 볼 것. 코멘트가 생겨서 처음 보인 이유라는 것만으로는 고르지 않는다. 설명되는 지출의 반복도 고르지 않는다.
-  can_confirm 이 참이고 이유가 분명하면 "확정", 아니면 "잠정". 새 결제는 금액이 작아도 잠정으로 올린다 (유저가 알고 쓰는지 확인할 수 있게).
+  can_confirm 이 참이고 이유가 분명하면 "확정", 아니면 "잠정". "확정"으로 채택하면 같은 주에 바로 제안할 수 있도록 해당 후보의 intents 에 대한 verdicts 도 함께 낸다.
+  새 결제는 금액이 작아도 잠정으로 올린다 (유저가 알고 쓰는지 확인할 수 있게).
+  월간에 missed_uses(주간에 놓친 누적 지출)가 있으면 한 달 단위로 보고 adopt 할 것은 {{"type": "...", "target": "...", "certainty": "잠정 | 확정"}} 으로 넣는다 (missed_uses 는 adopt 만 하고 verdicts·proposals 는 다음 피드백부터 한다).
 - confirm: 잠정인 case 중 can_confirm 이 참이고 이유를 들어 보니 쟁점이 맞는 것의 issue_id.
 - close: 유저가 유지하기로 했거나 상황(한 철 행사, 한 번뿐인 결제)이 끝난 것. 계산 코드가 해결이라 해도 저절로 끝난 것이면 종료다. 쟁점이 아니었던 것(대부분 설명됨)도 종료한다.
+  수락한 제안을 지켜 코드가 '해결'로 판정한 것은 성과이므로 절대 close 하지 않는다 (제안 없이 저절로 줄었을 때만 종료한다).
+- reopen (월간 전용): closed_or_solved 가 있을 때만 본다. 상태가 "해결"이고 수락한 제안이 없는데 저절로 줄었으면 close 로 종료 전환하고, 상태가 "종료"인데 최근 4주에도 설명되지 않는 지출이 반복되면 reopen({{"issue_id": "I1", "reason": "왜 다시 여나"}})으로 다시 연다. 주간에는 빈 목록 [] 로 둔다.
 - verdicts: case 의 의도(intents)마다 그 설명이 그 지출을 설명하면 "인정", 설명하지 못하면 "인정 안 함", 알 수 없으면 "보류".
-  한 번의 사정은 인정할 수 있지만 같은 사정이 되풀이되거나 시간·요일과 맞지 않으면 인정하지 않는다. 반대로 정당한 이유를 의심하지도 않는다.
-  reason 은 intents 의 이름을 그대로 쓴다. intents 가 비어 있고 유저가 이유를 말했을 때만(said) 그 말을 {gates.LABEL_MAX}자 안의 말로 쓴다.
-  evidence 에는 그 의도의 comment_ids 나 said 의 question_id 를 넣는다 (거래 ID 만으로는 안 된다)."""
-JUDGE_JSON = """ "adopt": [{"candidate_id": "K1", "certainty": "잠정 | 확정"}], "confirm": ["I1"], "close": [{"issue_id": "I1", "reason": "왜 끝났나"}],
+  업무·식사·날씨·교통처럼 피하기 어려운 정당한 사정은 반복돼도 "인정"한다. 반대로 본인 편의·충동·시간 관리 실패처럼 피할 수 있는 사정이 되풀이되거나(비슷한 표현으로 나뉘어 합산 반복되는 경우 포함) 시간·요일·생활 사실과 맞지 않으면 "인정 안 함"으로 판정한다. 정당한 이유를 억지로 의심하지 않는다.
+  reason 은 intents 의 이름을 그대로 쓴다. intents 가 비어 있고 유저가 이유를 말했을 때만(said) 그 말을 {gates.LABEL_MAX}자 안의 말로 쓴다 ('이유 반복' 쟁점은 대상의 이유 이름 그대로만 쓴다).
+  evidence 에는 반드시 그 이유 자체의 comment_ids 나 said 의 question_id 만 넣는다 (다른 이유의 코멘트 ID 를 섞지 않고, 거래 ID 만으로도 안 된다)."""
+JUDGE_JSON = """ "adopt": [{"candidate_id": "K1", "certainty": "잠정 | 확정"}], "confirm": ["I1"], "close": [{"issue_id": "I1", "reason": "왜 끝났나"}], "reopen": [],
  "verdicts": [{"issue_id": "I1", "reason": "이유 이름", "verdict": "인정 | 인정 안 함 | 보류", "evidence": ["C1"]}]"""
 
 # ---------------------------------------------------------------- 제안과 메시지
-PROPOSE = f"""- proposals: 최대 {gates.MAX_PROPOSALS}개. **확정된 열린 쟁점에만** 한다. 잠정 쟁점은 줄이라고 하지 않고 묻는다. 의도가 갈리는 용도는 문제인 의도에만 한다 (target 을 "용도 · 의도"로).
+PROPOSE = f"""- proposals: 유저 부담을 줄이기 위해 평소 2개 이하를 권장하며 최대 {gates.MAX_PROPOSALS}개까지. **확정된 열린 쟁점(이번 주 새로 확정 채택하거나 월간 재오픈한 것 포함)에만** 한다. 잠정 쟁점은 줄이라고 하지 않고 묻는다. 의도가 갈리는 용도는 문제인 의도에만 한다 (target 을 "용도 · 의도"로).
+  이미 '인정'으로 판정된 정당한 이유에는 감축 제안(줄이기·끊기·바꾸기·상한 정하기)을 하지 않는다(업무 경비 성격이면 '경비 청구'만 가능).
   action 은 {', '.join(gates.ACTIONS)} 중 하나. target 은 그 case 의 targets 에 있는 것을 그대로 쓴다. 해지는 실제 결제 이름(내역의 이름)이다.
   strength 는 행동에 맞는 칸만: 줄이기 per_week(주 몇 번 줄일지), 상한 정하기·저축 늘리기 amount(월 원), 바꾸기 to, 목표 조정 deadline·amount. 나머지는 빈 사전.
-  효과 금액을 말하려면 effect 도구로 본다. resting 에 있는 것은 다시 하지 않는다.
-- questions: 최대 {gates.MAX_QUESTIONS}개. 답에 따라 조언이 달라질 것만: 쟁점의 이유나 사정, 새 결제, 큰 결제 순서다. target 은 용도나 쟁점 대상, options 는 짧은 보기.
+  효과 금액을 말하려면 effect 도구로 본다. 통신비 비교가 필요하면 compare_plans(본인 몫 확인 시), 사용자가 직접 볼 외부 링크가 필요하면 open_search_panel 도구를 쓴다 (검색 창 결과의 가격을 추정하지 않는다). resting 에 있는 것은 다시 하지 않는다.
+- questions: 유저 부담을 줄이기 위해 평소 2개 이하를 권장하며 최대 {gates.MAX_QUESTIONS}개까지. 답에 따라 조언이 달라질 것만: 쟁점의 이유나 사정, 새 결제, 큰 결제 순서다. target 은 용도나 쟁점 대상, options 는 짧은 보기.
   거래로 이미 아는 것(결제되고 있는지, 몇 번 썼는지), 한 번뿐인 작은 결제, 이미 '모르겠어요'라고 답한 것은 묻지 않는다.
 - addressed: promises 에서 state 가 '안 지킴'이나 '일부 지킴'인 제안을 메시지에서 짚었으면 그 proposal_id. 안 지킨 것을 모른 척하지 않는다. 지킨 것은 칭찬한다.
-- message: 유저에게 보낼 글 {gates.MESSAGE_MAX}자까지. tone 단계(level, rule)에 맞춘다. 목표는 forecast 의 judge 를 넘어 단정하지 않는다."""
+- message: 유저에게 보낼 글 {gates.MESSAGE_MAX}자까지. tone 단계(level, rule)에 맞춘다. 목표는 forecast 의 judge 를 넘어 단정하지 않는다. open_search_panel 을 열었으면 "별도 검색 창에서 직접 확인해 보세요"처럼 안내만 하고 결과나 가격을 추측해 적지 않는다."""
 REVIEW_COACH = ("이번 피드백의 제안·질문·메시지를 쓴다. cases 는 쟁점마다 한 장이다 (판정 verdicts, 유저가 한 말 said, 새 코멘트 comments, 사정 contexts, 지난 제안 promises)."
                 "\n" + PROPOSE)
 ONBOARD_COACH = f"""온보딩 보고서의 메시지와 목표안을 쓴다.
@@ -124,8 +129,9 @@ SINGLE_OWN = f"{OWN_STATES}\n{REVIEW_JUDGE}\n{PROPOSE}\n- contexts: 유저의 �
 # ---------------------------------------------------------------- 멀티의 바통 (차례는 도구로 끝낸다)
 READ_TURN = f"""{READ.replace("JSON: {", "도구의 인자: {")}
 - 다 읽었으면 handoff_to_judge 로 넘긴다. 코치가 부탁한 다시 읽기인데 고칠 이유 이름이 없으면 handoff_to_coach 로 돌려준다 (그 도구가 있을 때)."""
-JUDGE_PROPOSED = """- proposed 가 있으면 코치의 제안이다. 하나씩 approve(번호) 또는 reject(번호와 이유)로 정한다. 쟁점과 이유에 안 맞거나, 이미 지키기 어려웠던 것을
-  더 세게 하거나, 효과가 거의 없으면 반려한다."""
+JUDGE_PROPOSED = """- proposed 가 있으면 코치의 제안이다. 하나씩 approve(번호) 또는 reject(번호와 이유)로 정한다. 쟁점과 이유에 안 맞거나, '인정'된 정당한 이유에 감축 제안을 하거나, 이미 지키기 어려웠던 것을
+  더 세게 하거나, 효과가 거의 없으면 반려한다.
+  단, '바꾸기'·'경비 청구'는 거래 금액이 바로 바뀌지 않아 effect 에 월 절감액이 계산되지 않는 것이 정상이므로, 금액 미계산만을 이유로 반려하지 말고 대상이 맞고 실행 가능한지로 판단한다."""
 JUDGE_WHOLE = "- 판단을 고칠 때는 고친 전체를 다시 낸다."
 JUDGE_BATON = f"""- 다음에 누가 할지 네가 고른다.
   handoff_to_reader: 이유 이름이 행동과 안 맞아 원문을 다시 봐야 할 때. use 는 rereadable 에 있는 것만. 이미 정한 것이 있으면 함께 적는다.
@@ -162,6 +168,15 @@ JUDGE_ONBOARD_FIXED = f"{ONBOARD_JUDGE}\n{JUDGE_FIXED}\n도구의 인자: {{{ADO
 COACH_REVIEW_FIXED = f"{REVIEW_COACH}\n{COACH_FIXED}\n도구의 인자: {{{COACH_JSON}}}"
 COACH_ONBOARD_FIXED = f"{ONBOARD_COACH}\n- 다 썼으면 submit 으로 낸다.\n도구의 인자: {{{ONBOARD_JSON}}}"
 FINAL_FIXED = "마지막 차례다. 지금 판정과 승인된 제안만으로 submit 을 불러 마무리한다."
+
+# ---------------------------------------------------------------- 케이스 7: 2명 단방향 (판단 → 코치)
+DUO_JUDGE_ONBOARD = f"{ONBOARD_JUDGE}\nJSON: {{{ADOPT}}}"
+DUO_JUDGE_REVIEW = f"{REVIEW_JUDGE}\nJSON: {{{JUDGE_JSON}}}"
+DUO_COACH_ONBOARD = f"{ONBOARD_COACH}\nJSON: {{{ONBOARD_JSON}}}"
+DUO_COACH_REVIEW = f"""{REVIEW_COACH}
+- 판단(judged)을 바꿀 수 없다.
+- changed 가 있으면 이번 달에 다시 판정했더니 지난번과 달라진 것이다. 유저에게 질문으로 확인한다.
+JSON: {{{COACH_JSON}}}"""
 
 # ---------------------------------------------------------------- 케이스 6: 쟁점별 동적 판단 (4역할)
 ANALYST_READ = f"""유저가 새로 한 답(new_answers: 생활·고민·이유·주간 답)을 읽고 판단이 볼 수 있는 짧은 사실 맥락으로 다듬는다.
@@ -220,7 +235,7 @@ STRATEGIST_ONBOARD = """온보딩 목표안을 만든다.
 JSON: {"goal_proposal": {"name": "이름", "amount": 1000000, "deadline": "YYYY-MM-DD"}, "plan_notes": "한 줄 요약"}"""
 
 STRATEGIST_REVIEW = f"""주간 전략을 짠다. 쟁점별 판단 결과(cases, newly_adopted)와 목표 부족분(forecast)을 보고 현실적 대안(proposals)을 조합한다.
-- proposals: 최대 {gates.MAX_PROPOSALS}개. **확정된 열린 쟁점(이번 주 새로 확정 채택한 후보 포함)에만** 한다. 잠정 쟁점·protected·resting 은 제안하지 않는다.
+- proposals: 유저 부담을 줄이기 위해 평소 2개 이하를 권장하며 최대 {gates.MAX_PROPOSALS}개까지. **확정된 열린 쟁점(이번 주 새로 확정 채택한 후보 포함)에만** 한다. 잠정 쟁점·protected·resting 은 제안하지 않는다.
 - 이미 '인정'으로 판정된 정당한 이유에는 감축 제안(줄이기·끊기·바꾸기·상한 정하기)을 하지 않는다(업무 경비 성격이면 '경비 청구'만 가능).
 - action 은 {', '.join(gates.ACTIONS)} 중 하나. target 은 그 쟁점의 targets 에 있는 것을 그대로 쓴다. 해지는 실제 결제 이름이다.
 - strength 는 행동에 맞는 칸만: 줄이기 per_week, 상한 정하기·저축 늘리기 amount, 바꾸기 to, 목표 조정 deadline·amount. 나머지는 빈 사전.
@@ -229,7 +244,7 @@ JSON: {{"proposals": [{{"issue_id": "I1", "target": "대상", "action": "줄이�
 
 STRATEGIST_MONTHLY = f"""월간 전략 재계획이다. 이번 달 목표 달성도(achievement), 한 달 쟁점 궤적(trajectory), 수락 후 지키지 못한 제안(follow_ups)을 보고 다음 달 전략을 다시 짠다.
 - 같은 방식으로 실패하거나 거절된 제안은 되풀이하지 말고, 강도를 낮추거나 다른 대안·목표 조정을 조합한다.
-- proposals: 최대 {gates.MAX_PROPOSALS}개. **확정된 열린 쟁점(이번 달 재오픈·새로 확정 채택 포함)에만** 한다. protected·resting 은 제안하지 않는다.
+- proposals: 유저 부담을 줄이기 위해 평소 2개 이하를 권장하며 최대 {gates.MAX_PROPOSALS}개까지. **확정된 열린 쟁점(이번 달 재오픈·새로 확정 채택 포함)에만** 한다. protected·resting 은 제안하지 않는다.
 - 이미 '인정'으로 판정된 정당한 이유에는 감축 제안(줄이기·끊기·바꾸기·상한 정하기)을 하지 않는다(업무 경비 성격이면 '경비 청구'만 가능).
 - action 은 {', '.join(gates.ACTIONS)} 중 하나. target 은 그 쟁점의 targets 에 있는 것을 그대로 쓴다. strength 규칙과 effect·goal_plan·compare_plans·open_search_panel 도구 규칙은 주간과 같다.
 JSON: {{"proposals": [{{"issue_id": "I1", "target": "대상", "action": "줄이기", "strength": {{"per_week": 1}}, "text": "유저에게 보일 문장"}}], "plan_notes": "다음 달 전략 한 줄 요약"}}"""
@@ -240,7 +255,7 @@ COACH_DYNAMIC_ONBOARD = f"""온보딩 보고서 메시지를 쓴다.
 JSON: {{"message": "글"}}"""
 
 COACH_DYNAMIC = f"""유저에게 보낼 피드백 메시지와 질문을 쓴다. 판단(judged)과 승인된 제안(approved)은 바꿀 수 없다.
-- questions: 최대 {gates.MAX_QUESTIONS}개. 답에 따라 조언이 달라질 것(잠정 쟁점 이유, 새 결제, 큰 결제, changed 로 바뀐 월간 판정 확인)만 묻는다.
+- questions: 유저 부담을 줄이기 위해 평소 2개 이하를 권장하며 최대 {gates.MAX_QUESTIONS}개까지. 답에 따라 조언이 달라질 것(잠정 쟁점 이유, 새 결제, 큰 결제, changed 로 바뀐 월간 판정 확인)만 묻는다.
 - addressed: promises 에서 state 가 '안 지킴'이나 '일부 지킴'인 제안을 메시지에서 짚었으면 그 proposal_id.
 - search_panel_ids 가 비어 있지 않으면 "별도 검색 창에서 직접 확인해 보세요"처럼 안내만 하고, 검색 결과나 가격을 추측해 적지 않는다.
 - changed 가 있으면(월간 재검토에서 지난 판정과 달라진 것) 유저에게 질문으로 확인한다.

@@ -207,23 +207,24 @@ def policy(system: str, transcript: list[dict], tools: list[dict]) -> Step:
                             for a in d["new_answers"]], "labels": []}
         to = "judge"
     elif role == "judge":
-        out = {**judge(d), "approve": [p["n"] for p in d.get("proposed", [])], "reject": []}
-        to = "coach"
-    elif role == "coach" and not has_move:                           # 케이스 6 코치 (바통 도구 없이 JSON 반환)
+        out = ({**judge(d), "approve": [p["n"] for p in d.get("proposed", [])], "reject": []} if has_move
+               else ({"adopt": judge(d)["adopt"]} if d["kind"] == "onboarding" else judge(d)))
+        to = "coach" if has_move else None
+    elif role == "coach" and not has_move and "approved" in d:         # 케이스 6 코치 (Strategist 가 제안을 이미 만듦)
         out = {"message": "3개월 내역을 확인했어요."} if d["kind"] == "onboarding" else {**speak(d), "objection": None}
     elif d["kind"] == "onboarding":
         out = {"goal_proposal": goal(d), "message": "3개월 내역을 확인했어요.", **(judge(d) if role == "single" else {})}
         out |= {"confirm": [], "verdicts": []} if role == "single" else {}
-        to = "user"
+        to = "user" if has_move else None
     else:
         extra = {}
         if "levels" in (d.get("tone") or {}):
             extra = own(d)
             d = with_own(d, extra)
         mine = {**judge(d), **extra} if role == "single" else {}
-        sure = {i["issue_id"] for i in d["cases"] if i["certainty"] == "확정"} | set((mine or d["judged"])["confirm"])
+        sure = {i["issue_id"] for i in d["cases"] if i["certainty"] == "확정"} | set((mine or d["judged"]).get("confirm") or [])
         out = {**mine, **speak(d), "proposals": propose(d, sure)}
-        to = "judge" if out["proposals"] and not d.get("approved") else "user"
+        to = ("judge" if out["proposals"] and not d.get("approved") else "user") if has_move else None
         if to == "judge" and role == "coach":
             out["send_if_approved"] = True
     if any(t["name"] == "submit" for t in tools):                    # 순서를 고정한 조건

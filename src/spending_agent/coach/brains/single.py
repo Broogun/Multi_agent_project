@@ -4,11 +4,14 @@
 """
 from __future__ import annotations
 
+from typing import Any
+
 from ...baseline.llm import LLM
 from ..engine import Engine
 from ..types import Board, Comment, ReasonLabel, View
 from . import Draft, gates, prompts, sight, toolbox
 from .loop import Meter, talk
+from .search_tools import PlanFetcher, build_search_tools
 
 LABEL_BATCH = 40
 DRAFT_KEYS = ("adopt", "confirm", "close", "reopen", "verdicts", "proposals", "questions", "contexts", "relabels", "addressed", "states", "kept", "tone_level")
@@ -70,14 +73,17 @@ class Reader:
 class SingleBrain:
     name = "single"
 
-    def __init__(self, llm: LLM, engine: Engine, own_states: bool = False):
+    def __init__(self, llm: LLM, engine: Engine, own_states: bool = False, *,
+                 plan_fetcher: PlanFetcher | None = None, searcher: Any = None):
         self.llm, self.engine, self.own_states = llm, engine, own_states
+        self.plan_fetcher, self.searcher = plan_fetcher, searcher
         if own_states:
             self.name = "single-own"                                # 상태·이행·말투도 스스로 정하는 조건 (docs/12 §4.2 ①)
         self.reader = Reader(llm, sight.SINGLE)
         self.question_options, self.confirm_statements, self.label = self.reader.question_options, self.reader.confirm_statements, self.reader.label
         self._talk: list[dict] = []
         self._seen: list = []
+        self._panels: list[dict] = []
 
     def onboarding(self, board: Board, problems: list[str]) -> Draft:
         self.reader.start("onboarding")
@@ -92,12 +98,20 @@ class SingleBrain:
             self._talk.append({"role": "user", "text": prompts.fix(problems)})
         else:
             data = sight.for_single(board)
-            self._talk, self._seen = [{"role": "user", "text": prompts.task(name, how, data)}], []
+            self._talk, self._seen, self._panels = [{"role": "user", "text": prompts.task(name, how, data)}], [], []
+        kit = toolbox.build(sight.SINGLE, board, self.engine)
+        if board.kind != "onboarding":
+            kit = [*kit, *build_search_tools(self._panels, plan_fetcher=self.plan_fetcher, searcher=self.searcher)]
         got = talk(self.llm, sight.SINGLE, prompts.system(sight.SINGLE, board.own_states), self._talk,
-                   toolbox.build(sight.SINGLE, board, self.engine), self.reader.meter, self._seen)
+                   kit, self.reader.meter, self._seen)
         d = to_draft(got, seen=list(self._seen))
+        if isinstance(d.adopt, list):
+            d.adopt = sight.hydrate_missed_adopts(d.adopt, board)
+        d.search_panels = list(self._panels)
         have = {(x.get("ref"), x.get("text")) for x in d.contexts if isinstance(x, dict)} if isinstance(d.contexts, list) else set()
         if isinstance(d.contexts, list):
             d.contexts = [*d.contexts, *(x for x in self.reader.contexts(board.view) if (x.get("ref"), x.get("text")) not in have)]
-        d.meta = {"llm": self.llm.model, **self.reader.meter.meta()}
+        d.meta = {"llm": self.llm.model,
+                  "wall_seconds": round(self.reader.meter.seconds, 1),
+                  **self.reader.meter.meta()}
         return d

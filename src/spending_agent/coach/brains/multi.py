@@ -21,7 +21,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import TypedDict
+from typing import Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command
@@ -33,13 +33,14 @@ from ..engine.flows import use_of
 from ..types import Board
 from . import Draft, gates, prompts, sight, toolbox
 from .loop import Move, turn
+from .search_tools import PlanFetcher, build_search_tools
 from .single import Reader, to_draft
 
 MAX_TURNS = 8                # 한 번의 피드백에서 차례 수 (되돌림은 따로)
 MAX_FIX_TURNS = 4            # 게이트가 되돌렸을 때 더 주는 차례
 MAX_REREADS = 2
 MAX_OBJECTIONS = 1
-JUDGE_KEYS = ("adopt", "confirm", "close", "verdicts")
+JUDGE_KEYS = ("adopt", "confirm", "close", "reopen", "verdicts")
 COACH_KEYS = ("proposals", "questions", "addressed", "message", "goal_proposal")
 REASON_MAX = 200             # 바통에 적는 이유 글 (글자)
 SAY, SUBMIT = "respond_to_user", "submit"
@@ -50,8 +51,8 @@ _TEXTS = {"type": "array", "items": _TEXT}
 _WHY = {"type": "string", "description": "왜 넘기는지 한 줄"}
 _USE = {"type": "string", "description": "다시 읽을 용도. rereadable 에 있는 것"}
 READER_ARGS = {"contexts": _ROWS, "labels": _ROWS}
-JUDGE_ARGS = {"adopt": _ROWS, "confirm": _TEXTS, "close": _ROWS, "verdicts": _ROWS, "approve": {"type": "array", "items": {"type": "integer"}},
-              "reject": _ROWS}
+JUDGE_ARGS = {"adopt": _ROWS, "confirm": _TEXTS, "close": _ROWS, "reopen": _ROWS, "verdicts": _ROWS,
+              "approve": {"type": "array", "items": {"type": "integer"}}, "reject": _ROWS}
 COACH_ARGS = {"proposals": _ROWS, "questions": _ROWS, "addressed": _TEXTS, "message": _TEXT}
 ONBOARD_ARGS = {sight.JUDGE: {"adopt": _ROWS}, sight.COACH: {"goal_proposal": {"type": "object"}, "message": _TEXT}}
 
@@ -99,6 +100,7 @@ class Desk:
     reviewed: bool = False                                # 순서 고정: 제안을 이미 판단에게 보냈다
     dropped: list[str] = field(default_factory=list)
     seen: dict[str, list] = field(default_factory=dict)   # 역할별 도구 결과 (숫자 검증의 근거)
+    panels: list[dict] = field(default_factory=list)      # UI 직행 검색 창 이벤트 (docs/06)
 
     def waiting(self) -> list[dict]:
         """승인도 반려도 안 된 제안."""
@@ -127,8 +129,10 @@ Went = tuple[str | None, str, str, str]
 class MultiBrain:
     name = "multi"
 
-    def __init__(self, llm: LLM, engine: Engine, blind: bool = True, max_turns: int = MAX_TURNS, fixed: bool = False):
+    def __init__(self, llm: LLM, engine: Engine, blind: bool = True, max_turns: int = MAX_TURNS, fixed: bool = False, *,
+                 plan_fetcher: PlanFetcher | None = None, searcher: Any = None):
         self.llm, self.engine, self.blind, self.max_turns, self.fixed = llm, engine, blind, max_turns, fixed
+        self.plan_fetcher, self.searcher = plan_fetcher, searcher
         if not blind or fixed:
             self.name = "multi-fixed" if fixed else "multi-open"    # 비교 조건 (docs/14 케이스 4·5)
         self.reader = Reader(llm, sight.READER)
@@ -188,13 +192,7 @@ class MultiBrain:
             self.graph.invoke({"desk": desk}, {"recursion_limit": 2 * desk.limit + 10})       # 한도는 desk.limit 이 먼저 건다
         return self._draft(desk)
 
-    @staticmethod
-    def _fresh_words(board: Board) -> list[dict]:
-        """지난 피드백 뒤에 유저가 직접 쓴 답 (고정 생활·고민 및 이유·주간 질문)."""
-        new = {q["question_id"] for q, a in board.view.answers if board.since is None or a["answered_at"] > board.since}
-        return [a for a in sight.answers(board.view)
-                if (a["kind"] in ("reason", "weekly") or (a["kind"] == "fixed" and "지키고" not in a["target"]))
-                and a["text"] and a["question_id"] in new]
+    _fresh_words = staticmethod(sight.fresh_words)
 
     def _reopen(self, desk: Desk, problems: list[str]) -> str:
         """게이트가 되돌렸다. 쟁점·판정 문제는 판단에게, 제안·글 문제는 코치에게."""
@@ -214,6 +212,8 @@ class MultiBrain:
             data["handoff"], desk.handed = desk.handed, {}
         talk_ = [{"role": "user", "text": prompts.task(name, how, data)}]
         kit = toolbox.build(role, desk.board, self.engine, self.blind) if tools else []
+        if tools and role == sight.COACH and desk.board.kind != "onboarding":
+            kit = [*kit, *build_search_tools(desk.panels, plan_fetcher=self.plan_fetcher, searcher=self.searcher)]
         return turn(self.llm, role, prompts.system(role, baton=True, fixed=self.fixed), talk_, kit, moves, self.reader.meter, desk.seen.setdefault(role, []))
 
     @staticmethod
@@ -308,6 +308,8 @@ class MultiBrain:
         def put(a: dict) -> None:
             """낸 것을 작업판에 올린다."""
             desk.judged = {**desk.judged, **{k: a[k] for k in JUDGE_KEYS if a.get(k) is not None}}
+            if isinstance(desk.judged.get("adopt"), list):
+                desk.judged["adopt"] = sight.hydrate_missed_adopts(desk.judged["adopt"], desk.board)
             ok = {n for n in a["approve"] if isinstance(n, int)} if isinstance(a.get("approve"), list) else set()
             no = {x["n"]: str(x.get("reason") or "이유 없음") for x in _dicts(a.get("reject")) if isinstance(x.get("n"), int)}
             for n, p in enumerate(waiting, 1):
@@ -375,6 +377,8 @@ class MultiBrain:
             data["draft"] = {k: desk.coached.get(k) for k in COACH_KEYS if desk.coached.get(k)}
             data["approved"] = [self._structured(p) for p in _dicts(desk.coached.get("proposals")) if _key(p) in desk.approved]
             desk.seen.setdefault(sight.COACH, []).extend(p["effect"] for p in data["approved"])
+        if desk.panels:
+            data["search_panel_ids"] = [p["panel_id"] for p in desk.panels]
         how = self._text("COACH_ONBOARD" if onboard else "COACH_REVIEW")
         if (bad := desk.problems.pop(sight.COACH, None)):
             how = f"{how}\n{prompts.fix(bad, prompts.ALL_ARGS)}"
@@ -499,8 +503,10 @@ class MultiBrain:
         if desk.board.kind == "onboarding":
             data |= {"proposals": None, "questions": None}
         d = to_draft(data, seen=list(desk.seen.get(sight.COACH, [])))   # 유저에게 말하는 것은 코치라 코치가 본 숫자만
+        d.search_panels = list(desk.panels)
         d.meta = {"llm": self.llm.model, "batons": list(desk.batons), "turns": desk.turns, "forced": desk.forced,
                   "dropped": list(desk.dropped), "objections": desk.objections, "rereads": desk.rereads, "blind": self.blind,
                   "handoffs": len(desk.batons), "chosen": sum(b["by"] == AGENT for b in desk.batons), "rejected": len(desk.rejected), "fixed": self.fixed,
+                  "wall_seconds": round(self.reader.meter.seconds, 1),
                   **self.reader.meter.meta()}
         return d

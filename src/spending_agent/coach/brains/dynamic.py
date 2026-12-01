@@ -53,26 +53,9 @@ def _prop_key(p: dict) -> str:
                       ensure_ascii=False, sort_keys=True, default=str)
 
 
-def _fresh_words(board: Board) -> list[dict]:
-    """지난 피드백 뒤에 유저가 직접 쓴 답 (고정 생활·고민 및 이유·주간 질문)."""
-    new = {q["question_id"] for q, a in board.view.answers if board.since is None or a["answered_at"] > board.since}
-    return [a for a in sight.answers(board.view)
-            if (a["kind"] in ("reason", "weekly") or (a["kind"] == "fixed" and "지키고" not in a["target"]))
-            and a["text"] and a["question_id"] in new]
-
-
-def _protected_solved_ids(board: Board) -> set[str]:
-    """수락한 제안 성과로 '해결' 판정된 쟁점 ID — 종료로 덮어쓸 수 없다."""
-    v = board.view
-    ym = v.today[:7]
-    solved_now = {e["issue_id"] for e in board.ledger if e["status"] == "해결"}
-    if board.kind == "monthly":
-        solved_now |= {i["issue_id"] for i in v.issues
-                       if (last := v.status_of(i["issue_id"])) is not None
-                       and last["status"] == "해결" and last["feedback_at"].startswith(ym)}
-    last_rx = {r["proposal_id"]: r["decision"] for r in v.reactions}
-    accepted = {p["issue_id"] for p in v.proposals if last_rx.get(p["proposal_id"]) == "수락"}
-    return solved_now & accepted
+_fresh_words = sight.fresh_words
+_protected_solved_ids = sight.protected_solved_ids
+_monthly_review_issues = sight.monthly_closed_or_solved
 
 
 def _clean_evidence(evidence, reason: str, labels: dict) -> list:
@@ -81,48 +64,6 @@ def _clean_evidence(evidence, reason: str, labels: dict) -> list:
         return []
     kept = [e for e in evidence if not (isinstance(e, str) and e in labels and (lbl := labels[e].get("reason")) and lbl != reason)]
     return kept or evidence
-
-
-def _monthly_review_issues(board: Board) -> list[dict]:
-    """월간 재검토 2축: 이번 달에 '해결' 또는 '종료'된 쟁점(열린 쟁점 제외)의 블라인드 요약."""
-    v = board.view
-    ym = v.today[:7]
-    open_ids = board.open_ids()
-    open_hs_uses = {i["target"] for i in v.open_issues() if i["type"] in (C.HABIT, C.SPIKE)}
-    pats = {p["use"]: p for p in sight.patterns(board)}
-    follow = {f["proposal_id"]: f for f in board.follow_ups}
-    promises = [{**p, **({k: follow[p["proposal_id"]][k] for k in ("state", "calc")} if p["proposal_id"] in follow else {})}
-                for p in sight.proposals(v)]
-    traj = board.trajectory or {}
-    out = []
-    for i in v.issues:
-        iid = i["issue_id"]
-        if iid in open_ids:
-            continue
-        last = v.status_of(iid)
-        if last is None or last["status"] not in ("해결", "종료") or not last["feedback_at"].startswith(ym):
-            continue
-        use, _, reason = i["target"].partition(C.SEP)
-        p = pats.get(use)
-        mine_promises = [pr for pr in promises if pr["issue_id"] == iid]
-        # 수락한 제안 성과로 해결된 쟁점은 게이트상 종료 불가이므로 월간 종료 재검토를 생략한다
-        if last["status"] == "해결" and any(pr.get("decision") == "수락" for pr in mine_promises):
-            continue
-        # 같은 용도의 HABIT/SPIKE 가 이미 열려 있으면 종료된 쟁점을 다시 열지 않는다
-        if last["status"] == "종료" and i["type"] in (C.HABIT, C.SPIKE) and i["target"] in open_hs_uses:
-            continue
-        item = {
-            "issue_id": iid, "type": i["type"], "target": i["target"], "certainty": i["certainty"],
-            "last_status": last["status"], "last_on": last["feedback_at"][:10], "close_reason": last.get("close_reason"),
-            "promises": mine_promises,
-            "trajectory": traj.get(iid),
-        }
-        if p:
-            item["spend"] = {"week": p["week"], "four_weeks": p["four_weeks"], "usual_week": p["base"], "no_reason": p["no_reason"]}
-            item["intents"] = [{**x, "repeated": x["count"] >= C.REPEAT_MIN}
-                               for x in p["reasons"] if not reason or x["reason"] == reason]
-        out.append(item)
-    return out
 
 
 def _select_targets(board: Board, judge_data: dict, contexts: list[dict], *, force_all: bool = False) -> tuple[list[dict], list[str]]:
@@ -242,6 +183,7 @@ class DynamicBrain:
         self._panels: list[dict] = []               # UI 직행 SearchPanelEvent (State·DB 비유입, docs/06)
         self._state: dict | None = None
         self._t0: float = 0.0
+        self._pre_sec: float = 0.0
         self.graph = self._build()
 
     def onboarding(self, board: Board, problems: list[str]) -> Draft:
@@ -281,7 +223,8 @@ class DynamicBrain:
         if retry and self._state is not None:
             init = self._reopen_state(self._state, board, problems)
         else:
-            self._seen, self._panels, self._t0 = [], [], time.monotonic()
+            self._seen, self._panels = [], []
+            self._pre_sec, self._t0 = self.reader.meter.seconds, time.monotonic()
             init: DynamicState = {
                 "entry": "analyst",
                 "contexts": self.reader.contexts(board.view),
@@ -848,13 +791,16 @@ class DynamicBrain:
         d.search_panels = list(self._panels)                    # UI 이벤트 직행 전용 (docs/06)
         dropped = [f"{p.get('target')} {p.get('action')}" for p in state["rejected_proposals"]]
         batons = [{"turn": n + 1, **b} for n, b in enumerate(state["trace"])]
+        live_span = max(0.0, time.monotonic() - self._t0) if self._t0 else 0.0
+        graph_sec = max(0.0, self.reader.meter.seconds - self._pre_sec)
+        wall = self.reader.meter.seconds if (graph_sec > 0.25 and live_span < 0.05) else (self._pre_sec + live_span)
         d.meta = {
             "llm": self.llm.model, "batons": batons, "turns": len(batons), "forced": False,
             "dropped": dropped, "objections": state["objections"], "rereads": 0, "blind": self.blind,
             "handoffs": len(batons), "chosen": sum(b.get("by") == "agent" for b in batons),
             "rejected": len(state["rejected_proposals"]), "fixed": False,
             "spawned_judges": len(state["targets"]), "skipped_issues": list(state["skipped_issues"]),
-            "wall_seconds": round(max(0.0, time.monotonic() - self._t0), 1) if self._t0 else 0.0,
+            "wall_seconds": round(wall, 1),
             **self.reader.meter.meta(),
         }
         return d

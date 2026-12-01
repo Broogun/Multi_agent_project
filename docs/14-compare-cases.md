@@ -15,10 +15,13 @@ coach의 싱글·멀티를 비교하는 케이스 안내다. 왜 비교하는지
 | **4** 멀티, 차단 없음 (N1만) | LLM 3명 | 코드가 정함 | 에이전트가 고름 (LangGraph) | 안 가림 | 없음 |
 | **5** 멀티, 순서 고정 | LLM 3명 | 코드가 정함 | 정해진 순서 | 가림 | 두 달 1번 |
 | **6** 멀티 동적 쟁점판단 *(가설·프로토타입)* | LLM 4역할 (쟁점별 Judge×N 동적 생성) | 코드가 정함 | 동적 Fan-out + 조건부 재심 (LangGraph `Send`) | 가림 | 진단용 단일 파일럿만 (통제 비교 전) |
+| **7** 2명 단방향 (판단→코치) | LLM 2명 (`Judge` → `Coach`) | 코드가 정함 | 단방향 고정 (바통·승인 왕복 없음) | 가림 | 없음 (통제 비교 전) |
 
 - **3의 세 명**: 유저 이해(유저의 글 → 이유와 맥락, 금액을 못 봄), 판단(행동과 횟수로 이유를 판정하고 제안을 승인·반려, 유저의 글을 못 봄), 코치(제안과 메시지, 유일한 창구, 판정을 못 바꿈).
 - **5**: 3과 같은 3명·같은 정보 차단·같은 LangGraph에서 고를 길을 `submit` 하나로 줄이고 코드가 넘긴다 (유저 이해 → 판단 → 코치 → 판단 승인 → 코치 → 유저). 다시 읽기·이의·여러 번 주고받기가 없다. 프롬프트는 고르는 말에서만 다르다. `MultiBrain(fixed=True)`.
 - **6 (가설·프로토타입, 기본 구조 아님)**: `Analyst`(Q1 생활·Q3 고민 포함 Q&A·코멘트 정규화 및 대상 선별) → `Issue Judge × N`(쟁점·후보 1건당 1개 동적 스폰; 주간은 변화 있는 쟁점만 선택 스폰, 월간은 열린·종료/해결·미추적 누적 지출 3종 전면 블라인드 재검토) → `Strategist`(확정 쟁점 대안 조합 + T1 공식 요금제 비교·T2 격리 검색 창 어댑터) → 제안 있는 쟁점만 `Issue Judge` 승인·반려 → `Coach`(유일 창구 1회, 새 근거 이의 시 해당 쟁점 Judge 1개만 재심). `DynamicBrain`. 통제 실측 전에는 기본 구조로 삼지 않는다.
+- **7 (2명 단방향 최소 멀티)**: `Judge`(블라인드 판정, 원문 차단) → `Coach`(제안·메시지·격리 검색 창). 별도 `Reader` 턴·자율 바통·`Judge` 제안 승인 왕복을 제거하고 제안 규칙 검증은 공용 `gates.py`에 위임한다. `DuoBrain`.
+- **핵심 4개 아키텍처 비교 (`--conditions 2 7 3 6`)**: 싱글(`2`) · 2명 단방향(`7`) · 스웜 3명(`3`) · 쟁점별 서브에이전트(`6`) 모두 동일한 출발선(최신 판정 기준 프롬프트·월간 `closed_or_solved`/`reopen`/`missed_uses`·같은 주 확정 채택 즉시 제안·격리 검색 도구·`wall_seconds`)으로 상향 통일해, 구조 특성 차이만 비교한다.
 - **3에서도 고를 수 없는 때가 있다**: 시작(코드: 새로 쓴 답이 있으면 유저 이해, 없으면 판단), 온보딩(갈 길이 하나씩), 유저 이해의 첫 차례(판단뿐), 한도와 되돌림(코드). 그래서 "에이전트가 고른 바통"은 **길이 둘 이상일 때만** 센다.
 
 ### 3과 4의 차이
@@ -51,12 +54,13 @@ coach의 싱글·멀티를 비교하는 케이스 안내다. 왜 비교하는지
 ## 3. 실행
 ```
 # 공짜 (가짜 LLM, 실행되는지만 본다. 점수로 읽지 않는다)
-uv run python -m spending_agent.coach.sim.compare --persona N1 --conditions 1 2 3 4 5   # 비교 표와 멀티가 지나간 길
-uv run python -m spending_agent.coach.sim.run N1 --brain multi                          # 피드백마다 바통 경로
-uv run python -m spending_agent.coach.sim.live --persona N1 --brain multi --port 9100   # 화면 (윈도가 8766을 예약한 PC가 있어 포트를 적는다)
+uv run python -m spending_agent.coach.sim.evaluate --quick --conditions 2 7 3 6        # B1 기준 4케이스 평가 실행기 (채점기 검증+규칙 진단)
+uv run python -m spending_agent.coach.sim.compare --persona N1 --conditions 2 7 3 6   # 비교 표와 멀티가 지나간 길
+uv run python -m spending_agent.coach.sim.run N1 --brain multi                        # 피드백마다 바통 경로
+uv run python -m spending_agent.coach.sim.live --persona N1 --brain multi --port 9100 # 화면 (윈도가 8766을 예약한 PC가 있어 포트를 적는다)
 
 # 실제 GPT (비용 승인 뒤에만. 한도에서 멈추고 같은 명령을 다시 하면 이어서 돈다)
-uv run --with openai python -m spending_agent.coach.sim.compare --llm openai --model gpt-6.1-terra --effort medium --price 1.25 5 --max-usd 2 --out eval/runs/coach/<폴더> --conditions 1 2 3 5 --persona N1
+uv run --with openai python -m spending_agent.coach.sim.evaluate --llm openai --model gpt-6.1-terra --effort medium --price 1.25 5 --max-usd 5 --out eval/runs/coach/<폴더> --conditions 2 7 3 6 --persona N1 --repeat 3 --skip-check --skip-rules
 ```
 - 기록은 git에 올라가지 않는 `eval/runs/` 아래에만 둔다. 표는 `<폴더>/table.md`.
 - `--price`는 예산을 세는 단가다 (캐시 쓰기까지 잡은 값). 쓰기 전에 단가를 확인한다.

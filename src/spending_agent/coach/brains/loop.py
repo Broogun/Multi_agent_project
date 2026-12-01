@@ -113,7 +113,7 @@ def _run(tools: dict[str, Tool], name: str, args) -> dict:
         return {"error": "인자는 사전이어야 한다"}
     try:
         return tools[name].run(args)
-    except (KeyError, TypeError, ValueError) as e:
+    except (KeyError, TypeError, ValueError, OverflowError) as e:
         return {"error": f"인자가 틀렸다: {type(e).__name__} {e}"}
 
 
