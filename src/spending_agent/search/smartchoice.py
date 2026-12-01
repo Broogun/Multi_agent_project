@@ -188,7 +188,8 @@ def _error(msg: str) -> PlanResult:
 # ------------------------------------------------------------------ 조건 다시 거르기
 def _kind(plan: Plan) -> str:
     """data_kind 가 없는 값(옛 방식으로 만든 것)은 이전 약속을 따른다: data_gb 가 None 이면 무제한."""
-    return plan.get("data_kind") or (UNLIMITED_DATA if plan["data_gb"] is None else LIMITED)
+    kind = plan.get("data_kind") or (UNLIMITED_DATA if plan.get("data_gb") is None else LIMITED)
+    return UNKNOWN_DATA if kind == LIMITED and plan.get("data_gb") is None else kind      # 제한이라면서 값이 없으면 모르는 것이다
 
 
 def data_ok(plan: Plan, need_gb: float | None) -> bool:
@@ -228,18 +229,23 @@ def _http_get(url: str, timeout: float) -> bytes:
         return r.read()
 
 
+def _https_only(url: str) -> str | None:
+    """인증키가 실린 주소가 HTTPS 가 아니면 보내지 않을 이유를 돌려준다. 주소(키)는 문구에 넣지 않는다."""
+    return None if urllib.parse.urlparse(url).scheme == "https" else "HTTPS 가 아닌 주소로는 인증키를 보내지 않는다"
+
+
 def search(q: PlanQuery, *, key: str | None = None, fetch: Fetch = _http_get, timeout: float = TIMEOUT) -> PlanResult:
     """요금제 추천을 한 번 조회한다. 실패해도 예외 대신 status=error 를 돌려준다 (호출부는 링크만 보여 주면 된다)."""
     key = key or config.get("SMART_CHOICE_API_KEY")
     if not key:
         return _error("SMART_CHOICE_API_KEY 가 .env 에 없다")
-    if urllib.parse.urlparse(URL).scheme != "https":
-        return _error("HTTPS 가 아닌 주소로는 인증키를 보내지 않는다")      # 키가 쿼리에 실리므로 평문으로 나가면 안 된다
     try:
         params = to_params(q)
     except ValueError as e:
         return _error(str(e))
     url = f"{URL}?{urllib.parse.urlencode({'authkey': key, **params})}"
+    if (why := _https_only(url)):                                       # 상수가 아니라 실제로 보낼 주소를 본다 (키가 쿼리에 실린다)
+        return _error(why)
     try:
         body = fetch(url, timeout)
     except (urllib.error.URLError, TimeoutError, OSError) as e:     # 메시지에 주소(키)가 들어갈 수 있어 이름만 남긴다

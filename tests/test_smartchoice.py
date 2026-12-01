@@ -142,3 +142,17 @@ def test_key_goes_out_only_over_https(monkeypatch):
     out = sc.search({}, key="가짜키", fetch=lambda url, timeout: (sent.append(url), FAKE.encode())[1])
     assert out["status"] == "error" and sent == []                         # 네트워크 호출 자체가 일어나지 않는다
     assert "가짜키" not in str(out)
+
+
+def test_limited_without_a_value_is_unknown_not_a_crash():
+    hand_made = {"data_kind": "제한", "data_gb": None, "throttle_kbps": 1000}      # 손으로 만든 앞뒤가 맞지 않는 값
+    assert sc.data_ok(hand_made, 10) is False
+    assert sc.meets(hand_made, {"data_gb_min": 10, "throttle_mbps_min": None}) is False
+    assert sc.meets(hand_made, {"data_gb_min": None, "throttle_mbps_min": 1}) is False      # 모름은 속도 조건도 채운다고 보지 않는다
+
+
+def test_https_check_looks_at_the_url_that_will_be_sent():
+    assert sc._https_only("https://api.example.invalid/x?authkey=가짜키") is None
+    why = sc._https_only("http://api.example.invalid/x?authkey=가짜키")
+    assert why and "가짜키" not in why                                           # 이유 문구에 주소(키)가 없다
+    assert sc._https_only("ftp://api.example.invalid/x") is not None
