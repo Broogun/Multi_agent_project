@@ -28,11 +28,33 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--persona", choices=W.personas(), default="N1")
     ap.add_argument("--brain", choices=list(BRAINS), default="oracle")
     ap.add_argument("--port", type=int, default=8766)
+    ap.add_argument("--max-calls", type=int, help="운영 중 피드백 한 번에 부를 수 있는 LLM 호출 수 (싱글·멀티 판단기만)")
+    ap.add_argument("--max-seconds", type=float, help="피드백 한 번에 LLM 호출에 쓸 수 있는 시간(초)")
+    ap.add_argument("--max-tokens", type=int, help="피드백 한 번에 쓸 수 있는 토큰 (입력 + 출력)")
     a = ap.parse_args(argv)
+    limits = None
+    if any(v is not None for v in (a.max_calls, a.max_seconds, a.max_tokens)):
+        try:
+            from ..brains.loop import RunLimits  # 한도 기능이 있는 코드에서만 쓴다 (옵션을 안 쓰면 불러오지 않는다)
+        except ImportError:
+            ap.error("이 코드에는 실행 한도(RunLimits)가 없다")
+        limits = RunLimits(a.max_calls, a.max_seconds, a.max_tokens)
+        if not hasattr(BRAINS[a.brain](W.build(W.load(a.persona))), "set_limits"):
+            ap.error("--max-* 는 싱글·멀티 판단기(--brain single, multi 등)에서만 쓸 수 있다")
 
     def factory() -> AppSession:
         world = W.build(W.load(a.persona))
-        return AppSession(world, BRAINS[a.brain](world), {**MODES.get(a.brain, FAKE_LLM), "brain": a.brain})
+        brain = BRAINS[a.brain](world)
+        if limits:
+            # 온보딩은 한도 없이 정상으로 하고 그 뒤 피드백부터 한도를 건다 (한도를 다 쓴 모습을 보려는 시연용)
+            first = brain.onboarding
+
+            def onboarding(board, problems):
+                out = first(board, problems)
+                brain.set_limits(limits)
+                return out
+            brain.onboarding = onboarding
+        return AppSession(world, brain, {**MODES.get(a.brain, FAKE_LLM), "brain": a.brain})
 
     serve(factory, a.port)
 

@@ -379,12 +379,31 @@ nav.tabs button[aria-current=page]{color:var(--brand);font-weight:700}
       ${d ? `<div style="display:flex;gap:10px;background:var(--tint2);border-radius:16px;padding:12px 14px;font-size:13px">${CHECK("#6C4CF1", 18)}<span>내 선택: <b>${E(d)}</b></span></div>`
         : `<div class="row">${[["거절", "필요해요", "g s"], ["보류", "나중에", "g s"], ["수락", "해볼게요", "s p"]].map(([dec, label, cl]) => `<button class="btn ${cl}" data-p="${E(p.proposal_id)}" data-d="${dec}">${label}</button>`).join("")}</div>`}</section>`;
   }
+  // 한도 초과·끊긴 응답을 사람이 읽을 문장으로. 숫자는 서비스가 잰 값이다.
+  const LIMIT_NAME = { calls: "호출 횟수", seconds: "AI가 답하는 데 걸린 시간(초)", tokens: "사용량(토큰)" };
+  const limitText = (l) => `이번 점검은 ${LIMIT_NAME[l.what] || l.what} 한도 ${num(l.limit)}을(를) 다 써서(${num(l.used)}) 멈췄어요.`;
+  const stopText = (run) => {
+    const n = run && run.stops ? Object.values(run.stops).reduce((a, b) => a + b, 0) : 0;
+    const why = run && run.stop_reasons ? Object.keys(run.stop_reasons).join(", ") : "";
+    return n ? `AI의 답이 끝까지 오지 않은 호출이 ${n}번 있었어요${why ? ` (${why})` : ""}.` : "";
+  };
+  function runInfo(run) {
+    if (!run || !run.calls) return "";
+    const rows = [`호출 ${num(run.calls)}번 · LLM 시간 ${run.seconds}초`];
+    if (run.input_tokens) rows.push(`입력 ${num(run.input_tokens)} · 출력 ${num(run.output_tokens)} 토큰`);
+    if (run.cache_hit_rate != null) rows.push(`캐시 적중률 ${Math.round(run.cache_hit_rate * 100)}% (읽은 ${num(run.cached_tokens)} ÷ 입력 ${num(run.input_tokens)})`);
+    else if (!run.input_tokens) rows.push("이 판단기는 토큰을 기록하지 않아요");
+    return rows.join("\n");
+  }
   function reportView(r) {
     const qs = (r.questions || []).filter((q) => !answered[q.question_id]);
     const fu = r.follow_ups || [];
     return `<section class="hero"><div class="split pad" style="font-size:13px"><span>${E(KIND[r.kind])} · ${E((r.feedback_at || "").slice(0, 10))}</span>${toneChip(r.tone)}</div>
         ${S.mode && !S.mode.real ? `<div style="font-size:12px;color:#EDE9FE">${E(S.mode.note)}</div>` : ""}
-        ${r.safe ? '<div style="font-size:13px;color:#EDE9FE">검증을 통과하지 못해 안전 문구로 대신해요.</div>' : ""}
+        ${r.limit ? `<div style="font-size:13px;color:#EDE9FE">${E(limitText(r.limit))} 확인된 계산 결과만 보여 드려요.</div>`
+          : r.safe ? '<div style="font-size:13px;color:#EDE9FE">검증을 통과하지 못해 안전 문구로 대신해요.</div>' : ""}
+        ${stopText(r.run) ? `<div style="font-size:13px;color:#EDE9FE">${E(stopText(r.run))}</div>` : ""}
+        ${runInfo(r.run) ? `<details style="color:#EDE9FE"><summary>실행 정보</summary><div class="calc">${E(runInfo(r.run))}</div></details>` : ""}
         <div style="font-size:16px;font-weight:700;line-height:1.55">${msg(r.message)}</div>
         ${r.tone && r.tone.why && r.tone.why.length ? `<details style="color:#EDE9FE"><summary>말투 단계 근거</summary><div class="calc">${E(r.tone.why.join("\n"))}</div></details>` : ""}</section>
       ${r.forecast ? forecastCard(r.forecast, (r.feedback_at || "").slice(0, 10)) : ""}

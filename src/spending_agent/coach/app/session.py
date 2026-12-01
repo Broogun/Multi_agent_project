@@ -23,6 +23,7 @@ CONSENTS = (("거래", True, "거래 내역 (입출금·카드)"), ("가맹점",
             ("적요", False, "입금·출금 적요"), ("주문내역", False, "주문 내역"))
 REPORT_KEYS = ("kind", "feedback_at", "facts", "issues", "unknown", "goal_proposal", "forecast", "achievement",
                "trajectory", "follow_ups", "addressed", "tone", "verdicts", "proposals", "questions", "message")
+RUN_KEYS = ("calls", "seconds", "input_tokens", "output_tokens", "cached_tokens", "cache_hit_rate", "stops", "stop_reasons")
 RECENT_DAYS = 2                                           # 홈에 보여 주는 거래: 오늘 포함 최근 며칠
 
 
@@ -174,6 +175,9 @@ class AppSession:
 
     def _report(self, r: dict) -> dict:
         out = {k: r.get(k) for k in REPORT_KEYS}
-        out["safe"] = bool((r.get("meta") or {}).get("safe"))
+        meta = r.get("meta") or {}
+        out["safe"] = bool(meta.get("safe"))
+        out["limit"] = meta.get("limit")                       # 어느 한도를 다 썼는지 {what, used, limit}. 없으면 None
+        out["run"] = {k: meta.get(k) for k in RUN_KEYS}        # 이번 점검에 든 것. 서비스가 잰 값을 그대로 보여 준다
         out["reactions"] = {p["proposal_id"]: self.reactions.get(p["proposal_id"]) for p in r.get("proposals", [])}
         return out

@@ -133,3 +133,21 @@ def test_goal_form_default_saved_money_comes_from_the_plan_the_service_made(live
     assert "current_saved" not in gp and gp["plan"]["current_saved"] > 0
     html = (__import__("pathlib").Path(__file__).resolve().parents[1] / "src/spending_agent/coach/app/static/index.html").read_text(encoding="utf-8")
     assert "gp.plan.current_saved" in html
+
+
+def test_report_exposes_the_limit_and_run_info_from_the_service_meta():
+    s = AppSessionN1()
+    meta = {"safe": True, "limit": {"what": "calls", "used": 1, "limit": 1}, "calls": 1, "seconds": 0.3, "input_tokens": 100,
+            "output_tokens": 10, "cached_tokens": 40, "cache_hit_rate": 0.4, "stops": {"incomplete": 1}, "stop_reasons": {"max_output_tokens": 1},
+            "internal_prompt": "화면에 나가면 안 되는 값"}
+    out = s._report({"kind": "weekly", "feedback_at": "2026-12-06T21:00:00", "proposals": [], "meta": meta})
+    assert out["limit"] == {"what": "calls", "used": 1, "limit": 1} and out["safe"] is True
+    assert out["run"]["cache_hit_rate"] == 0.4 and out["run"]["stop_reasons"] == {"max_output_tokens": 1}
+    assert "internal_prompt" not in out["run"]                                        # 정해 둔 값만 내보낸다
+    quiet = s._report({"kind": "weekly", "feedback_at": "2026-12-06T21:00:00", "proposals": [], "meta": {}})
+    assert quiet["limit"] is None and quiet["safe"] is False
+
+
+def test_page_explains_a_used_up_limit_and_unfinished_answers():
+    html = (__import__("pathlib").Path(__file__).resolve().parents[1] / "src/spending_agent/coach/app/static/index.html").read_text(encoding="utf-8")
+    assert "limitText" in html and "stopText" in html and "실행 정보" in html
