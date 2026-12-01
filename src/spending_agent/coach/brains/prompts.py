@@ -26,6 +26,9 @@ ROLES = {
     "judge": "역할: 판단. 유저의 행동과 이유 이름을 비교해 판정한다. 유저의 원문은 보지 못하고 유저에게 말하지 않는다."
              " 달래거나 설득하지 않고 사실로만 정한다.",
     "coach": "역할: 코치. 판단이 정한 것을 바탕으로 제안하고 유저에게 말하는 유일한 창구다. 판정을 바꾸지 못한다.",
+    "analyst": "역할: 유저 이해(분석). 온보딩 질문 답(생활·고민·이유)과 코멘트를 사실 맥락과 의도 이름으로 정리한다. 판정하거나 유저에게 말하지 않는다.",
+    "issue_judge": "역할: 쟁점 판단. 쟁점 또는 후보 하나만 맡아 거래·이유 이름·횟수·생활 사실로 판정한다. 유저의 원문은 보지 못하고 유저에게 말하지 않는다.",
+    "strategist": "역할: 전략가. 확정된 쟁점과 목표 부족분을 보고 현실적 대안(제안)과 목표안을 조합한다. 필요하면 공식 요금제 비교나 별도 검색 창을 연다. 유저에게 직접 말하지 않는다.",
 }
 
 # ---------------------------------------------------------------- 유저의 말을 읽는 일
@@ -159,6 +162,78 @@ JUDGE_ONBOARD_FIXED = f"{ONBOARD_JUDGE}\n{JUDGE_FIXED}\n도구의 인자: {{{ADO
 COACH_REVIEW_FIXED = f"{REVIEW_COACH}\n{COACH_FIXED}\n도구의 인자: {{{COACH_JSON}}}"
 COACH_ONBOARD_FIXED = f"{ONBOARD_COACH}\n- 다 썼으면 submit 으로 낸다.\n도구의 인자: {{{ONBOARD_JSON}}}"
 FINAL_FIXED = "마지막 차례다. 지금 판정과 승인된 제안만으로 submit 을 불러 마무리한다."
+
+# ---------------------------------------------------------------- 케이스 6: 쟁점별 동적 판단 (4역할)
+ANALYST_READ = f"""유저가 새로 한 답(new_answers: 생활·고민·이유·주간 답)을 읽고 판단이 볼 수 있는 짧은 사실 맥락으로 다듬는다.
+- 판단은 유저의 원문을 보지 못하므로 생활(출퇴근·근무·외근 등), 고민, 이유 답을 빠짐없이 사실만 남긴다.
+- 이미 contexts 에 있는 것은 다시 적지 않는다. 하소연·평가는 빼고 "항목: 사실" 형태로 {gates.CONTEXT_MAX}자 안으로 적는다.
+JSON: {{"contexts": [{{"text": "", "start": "YYYY-MM-DD", "end": null, "ref": "답 ID"}}]}}"""
+
+ISSUE_JUDGE_ONBOARD = """온보딩이다. 주어진 후보(item) **하나**를 초기 잠정 쟁점으로 볼지 정한다.
+- 온보딩 쟁점은 모두 "잠정"이다. 유저의 생활·고민·이유 맥락(contexts, answers)과 3개월 지출을 함께 본다.
+- 정기결제 중복·가격 인상, 고민에 언급된 지출, 또는 주 1회 이상 반복 지출인데 첫인상 이유만으로는 아직 검증되지 않은 항목은 잠정으로 올려 주간 코멘트로 확인한다.
+- 평소 끼니·출퇴근처럼 완전히 명백하고 조언이 달라지지 않는 지출만 고르지 않는다. protected 인 것은 줄이라고 하지 않고 알려만 줄 뿐이다.
+JSON: {"adopt": true, "certainty": "잠정", "reason": "한 줄 판단 이유"}"""
+
+ISSUE_JUDGE_WEEKLY = f"""주간 피드백이다. 주어진 항목(item) **하나**만 맡아 판정한다.
+- item_kind 가 "candidate" 이면 새 쟁점으로 올릴지 정한다:
+  - 코멘트가 생겨 처음 보인 이유만으로는 고르지 않고, 설명되는 지출의 반복도 고르지 않는다.
+  - can_confirm 이 참이고 이유가 분명하면 certainty 를 "확정", 아니면 "잠정"으로 한다. 새 결제는 금액이 작아도 잠정으로 올린다.
+  - "확정"으로 채택하면 같은 주에 바로 제안할 수 있도록 이 후보의 intents 에 대한 verdicts 도 함께 낸다.
+- item_kind 가 "case" 이면 열린 쟁점 하나를 판정한다:
+  - confirm: 잠정이고 can_confirm 이 참이며 쟁점이 맞으면 true.
+  - close: 유저가 유지하기로 했거나 상황(행사·방학·일회성)이 끝났거나 대부분 설명되는 지출이면 {{"reason": "왜 끝났나"}}, 아니면 null.
+  - verdicts: 이 쟁점의 intents 마다 "인정" | "인정 안 함" | "보류". reason 은 intents 의 이름 그대로 (intents 가 비어 있고 said 만 있으면 {gates.LABEL_MAX}자 안), evidence 는 comment_ids 또는 question_id.
+- objection 이 있으면 코치가 새 근거로 낸 이의다. 새 근거를 보고 판정을 고치거나 유지한다.
+JSON: {{"adopt": false, "certainty": "잠정 | 확정", "confirm": false, "close": null,
+ "verdicts": [{{"reason": "이유 이름", "verdict": "인정 | 인정 안 함 | 보류", "evidence": ["C1"]}}]}}"""
+
+ISSUE_JUDGE_MONTHLY = """월간 재검토다. 주간 피드백과 달리 한 달 전체 궤적(trajectory)과 누적 지출을 바탕으로 항목(item) **하나**를 처음부터 다시 판단한다.
+- 지난 주간 판정은 의도적으로 가렸다. 편견 없이 이번 달 행동과 이유 이름·횟수·생활 사실로만 판정한다.
+- item_kind == "open_case": 열린 쟁점의 모든 intents 를 새로 판정(verdicts)하고, confirm·close 여부를 다시 정한다.
+- item_kind == "closed_or_solved": 이번 달에 해결 또는 종료된 쟁점을 재검증한다.
+  - 상태가 "해결"인데 수락한 제안 없이 상황 종료(방학·연말 등)로 저절로 줄었으면 close({"reason": "..."})로 종료 전환한다.
+  - 상태가 "종료"인데 최근 4주에도 설명되지 않는 지출이 계속 반복되면 reopen({"reason": "..."})으로 다시 연다.
+- item_kind == "candidate" 또는 "missed_use": 주간에 놓친 누적 지출이나 새 후보를 한 달 단위로 보고 adopt(true/false, certainty) 여부를 정한다.
+JSON: {"adopt": false, "certainty": "잠정 | 확정", "confirm": false, "close": null, "reopen": null,
+ "verdicts": [{"reason": "이유 이름", "verdict": "인정 | 인정 안 함 | 보류", "evidence": ["C1"]}]}"""
+
+ISSUE_JUDGE_APPROVE = """이 쟁점에 대해 전략가가 올린 제안(proposed)을 검토한다.
+- 쟁점의 판정(verdicts)·반복 횟수·효과(effect)와 맞지 않거나, 이미 지키기 어려웠던 것을 더 세게 하거나, 효과가 거의 없으면 반려(reject)한다.
+JSON: {"approve": [1], "reject": [{"n": 2, "reason": "왜 반려하나"}]}"""
+
+STRATEGIST_ONBOARD = """온보딩 목표안을 만든다.
+- 유저가 말한 목표(이름·금액·시점)를 보고 goal_plan 도구로 필요 월 저축액과 부족분을 계산한다.
+- 지출을 조금 줄여도 닿기 어려우면 유저가 바꿀 수 있다고 한 범위 안에서 시점이나 금액을 조정한다. amount 는 정수(원), deadline 은 YYYY-MM-DD.
+JSON: {"goal_proposal": {"name": "이름", "amount": 1000000, "deadline": "YYYY-MM-DD"}, "plan_notes": "한 줄 요약"}"""
+
+STRATEGIST_REVIEW = f"""주간 전략을 짠다. 쟁점별 판단 결과(cases, newly_adopted)와 목표 부족분(forecast)을 보고 현실적 대안(proposals)을 조합한다.
+- proposals: 최대 {gates.MAX_PROPOSALS}개. **확정된 열린 쟁점(이번 주 새로 확정 채택한 후보 포함)에만** 한다. 잠정 쟁점·protected·resting 은 제안하지 않는다.
+- action 은 {', '.join(gates.ACTIONS)} 중 하나. target 은 그 쟁점의 targets 에 있는 것을 그대로 쓴다. 해지는 실제 결제 이름이다.
+- strength 는 행동에 맞는 칸만: 줄이기 per_week, 상한 정하기·저축 늘리기 amount, 바꾸기 to, 목표 조정 deadline·amount. 나머지는 빈 사전.
+- 효과 금액을 말하려면 effect 도구로 계산한다. 통신비 비교가 필요하면 compare_plans 도구(본인 몫 확인 시), 사용자가 직접 볼 외부 링크가 필요하면 open_search_panel 도구를 쓴다 (검색 창 결과의 가격을 추정하지 않는다).
+JSON: {{"proposals": [{{"issue_id": "I1", "target": "대상", "action": "줄이기", "strength": {{"per_week": 1}}, "text": "유저에게 보일 문장"}}], "plan_notes": "한 줄 요약"}}"""
+
+STRATEGIST_MONTHLY = f"""월간 전략 재계획이다. 이번 달 목표 달성도(achievement), 한 달 쟁점 궤적(trajectory), 수락 후 지키지 못한 제안(follow_ups)을 보고 다음 달 전략을 다시 짠다.
+- 같은 방식으로 실패하거나 거절된 제안은 되풀이하지 말고, 강도를 낮추거나 다른 대안·목표 조정을 조합한다.
+- proposals: 최대 {gates.MAX_PROPOSALS}개. **확정된 열린 쟁점(이번 달 재오픈·새로 확정 채택 포함)에만** 한다. protected·resting 은 제안하지 않는다.
+- action 은 {', '.join(gates.ACTIONS)} 중 하나. target 은 그 쟁점의 targets 에 있는 것을 그대로 쓴다. strength 규칙과 effect·goal_plan·compare_plans·open_search_panel 도구 규칙은 주간과 같다.
+JSON: {{"proposals": [{{"issue_id": "I1", "target": "대상", "action": "줄이기", "strength": {{"per_week": 1}}, "text": "유저에게 보일 문장"}}], "plan_notes": "다음 달 전략 한 줄 요약"}}"""
+
+COACH_DYNAMIC_ONBOARD = f"""온보딩 보고서 메시지를 쓴다.
+- 사실, 잠정 쟁점(adopted), 아직 모르는 것(unknown), 목표안(goal_proposal)을 나눠 {gates.MESSAGE_MAX}자까지 쓴다.
+- 줄이라는 제안은 하지 않는다. 추세(늘고 있다·줄고 있다)를 말하지 않는다.
+JSON: {{"message": "글"}}"""
+
+COACH_DYNAMIC = f"""유저에게 보낼 피드백 메시지와 질문을 쓴다. 판단(judged)과 승인된 제안(approved)은 바꿀 수 없다.
+- questions: 최대 {gates.MAX_QUESTIONS}개. 답에 따라 조언이 달라질 것(잠정 쟁점 이유, 새 결제, 큰 결제, changed 로 바뀐 월간 판정 확인)만 묻는다.
+- addressed: promises 에서 state 가 '안 지킴'이나 '일부 지킴'인 제안을 메시지에서 짚었으면 그 proposal_id.
+- search_panel_ids 가 비어 있지 않으면 "별도 검색 창에서 직접 확인해 보세요"처럼 안내만 하고, 검색 결과나 가격을 추측해 적지 않는다.
+- changed 가 있으면(월간 재검토에서 지난 판정과 달라진 것) 유저에게 질문으로 확인한다.
+- objection: 판정이 유저 원문과 명백히 다르고, 판정 근거(evidence)에 없던 코멘트·답 ID 가 있을 때만 1번 낸다 (아니면 null).
+- message: {gates.MESSAGE_MAX}자까지. tone 단계(level, rule)에 맞춘다. 월간이면 한 달 궤적과 목표 달성도(achievement)를 중심으로 정리한다.
+JSON: {{"questions": [{{"target": "용도", "text": "질문", "options": ["보기"], "multi": true}}],
+ "addressed": ["S1"], "message": "글", "objection": null}}"""
 
 
 def system(role: str, own_states: bool = False, baton: bool = False, fixed: bool = False) -> str:

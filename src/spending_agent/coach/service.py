@@ -60,6 +60,7 @@ class CoachService:
 
     def __init__(self, store: Store, user_id: str, engine: Engine, brain: Brain):
         self.store, self.engine, self.brain = store.user(user_id), engine, brain
+        self.last_search_panels: list[dict] = []            # UI 직행 검색 창 이벤트 (docs/06: DB 에 저장하지 않는다)
 
     # ================================================================ 온보딩
     def connect(self, consents: Iterable[str], accounts: Iterable[Account], rows: Iterable[dict], at: str) -> dict:
@@ -316,26 +317,46 @@ class CoachService:
             for e in entries:
                 if e["issue_id"] in closing:
                     e |= {"status": "종료", "direction": None, "close_reason": closing[e["issue_id"]]}
+            seen_entries = {e["issue_id"] for e in entries}
+            for iid, reason in closing.items():                             # 월간 재검토: 이미 '해결'이던 쟁점을 '종료'로 전환
+                if iid not in seen_entries and iid in heads:
+                    entries.append({"issue_id": iid, "feedback_at": at, "status": "종료", "direction": None,
+                                    "value": None, "base": None, "close_reason": reason})
+                    seen_entries.add(iid)
+            if d.reopen:                                                    # 월간 재검토: 조기 종료된 쟁점을 다시 연다
+                vals = self.engine.readings(view)
+                for x in d.reopen:
+                    iid = x["issue_id"]
+                    if iid in heads and iid not in seen_entries:
+                        r = vals.get(iid) or {}
+                        entries.append({"issue_id": iid, "feedback_at": at, "status": "유지", "direction": "그대로",
+                                        "value": r.get("value"), "base": r.get("base"), "close_reason": None})
+                        seen_entries.add(iid)
             for iid in d.confirm:
                 if heads[iid]["certainty"] != "확정":
                     heads[iid] = {**heads[iid], "certainty": "확정"}
                     self.store.add_issue(heads[iid], at)
             found = {c["candidate_id"]: c for c in board.candidates}
+            adopted_map: dict[str, str] = {}                                # 같은 주에 채택한 후보 ID → 새로 발급한 쟁점 ID
             for x in d.adopt:
                 c = found.get(x.get("candidate_id"))                        # 숫자는 계산 코드가 만든 후보에서만 온다
                 src = c or x
                 head: Issue = {"issue_id": self.store.next_id("issues", "I"), "type": str(src["type"]), "target": str(src["target"]),
                                "found_at": at, "certainty": x["certainty"], "evidence": [str(v) for v in src["evidence"]]}
                 heads[head["issue_id"]] = head
+                if c is not None:
+                    adopted_map[c["candidate_id"]] = head["issue_id"]
                 self.store.add_issue(head, at)
                 entries.append({"issue_id": head["issue_id"], "feedback_at": at, "status": "추가", "direction": None,
                                 "value": c.get("value") if c else None, "base": c.get("base") if c else None, "close_reason": None})
             self.store.add_ledger(entries)                                  # type: ignore[arg-type]
-            verdicts = [{k: x.get(k) for k in ("issue_id", "reason", "verdict", "evidence")} for x in d.verdicts]
+            verdicts = [{**{k: x.get(k) for k in ("reason", "verdict", "evidence")},
+                         "issue_id": adopted_map.get(str(x.get("issue_id") or ""), x.get("issue_id"))} for x in d.verdicts]
             self.store.add_verdicts(verdicts, at)                           # type: ignore[arg-type]
             proposals: list[Proposal] = []
             for x in d.proposals:
-                p: Proposal = {"proposal_id": self.store.next_id("proposals", "S"), "issue_id": x["issue_id"],
+                iid = adopted_map.get(str(x["issue_id"]), x["issue_id"])
+                p: Proposal = {"proposal_id": self.store.next_id("proposals", "S"), "issue_id": iid,
                                "target": str(x.get("target", "")), "action": str(x.get("action", "")),
                                "strength": dict(x.get("strength") or {}), "text": str(x.get("text", "")),
                                "effect": self.engine.effect(view, x), "proposed_at": at}
@@ -347,6 +368,7 @@ class CoachService:
             if board.kind == "monthly":                                     # 추가·종료까지 정해진 뒤의 궤적
                 board.trajectory = self.engine.trajectory(dataclasses.replace(
                     view, issues=tuple(heads.values()), ledger=(*view.ledger, *entries)))   # type: ignore[arg-type]
+            panel_ids = [str(p["panel_id"]) for p in d.search_panels if isinstance(p, dict) and p.get("panel_id")]
             report: Report = {
                 "kind": board.kind, "feedback_at": at, "facts": view.facts if board.kind == "onboarding" else None,
                 "issues": [{**heads[e["issue_id"]], **{k: e[k] for k in ("status", "direction", "value", "base", "close_reason")}}
@@ -356,9 +378,11 @@ class CoachService:
                 "follow_ups": board.follow_ups, "addressed": list(d.addressed), "tone": board.tone,
                 "verdicts": verdicts, "proposals": proposals, "questions": asked, "message": d.message,     # type: ignore[typeddict-item]
                 "meta": {"brain": self.brain.name, "candidates": [[c["type"], c["target"]] for c in board.candidates],
-                         "repeats": [[p["use"], x["reason"]] for p in board.patterns for x in p.get("reasons", []) if x["count"] >= REPEAT_MIN], **code, **d.meta},
+                         "repeats": [[p["use"], x["reason"]] for p in board.patterns for x in p.get("reasons", []) if x["count"] >= REPEAT_MIN],
+                         **({"search_panel_ids": panel_ids} if panel_ids else {}), **code, **d.meta},
             }
             self.store.add_report(report)
+            self.last_search_panels = list(d.search_panels)                 # UI 이벤트 전용. DB 에는 저장하지 않는다 (docs/06)
             if phase:
                 self.store.set_phase(phase, at)
         return report

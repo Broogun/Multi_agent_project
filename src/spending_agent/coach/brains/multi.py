@@ -190,9 +190,11 @@ class MultiBrain:
 
     @staticmethod
     def _fresh_words(board: Board) -> list[dict]:
-        """지난 피드백 뒤에 유저가 직접 쓴 답 (이유·주간 질문)."""
+        """지난 피드백 뒤에 유저가 직접 쓴 답 (고정 생활·고민 및 이유·주간 질문)."""
         new = {q["question_id"] for q, a in board.view.answers if board.since is None or a["answered_at"] > board.since}
-        return [a for a in sight.answers(board.view) if a["kind"] in ("reason", "weekly") and a["text"] and a["question_id"] in new]
+        return [a for a in sight.answers(board.view)
+                if (a["kind"] in ("reason", "weekly") or (a["kind"] == "fixed" and "지키고" not in a["target"]))
+                and a["text"] and a["question_id"] in new]
 
     def _reopen(self, desk: Desk, problems: list[str]) -> str:
         """게이트가 되돌렸다. 쟁점·판정 문제는 판단에게, 제안·글 문제는 코치에게."""

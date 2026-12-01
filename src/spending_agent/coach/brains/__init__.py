@@ -19,6 +19,7 @@ class Draft:
     adopt: list[dict] = field(default_factory=list)
     confirm: list[str] = field(default_factory=list)      # 잠정 → 확정으로 바꿀 쟁점 ID
     close: list[dict] = field(default_factory=list)       # 종료 {issue_id, reason}
+    reopen: list[dict] = field(default_factory=list)      # 월간 재검토: 조기 종료 쟁점 재오픈 {issue_id, reason}
     verdicts: list[dict] = field(default_factory=list)    # 이유 판정 {issue_id, reason, verdict, evidence}
     proposals: list[dict] = field(default_factory=list)   # 제안 {issue_id, target, action, strength, text}
     questions: list[dict] = field(default_factory=list)   # 질문 {target, text, options, multi}
@@ -26,6 +27,7 @@ class Draft:
     relabels: list[dict] = field(default_factory=list)    # 고친 이유 {comment_id, purpose, reason}. 다음 피드백부터 쓴다
     addressed: list[str] = field(default_factory=list)    # 메시지에서 짚은, 안 지킨 제안의 ID
     seen: list = field(default_factory=list)              # 이번에 부른 도구의 결과 (숫자 검증에 쓴다. LLM 이 쓰는 칸이 아니다)
+    search_panels: list[dict] = field(default_factory=list)  # UI 직행 검색 창 이벤트 (docs/06: DB·State·에이전트·숫자검증 비유입)
     goal_proposal: dict | None = None                     # 온보딩 목표안 {name, amount, deadline}
     # 상태를 스스로 정하는 조건(board.own_states)에서만 쓴다. 다른 조건에서 내면 버려진다
     states: list[dict] | None = None                      # 쟁점 상태 {issue_id, status, direction}

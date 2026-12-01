@@ -50,7 +50,7 @@ TREND = ("늘고 있", "줄고 있", "증가하고", "감소하고", "증가 추
 VAGUE = {"그냥", "ㅇㅇ", "음", "모름", "몰라", "없음", "그냥요", "ㅎㅎ", "ㅋㅋ"}     # 이유가 아닌 말. 판단 구간에 묻지 않고 비운다
 NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
 ID_KEYS = {"tx", "tx_id", "evidence", "ref", "거래ID", "comment_id", "comment_ids", "question_id", "proposal_id", "issue_id",
-           "candidate_id", "context_id", "account_id"}
+           "candidate_id", "context_id", "account_id", "panel_id"}
 
 
 # ---------------------------------------------------------------- 숫자
@@ -139,7 +139,7 @@ def check(d: Draft, board: Board) -> list[str]:
 
 def shape_problems(d: Draft, board: Board | None = None) -> list[str]:
     """LLM 이 낸 형식이 목록·사전이 아니면 나머지를 볼 수 없다."""
-    bad = [f"{k} 은(는) 사전의 목록이어야 한다" for k in ("adopt", "close", "verdicts", "proposals", "questions", "contexts", "relabels")
+    bad = [f"{k} 은(는) 사전의 목록이어야 한다" for k in ("adopt", "close", "reopen", "verdicts", "proposals", "questions", "contexts", "relabels")
            if not isinstance(getattr(d, k), list) or any(not isinstance(x, dict) for x in getattr(d, k))]
     bad += [f"{k} 은(는) ID 글자의 목록이어야 한다" for k in ("confirm", "addressed")
             if not isinstance(getattr(d, k), list) or any(not isinstance(x, str) for x in getattr(d, k))]
@@ -149,7 +149,7 @@ def shape_problems(d: Draft, board: Board | None = None) -> list[str]:
         bad += ["제안 강도(strength)는 사전이어야 한다" for x in d.proposals if not isinstance(x.get("strength") or {}, dict)]
         bad += ["질문 보기(options)는 글자의 목록이어야 한다" for x in d.questions
                 if not isinstance(x.get("options") or [], list) or any(not isinstance(o, str) for o in x.get("options") or [])]
-        bad += ["ID 는 글자여야 한다" for x in (*d.adopt, *d.close, *d.verdicts, *d.proposals, *d.contexts)
+        bad += ["ID 는 글자여야 한다" for x in (*d.adopt, *d.close, *d.reopen, *d.verdicts, *d.proposals, *d.contexts)
                 for k in ("candidate_id", "issue_id", "ref") if not isinstance(x.get(k) or "", str)]
     if d.goal_proposal is not None and not isinstance(d.goal_proposal, dict):
         bad.append("목표안은 사전이어야 한다")
@@ -171,6 +171,7 @@ def ledger_problems(d: Draft, board: Board) -> list[str]:
     taken = {(i["type"], i["target"]) for i in view.issues
              if (last := view.status_of(i["issue_id"])) is None or last["status"] != "종료"}
 
+    new_issues: dict[str, dict] = {}
     for x in d.adopt:
         if x.get("candidate_id") is not None and x["candidate_id"] not in candidates:
             bad.append(f"모르는 쟁점 후보 {x['candidate_id']}")
@@ -191,28 +192,48 @@ def ledger_problems(d: Draft, board: Board) -> list[str]:
                 bad.append(f"아직 확정할 근거가 없다: {target} (이유를 단 코멘트 3건이나 질문 답이 있어야 한다)")
         if not c.get("evidence") or not set(c["evidence"]) <= ids:
             bad.append("새 쟁점의 근거가 없거나 모르는 ID 다")
+        if x.get("candidate_id") in candidates:
+            new_issues[x["candidate_id"]] = {"issue_id": x["candidate_id"], "type": kind, "target": target,
+                                             "certainty": x.get("certainty")}
     for iid in d.confirm:
         if iid not in open_ids:
             bad.append(f"확정할 수 없는 쟁점 {iid}")
         elif not can_confirm(known[iid], view):
             bad.append(f"아직 확정할 근거가 없다: {iid} (이유를 단 코멘트 3건이나 질문 답이 있어야 한다)")
+    monthly_solved = ({i["issue_id"] for i in view.issues
+                       if (last := view.status_of(i["issue_id"])) is not None
+                       and last["status"] == "해결" and last["feedback_at"].startswith(view.today[:7])}
+                      if board.kind == "monthly" else set())
+    closable = open_ids | monthly_solved
     for x in d.close:
         # 계산 코드가 해결이라고 한 것도 종료로 바꿀 수 있다: 방학·연말처럼 상황이 끝나 줄어든 것을 성과로 세지 않으려고
-        if x.get("issue_id") not in open_ids:
+        if x.get("issue_id") not in closable:
             bad.append(f"종료할 수 없는 쟁점 {x.get('issue_id')}")
         if not str(x.get("reason") or "").strip():
             bad.append("종료 이유가 없다")
+    closing_ids = {x.get("issue_id") for x in d.close}
+    for x in d.reopen:
+        iid = x.get("issue_id")
+        last = view.status_of(iid) if iid in known else None
+        if board.kind != "monthly":
+            bad.append(f"월간에만 종료 쟁점을 다시 열 수 있다: {iid}")
+        elif iid not in known or iid in open_ids or last is None or last["status"] != "종료" or iid in closing_ids:
+            bad.append(f"다시 열 수 없는 쟁점 {iid}")
+        if not str(x.get("reason") or "").strip():
+            bad.append("다시 여는 이유가 없다")
+    verdict_heads = {**known, **new_issues}
     for x in d.verdicts:
-        if x.get("issue_id") not in known:
-            bad.append(f"모르는 쟁점의 이유 판정 {x.get('issue_id')}")
+        iid = x.get("issue_id")
+        if iid not in verdict_heads:
+            bad.append(f"모르는 쟁점의 이유 판정 {iid}")
         if x.get("verdict") not in VERDICTS or not 0 < len(str(x.get("reason") or "").strip()) <= LABEL_MAX:
             bad.append(f"이유 판정은 {', '.join(VERDICTS)} 중 하나이고 이유는 이유 이름({LABEL_MAX}자까지)이어야 한다: {str(x.get('reason') or '')[:30]}")
         if not set(x.get("evidence") or []) & said or not set(x["evidence"]) <= ids:
             bad.append("이유 판정에는 코멘트나 답의 ID 가 있어야 한다")
-        elif x.get("issue_id") in known and (names := reason_names(known[x["issue_id"]], view)) and str(x.get("reason")).strip() not in names:
+        elif iid in verdict_heads and (names := reason_names(verdict_heads[iid], view)) and str(x.get("reason")).strip() not in names:   # type: ignore[arg-type]
             bad.append(f"판정의 이유는 그 쟁점의 의도 이름({', '.join(sorted(names))}) 중 하나여야 한다: {str(x.get('reason') or '')[:LABEL_MAX]}")
-        elif x.get("issue_id") in known and not about(known[x["issue_id"]], x["evidence"], view):
-            bad.append(f"판정의 근거가 그 쟁점의 지출에 단 코멘트가 아니다: {x['issue_id']} {str(x.get('reason') or '')[:LABEL_MAX]}")
+        elif iid in verdict_heads and not about(verdict_heads[iid], x["evidence"], view):                                                  # type: ignore[arg-type]
+            bad.append(f"판정의 근거가 그 쟁점의 지출에 단 코멘트가 아니다: {iid} {str(x.get('reason') or '')[:LABEL_MAX]}")
     seen = [(x.get("issue_id"), x.get("reason")) for x in d.verdicts]
     if len(seen) != len(set(seen)):
         bad.append("같은 쟁점·이유의 판정이 두 번 있다")
@@ -319,9 +340,14 @@ def targets_of(issue: Issue, view: View) -> list[str]:
 def proposal_problems(d: Draft, board: Board) -> list[str]:
     view, bad = board.view, []
     known = {i["issue_id"]: i for i in view.issues}
+    cands = {c["candidate_id"]: c for c in board.candidates}
+    new_live = {x["candidate_id"]: cands[x["candidate_id"]] for x in d.adopt
+                if isinstance(x, dict) and x.get("candidate_id") in cands and x.get("certainty") == "확정"}
+    reopened = {x.get("issue_id") for x in d.reopen if isinstance(x, dict) and x.get("issue_id") in known}
     done = {e["issue_id"] for e in board.ledger if e["status"] in ("해결", "종료")}
-    live = board.open_ids() - done - {x.get("issue_id") for x in d.close}
-    confirmed = {iid for iid, i in known.items() if i["certainty"] == "확정"} | set(d.confirm)
+    live = (board.open_ids() - done - {x.get("issue_id") for x in d.close}) | set(new_live) | reopened
+    confirmed = {iid for iid, i in known.items() if i["certainty"] == "확정"} | set(d.confirm) | set(new_live)
+    heads = {**known, **new_live}
     keep, shops = protected_text(view), {r["내용"] for r in view.rows}
     real = shops | {use_of(r) for r in view.rows} | reason_targets(view)
     for x in d.proposals:
@@ -339,8 +365,8 @@ def proposal_problems(d: Draft, board: Board) -> list[str]:
             bad.append(f"제안 강도가 없거나 틀렸다: {target} {action}")
         if action == "해지" and target not in shops:
             bad.append(f"해지 대상은 내역에 있는 이름이어야 한다: {target}")
-        elif action in (*CUTS, "경비 청구") and target and target not in real and target != known.get(x.get("issue_id"), {}).get("target"):   # type: ignore[union-attr,call-overload]
-            can = targets_of(known[x["issue_id"]], view) if x.get("issue_id") in known else []
+        elif action in (*CUTS, "경비 청구") and target and target not in real and target != heads.get(x.get("issue_id"), {}).get("target"):   # type: ignore[union-attr,call-overload]
+            can = targets_of(heads[x["issue_id"]], view) if x.get("issue_id") in heads else []   # type: ignore[arg-type]
             bad.append(f"제안 대상은 쟁점의 대상이거나 실제로 있는 용도·가맹점·이유여야 한다: {target}" + (f" (고를 수 있는 것: {', '.join(can)})" if can else ""))
         if action in CUTS and is_protected(target, keep):
             bad.append(f"지키고 싶은 지출이라 제안하지 않는다: {target}")
@@ -370,7 +396,7 @@ def text_problems(d: Draft, board: Board) -> list[str]:
         bad.append("짚었다고 한 것이 수락한 제안이 아니다")
     shown = "\n".join([d.message, *[str(p.get("text") or "") for p in d.proposals],
                        *[" ".join([str(q.get("text") or ""), *(q.get("options") or [])]) for q in d.questions],
-                       *[str(x.get("reason") or "") for x in d.close]])
+                       *[str(x.get("reason") or "") for x in (*d.close, *d.reopen)]])
     if FOREIGN.search(shown):
         bad.append("유저에게 보이는 글은 한국어로만 쓴다 (일본어·한자 금지)")
     if (words := [w for w in BLAME if w in shown]):
@@ -408,7 +434,7 @@ def trim(d: Draft, board: Board) -> Draft:
             dataclasses.replace(out, message=SAFE_MESSAGE, questions=[], proposals=[p]), seen)])
     if text_problems(out, seen) or any(w in out.message for w in gone):               # 뺀 제안을 글에서 말하고 있으면 글도 바꾼다
         out = dataclasses.replace(out, message=SAFE_MESSAGE)
-    if check(out, board) or out.message == SAFE_MESSAGE and not any((out.adopt, out.confirm, out.close, out.verdicts, out.proposals, out.states)):
+    if check(out, board) or out.message == SAFE_MESSAGE and not any((out.adopt, out.confirm, out.close, out.reopen, out.verdicts, out.proposals, out.states)):
         return safe(d)                                                                # 남길 판단이 없으면 고정 문구다
     out.meta = {**d.meta, "trimmed": [*(f"{p.get('target')} {p.get('action')}" for p in d.proposals if p not in out.proposals),
                                       *(["질문"] if d.questions and not out.questions else []), *(["메시지"] if out.message == SAFE_MESSAGE else [])]}

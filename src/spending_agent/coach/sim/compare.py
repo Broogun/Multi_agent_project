@@ -29,6 +29,7 @@ from pathlib import Path
 from ...baseline.llm import LLM
 from ...config import ROOT
 from ..brains import Brain
+from ..brains.dynamic import DynamicBrain
 from ..brains.gates import SAFE_MESSAGE
 from ..brains.multi import MultiBrain
 from ..brains.single import SingleBrain
@@ -47,6 +48,7 @@ CONDITIONS: dict[str, tuple[str, Callable[[LLM], Brain]]] = {
     "3": ("멀티 스웜 (정보 차단)", lambda llm: MultiBrain(llm, RuleEngine())),
     "4": ("멀티 스웜 (차단 없음)", lambda llm: MultiBrain(llm, RuleEngine(), blind=False)),
     "5": ("멀티 (순서 고정)", lambda llm: MultiBrain(llm, RuleEngine(), fixed=True)),
+    "6": ("멀티 동적 쟁점판단 (4역할)", lambda llm: DynamicBrain(llm, RuleEngine())),
 }
 ONLY_N1 = {"4"}
 # 표에 내는 것: (이름, 채점의 경로, 좋은 쪽)

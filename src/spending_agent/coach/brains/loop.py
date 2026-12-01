@@ -10,6 +10,7 @@ turn   도구 호출 → 결과 → … → 차례를 끝내는 도구 하나 (h
 from __future__ import annotations
 
 import json
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -62,17 +63,19 @@ class Meter:
     by_role: dict = field(default_factory=dict)
     stops: dict = field(default_factory=dict)                       # 거절·길이 한도로 끝난 호출
     blocked: int = 0                                                # 막힌 이동
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
     def add(self, role: str, step) -> None:
-        self.calls += 1
-        self.input_tokens += step.usage.get("input_tokens", 0)
-        self.output_tokens += step.usage.get("output_tokens", 0)
-        self.seconds += step.seconds
-        self.cached_tokens += step.usage.get("cache_read", 0)
-        self.reasoning_tokens += step.usage.get("reasoning", 0)
-        if (stop := step.usage.get("stop")):
-            self.stops[stop] = self.stops.get(stop, 0) + 1
-        self.by_role[role] = self.by_role.get(role, 0) + 1
+        with self._lock:
+            self.calls += 1
+            self.input_tokens += step.usage.get("input_tokens", 0)
+            self.output_tokens += step.usage.get("output_tokens", 0)
+            self.seconds += step.seconds
+            self.cached_tokens += step.usage.get("cache_read", 0)
+            self.reasoning_tokens += step.usage.get("reasoning", 0)
+            if (stop := step.usage.get("stop")):
+                self.stops[stop] = self.stops.get(stop, 0) + 1
+            self.by_role[role] = self.by_role.get(role, 0) + 1
 
     def meta(self) -> dict:
         return {"calls": self.calls, "input_tokens": self.input_tokens, "output_tokens": self.output_tokens,

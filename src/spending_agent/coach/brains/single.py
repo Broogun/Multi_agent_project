@@ -11,7 +11,7 @@ from . import Draft, gates, prompts, sight, toolbox
 from .loop import Meter, talk
 
 LABEL_BATCH = 40
-DRAFT_KEYS = ("adopt", "confirm", "close", "verdicts", "proposals", "questions", "contexts", "relabels", "addressed", "states", "kept", "tone_level")
+DRAFT_KEYS = ("adopt", "confirm", "close", "reopen", "verdicts", "proposals", "questions", "contexts", "relabels", "addressed", "states", "kept", "tone_level")
 
 
 def to_draft(data: dict, **more) -> Draft:

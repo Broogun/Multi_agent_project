@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 
 from .. import schedule
 from ..brains import Brain
+from ..brains.dynamic import DynamicBrain
 from ..brains.multi import MultiBrain
 from ..brains.single import SingleBrain
 from ..engine import Engine
@@ -115,6 +116,7 @@ BRAINS: dict[str, Callable[[W.World], Brain]] = {
     "multi": lambda w: MultiBrain(stub_llm(), RuleEngine()),
     "multi-open": lambda w: MultiBrain(stub_llm(), RuleEngine(), blind=False),
     "multi-fixed": lambda w: MultiBrain(stub_llm(), RuleEngine(), fixed=True),
+    "dynamic": lambda w: DynamicBrain(stub_llm(), RuleEngine()),
 }
 
 

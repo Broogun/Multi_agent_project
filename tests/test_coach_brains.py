@@ -1551,7 +1551,7 @@ def test_brains_do_not_read_the_truth_or_call_the_network():
 def test_real_llm_is_not_wired_into_the_runner():
     """실제 LLM 은 sim/llms.py 한 곳에서만 만들고, 부르는 곳은 예산을 거는 compare 뿐이다."""
     from spending_agent.coach.sim import run
-    assert set(run.BRAINS) == {"oracle", "single-own", "single", "multi", "multi-open", "multi-fixed"}
+    assert set(run.BRAINS) == {"oracle", "single-own", "single", "multi", "multi-open", "multi-fixed", "dynamic"}
     root = pathlib.Path(run.__file__).parents[1]
     texts = {f.name: f.read_text(encoding="utf-8") for f in root.rglob("*.py")}
     assert [n for n, t in texts.items() if "OpenAIResponses" in t] == ["gpt.py"]
