@@ -316,8 +316,9 @@ class MultiBrain:
         return sight.COACH, "판정" if first else "판정 고침" if changed else "제안 검토", by, reason
 
     @staticmethod
-    def _dump(x: dict) -> str:
-        return json.dumps(x, ensure_ascii=False, sort_keys=True, default=str)
+    def _dump(judged: dict) -> str:
+        """판정의 내용. 안 적은 칸과 빈 칸은 같다."""
+        return json.dumps({k: judged.get(k) or [] for k in JUDGE_KEYS}, ensure_ascii=False, sort_keys=True, default=str)
 
     @staticmethod
     def _rereadable(desk: Desk) -> list[str]:

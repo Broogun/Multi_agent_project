@@ -1065,6 +1065,15 @@ def test_entrusted_message_is_not_sent_again_after_the_gate():
     assert r["message"] == "고쳤어요" and [p["target"] for p in r["proposals"]] == ["배달"] and not r["meta"].get("trimmed")
 
 
+def test_empty_columns_are_not_a_change_of_verdict():
+    """승인하며 빈 칸을 더 적은 것을 판정 고침으로 보면 코치를 괜히 다시 부른다 (스웜 2주 확인에서 나온 문제)."""
+    short = stub.move("coach", {"confirm": ["I1"]})
+    r = with_roles(Roles(judge=[short, judge(verdicts=[], approve=[1])], coach=[coach(prop())])).weekly(SUN)
+    assert r["meta"]["by_role"]["coach"] == 1 and [b["why"] for b in r["meta"]["batons"]][2] == "제안 검토"
+    r = with_roles(Roles(judge=[short, judge(confirm=[], verdicts=[], approve=[1])], coach=[coach(prop()), coach()])).weekly(SUN)
+    assert r["meta"]["by_role"]["coach"] == 2                                       # 확정을 거둔 것은 고친 것이다
+
+
 def test_a_new_draft_is_entrusted_anew():
     """판정이 바뀐 뒤 코치가 다시 써서 맡겼으면, 그 뒤로 안 바뀐 한 그대로 나간다."""
     softer = {**V1, "verdict": "보류"}
