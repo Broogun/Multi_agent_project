@@ -31,10 +31,13 @@ STATIC = pathlib.Path(__file__).with_name("static")
 HOST = "127.0.0.1"
 MAX_BODY = 64 * 1024              # 이 화면이 보내는 값은 코멘트·답·목표 정도라 이보다 클 일이 없다
 REQUEST_TIMEOUT = 10              # 초. 요청을 이 안에 다 보내지 않으면 연결을 끊는다
+# 이 화면을 다른 화면 안에 넣어 보여 주는 쪽: 같은 주소, 로컬 주소, VS Code 의 웹뷰(MobileView·Simple Browser 가 이렇게 연다).
+# 인터넷의 다른 사이트가 이 화면을 품는 것(클릭 가로채기)은 막는다. X-Frame-Options 는 허용 목록을 쓸 수 없어서 쓰지 않는다.
+FRAME_ANCESTORS = "frame-ancestors 'self' vscode-webview: http://127.0.0.1:* http://localhost:*"
 CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-       "font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; "
+       f"font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; {FRAME_ANCESTORS}; "
        "base-uri 'none'; form-action 'none'")
-SECURITY_HEADERS = {"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
+SECURITY_HEADERS = {"X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
                     "Content-Security-Policy": CSP, "Cache-Control": "no-store"}
 
 
