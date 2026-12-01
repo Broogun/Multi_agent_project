@@ -1,7 +1,7 @@
 # coach 평가 수정사항
 
 - 담당: C (KIM-YUNHO)
-- 상태: 진행 (F1·F1-2 완료, F2~F6 대기)
+- 상태: 진행 (F1·F1-2 완료, F2·F3·F6 보류, F4 현행 동결 제안(팀 합의 대기), F5 현행 유지)
 - 관련: [반응 규칙 리포트](../reports/261201-2030-c-reaction-rule-matching.md), [14 비교 케이스](../14-compare-cases.md), [13 페르소나](../13-coach-personas.md), [B1 지표 정의표](../reports/261201-1217-b-metric-definitions.md)
 
 ## 목표

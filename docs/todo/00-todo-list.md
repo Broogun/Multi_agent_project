@@ -14,7 +14,7 @@
 | 대기 | 웹 UI: 채팅 + 검색 창 + 가격 입력 | C KIM-YUNHO | [web-ui](web-ui.md) |
 | 진행 | 데모 사용자 거래 데이터 5명 (P1~P5 초안, 팀 확인 대기) | C KIM-YUNHO | [demo-data](demo-data.md) |
 | 진행 | 마이데이터 통합 전제 + 매일 코멘트 흐름 전체 빌드 (B0~B11, 11의 결정은 A·B 확인 전) | C KIM-YUNHO | [comment-data](comment-data.md) |
-| 진행 | coach 평가 수정사항 (F1 반응 규칙·새 페르소나 검사 완료, F2·F3 쟁점 중복과 좁은 판단·F4 팀 결정 대기) | C KIM-YUNHO | [coach-eval-fixes](coach-eval-fixes.md) |
+| 진행 | coach 평가 수정사항 (F1 반응 규칙·새 페르소나 검사 완료, F2·F3 쟁점 중복과 좁은 판단·F6 보류, F4 현행 동결 제안·팀 합의 대기) | C KIM-YUNHO | [coach-eval-fixes](coach-eval-fixes.md) |
 | 진행 | 시연 시나리오 문서 (초안, 기능 붙는 대로 리허설) | C KIM-YUNHO | [09](../09-demo-scenario.md) |
 | 진행 | LLM 평가 하네스 (싱글 에이전트, 쟁점·절약 측정) — 단계 1 데이터 보강 완료, 단계 3~5 기준선 하네스 초안(`baseline/`, 실제 실행 전), 담당 미정 | C KIM-YUNHO (임시) | [10](../10-llm-eval-plan.md) |
 | 진행 | 싱글 에이전트 고도화·최적화 (원본 기준선 유지, `single-v2`) | B parky2won | [single-agent-opt](single-agent-opt.md) |
