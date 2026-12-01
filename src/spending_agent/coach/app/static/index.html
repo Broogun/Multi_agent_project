@@ -126,9 +126,6 @@ main.mn>*{flex-shrink:0}
 main.mn,main.ob{scrollbar-width:none}main.mn::-webkit-scrollbar,main.ob::-webkit-scrollbar{display:none}
 .clamp{max-height:4.9em;overflow:hidden}
 .more{align-self:flex-start;border:0;background:rgba(255,255,255,.18);color:#fff;border-radius:999px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer}
-.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;background:var(--line2);border-radius:16px;padding:4px}
-.seg button{height:40px;border:0;border-radius:12px;background:transparent;color:var(--sub);font-size:13px;font-weight:700;cursor:pointer}
-.seg button[aria-pressed=true]{background:#fff;color:var(--brand-d);box-shadow:0 1px 3px rgba(23,19,31,.1)}
 details.row1{background:#fff;border-radius:18px;padding:12px 16px}
 details.row1>summary{display:flex;align-items:center;gap:8px;min-height:30px;font-size:14px;color:var(--ink);list-style:none}
 details.row1>summary::-webkit-details-marker{display:none}
@@ -194,6 +191,9 @@ details.row1.done-yes{background:#F0FDF4}details.row1.done-no{background:#FFF1F2
 .path .walker{position:absolute;bottom:10px;width:68px;height:68px;border-radius:50%;background:#EFEBFF;display:grid;place-items:center}.path .dest{position:absolute;right:0;bottom:20px;font-size:34px;line-height:1}
 .bubble .one{display:block;font-weight:500;white-space:nowrap;font-size:min(13.5px,3.5vw);letter-spacing:-.02em}
 .meter{height:14px;border-radius:99px;background:var(--tint)}.meter i{display:block;height:100%;border-radius:99px;background:var(--brand)}
+details.why{background:#FFF4CC;border-radius:14px;padding:8px 14px;color:#4A3A10}details.why>summary{color:#92400E;font-weight:700;font-size:12.5px;display:list-item;align-content:center;min-height:28px;line-height:28px}details.why .calc{padding:4px 0 6px;font-size:12.5px}
+.hero.month{background:#2B1E66}.track.gold i{background:#FFC93C}
+.trend{display:flex;gap:8px;align-items:flex-end;margin-top:4px}.trend>div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;font-size:11px;color:var(--sub)}.trend i{display:block;width:100%;border-radius:7px 7px 0 0;background:#C9BEFA}.trend>div:last-child i{background:var(--brand)}.trend b{font-size:10.5px}
 </style>
 </head>
 <body>
@@ -224,7 +224,7 @@ details.row1.done-yes{background:#F0FDF4}details.row1.done-no{background:#FFF1F2
   const scr = document.getElementById("scr");
   let S = null, tab = "홈", picked = {}, answered = {}, busy = false, nAns = 0, started = false, poke = 0;
   // 리포트 탭에서 보고 있는 것. 새 리포트가 오면 최신·할 일 칸으로 돌아간다
-  let rep = { latest: null, key: null, sec: "할 일", full: false, issue: null };
+  let rep = { latest: null, key: null, full: false, all: false, issue: null };
   const POKES = ["거래마다 왜 썼는지 한 줄만 남겨 줘!", "새 거래는 기록 탭에서 볼 수 있어.", "일요일마다 주간 점검이 와.", "제안은 수락·보류·거절 중에 네가 골라."];
 
   async function call(path, body) {
@@ -272,6 +272,14 @@ details.row1.done-yes{background:#F0FDF4}details.row1.done-no{background:#FFF1F2
     const h = [6, 9, 12];
     return `<span class="tone"><span aria-hidden="true">${[1, 2, 3].map((i) => `<i class="${i <= t.level ? "on" : ""}" style="height:${h[i - 1]}px"></i>`).join("")}</span>말투 ${E(t.name)}</span>`;
   }
+  function missed(f) {
+    if (f.action === "해지") { const m = /^\d{4}-(\d{2})-(\d{2}) 다시 결제/.exec(f.calc || ""); return m ? `${+m[1]}/${+m[2]}에 또 결제됐어요` : "또 결제됐어요"; }
+    if (f.action === "줄이기" || f.action === "끊기") return "아직 줄지 않았어요";
+    if (f.action === "상한 정하기") return "상한을 넘었어요";
+    if (f.action === "경비 청구") return "아직 안 들어왔어요";
+    return "이번엔 놓쳤어요";
+  }
+  const stateText = (f) => (f.state === "안 지킴" ? missed(f) : f.state);
   const stateStyle = (s) => ({ 지킴: "v", "일부 지킴": "b", "안 지킴": "o" }[s] || "");
   const KINDS = {
     "정기결제 중복": ["겹치는 구독", "같은 종류의 구독을 2개 이상 내고 있어요"],
@@ -643,7 +651,7 @@ details.row1.done-yes{background:#F0FDF4}details.row1.done-no{background:#FFF1F2
       <section class="card" style="flex-direction:row;align-items:center;gap:14px;padding:18px 20px"><span class="ic" style="width:44px;height:44px;border-radius:14px;background:var(--tint)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#6C4CF1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M7 8l5-5 5 5"></path></svg></span>
         <span style="flex:1;display:flex;flex-direction:column;gap:2px"><span class="sub" style="font-size:12px">진행 중인 절약</span><b style="font-size:15px">${plans.length ? E(plans[plans.length - 1].text) : "아직 없어요"}</b></span>
         ${plans.length ? `<b style="color:var(--brand-d)">${plans[plans.length - 1].monthly != null ? "월 " + won(plans[plans.length - 1].monthly) : ""}</b>` : ""}</section>
-      ${plans.length > 1 ? `<section class="card" style="gap:2px">${plans.slice(0, -1).map((p) => `<div class="li"><span>${E(p.text)}</span><span class="pill ${stateStyle(p.state)}">${E(p.state)}</span></div>`).join("")}</section>` : ""}</main>
+      ${plans.length > 1 ? `<section class="card" style="gap:2px">${plans.slice(0, -1).map((p) => `<div class="li"><span>${E(p.text)}</span><span class="pill ${stateStyle(p.state)}">${E(stateText(((S.reports || [])[0] && S.reports[0].follow_ups || []).find((f) => f.proposal_id === p.proposal_id) || p))}</span></div>`).join("")}</section>` : ""}</main>
       ${h.pending ? `<div class="cta"><button class="btn" id="gor2">이번 주 제안 ${h.pending}개 보기</button></div>` : ""}` + nav();
     document.getElementById("moa").onclick = () => { poke++; home(); bindNav(); };
     const b = document.getElementById("gor"); if (b) b.onclick = () => { tab = "리포트"; rep.latest = null; render(); };
@@ -722,7 +730,7 @@ details.row1.done-yes{background:#F0FDF4}details.row1.done-no{background:#FFF1F2
   }
   // 수락한 제안: 계산 코드가 낸 월 금액과 이행 상태
   function plansCard(h) {
-    const rows = ((h && h.plans) || []).map((p) => `<div class="li"><span>${E(p.target)} ${E(p.action)}${p.state !== "아직 모름" ? ` <span class="pill ${stateStyle(p.state)}">${p.state === "안 지킴" ? "이번엔 놓쳤어요" : E(p.state)}</span>` : ""}</span>${p.monthly > 0 ? `<b style="color:${p.state === "안 지킴" ? "var(--mute);text-decoration:line-through" : "var(--brand-d)"};white-space:nowrap">월 +${won(p.monthly)}</b>` : ""}</div>`);
+    const rows = ((h && h.plans) || []).map((p) => `<div class="li"><span>${E(p.target)} ${E(p.action)}${p.state !== "아직 모름" ? ` <span class="pill ${stateStyle(p.state)}">${E(stateText(((S.reports || [])[0] && S.reports[0].follow_ups || []).find((f) => f.proposal_id === p.proposal_id) || p))}</span>` : ""}</span>${p.monthly > 0 ? `<b style="color:${p.state === "안 지킴" ? "var(--mute);text-decoration:line-through" : "var(--brand-d)"};white-space:nowrap">월 +${won(p.monthly)}</b>` : ""}</div>`);
     return `<section class="card" style="gap:2px"><div style="font-size:16px;font-weight:700;margin-bottom:6px">목표를 당겨 주는 절약</div>${rows.join("") || '<p class="body" style="margin:0">리포트에서 "해볼게요"를 고른 절약이 여기에 쌓여요.</p>'}</section>`;
   }
   function goal() {
@@ -742,7 +750,7 @@ details.row1.done-yes{background:#F0FDF4}details.row1.done-no{background:#FFF1F2
     const d = r.reactions[p.proposal_id];
     const saves = p.effect && p.effect.monthly > 0 ? `<div class="body">한 달에 <b style="color:var(--brand-d)">${won(p.effect.monthly)}</b> 덜 쓸 수 있어요</div>` : "";
     const calc = saves + (DEV && p.effect ? `<details><summary>계산식과 출처</summary><div class="calc">${E(p.effect.calc || JSON.stringify(p.effect))}</div></details>` : "");
-    const why = (r.issues || []).some((i) => i.issue_id === p.issue_id) ? `<button class="link" data-why="${E(p.issue_id)}">왜 이 제안인지 보기 ›</button>` : "";
+    const why = r.kind === "weekly" && (r.issues || []).some((i) => i.issue_id === p.issue_id) ? `<button class="link" data-why="${E(p.issue_id)}">왜 이 제안인지 보기 ›</button>` : "";
     const [kind, mark] = DEC[d] || ["later", "M6 12h12"];
     const choose = (list) => `<div class="row">${list.map(([dec, label, cl]) => `<button class="btn ${cl}" data-p="${E(p.proposal_id)}" data-d="${dec}">${label}</button>`).join("")}</div>`;
     const CHOICES = [["거절", "필요해요", "g s"], ["보류", "나중에", "g s"], ["수락", "해볼게요", "s p"]];
@@ -751,72 +759,128 @@ details.row1.done-yes{background:#F0FDF4}details.row1.done-no{background:#FFF1F2
       <h2 class="t2">${E(p.text)}</h2>${calc}${why}
       ${choose(CHOICES)}</section>`;
   }
-  const SECTIONS = {
-    "할 일": (r) => (r.proposals || []).map((p) => proposal(r, p)).join("") + openQuestions(r).map((q) => `<section class="card"><div class="lab">이번 주 질문</div><div style="font-size:16px;font-weight:700;line-height:1.5">${E(q.text)}</div>
-        <div class="cm"><input type="text" id="q${q.question_id}" maxlength="200" aria-label="답"><button data-q="${E(q.question_id)}">답하기</button></div></section>`).join("") || empty("지금 할 일은 없어요."),
-    "돈 흐름": (r) => ((r.forecast ? forecastCard(r.forecast, day(r)) : "") +
-      (r.achievement ? `<section class="card"><div class="lab">월말 달성도</div><div style="font-size:16px;font-weight:700">이번 달 ${won(r.achievement.leftover)} / 월 목표 ${won(r.achievement.target)}</div>
-        <div class="hb wide"><span>누적</span><div class="t"><i style="width:${Math.max(2, Math.min(100, Math.round(r.achievement.total / r.achievement.goal * 100)))}%"></i></div><span class="n">${num(r.achievement.total)} / ${num(r.achievement.goal)}원</span></div>
-        ${DEV ? `<details><summary>계산 보기</summary><div class="calcbox">${E(r.achievement.calc)}</div></details>` : ""}</section>` : "")) || empty("이번 리포트에는 돈 흐름이 없어요."),
-    "쟁점": (r) => {
-      const fu = r.follow_ups || [];
-      return issueGroups(r.issues || [], rep.issue) +
-        (fu.length ? `<section class="card" style="gap:4px"><div style="font-size:16px;font-weight:700;margin-bottom:6px">지난 선택, 실제로 됐을까?</div>${fu.map((f) => `<div class="li"><span>${E(f.target)} · ${E(f.action)}</span><span class="pill ${stateStyle(f.state)}">${E(f.state)}</span></div>`).join("")}</section>` : "") || empty("이번 리포트에는 쟁점이 없어요.");
-    },
-  };
+  // 주간은 "이번 주에 뭘 할까", 월간은 "한 달 어땠나". 숫자는 리포트에 있는 계산 값만 쓰고 비율·차이만 화면에서 낸다
+  const title = (text) => `<div style="font-size:16px;font-weight:700;padding:4px 4px 0">${text}</div>`;
+  const SPENDING = ["습관 지출", "지출 급증"];
+  const short = (d) => +d.slice(5, 7) + "/" + +d.slice(8, 10);
   // 지금 말투인 이유를 쉬운 말로. 단계 규칙은 engine/tone.py (recent 의 마지막이 이번 주)
   function toneWhy(t) {
     if (!t || !(t.recent || []).length) return "";
     const slipped = t.recent.some(Boolean);
     const line = t.level > 1 && !t.recent[t.recent.length - 1] ? "이번 주는 좋았어요.<br>한 주 더 이어 가면 조금 부드러워질게요"
-      : t.level >= 3 ? "계속 놓치고 있어요. 솔직하게 말할게요!"
+      : t.level >= 3 ? "계속 놓치고 있어요. 현실적으로 말할게요!"
       : t.level === 2 ? "몇 번 놓쳐서 이번엔 콕 집어 말할게요!"
       : slipped ? "한 번쯤은 괜찮아요.<br>또 놓치면 조금 단호해질 거예요!"
       : "잘하고 있어요 👍";
     return `<div style="font-size:12.5px;color:#EDE9FE">${line}</div>`;
   }
-  // 근거 문장("○○ 제안을 안 지킴", "○○ 나빠짐")을 덜 딱딱하게
-  const softWhy = (w) => String(w).replace(/ 제안을 안 지킴$/, " 제안, 이번엔 놓쳤어요").replace(/ 나빠짐$/, " 지출이 늘었어요");
-  function reportView(r) {
-    const count = { "할 일": openProposals(r).length + openQuestions(r).length, "쟁점": (r.issues || []).length };
-    return `<section class="hero"><div class="split pad" style="font-size:13px"><span>${E(KIND[r.kind])} · ${E(day(r))}</span>${toneChip(r.tone)}</div>
-        ${DEV && S.mode && !S.mode.real ? `<div style="font-size:12px;color:#EDE9FE">${E(S.mode.note)}</div>` : ""}
-        ${DEV && r.safe ? '<div style="font-size:13px;color:#EDE9FE">검증을 통과하지 못해 안전 문구로 대신해요.</div>' : ""}
-        <div id="msg" class="${rep.full ? "" : "clamp"}" style="font-size:16px;font-weight:700;line-height:1.55">${msg(r.message)}</div>
-        <button class="more" id="more" aria-expanded="${rep.full}">${rep.full ? "접기" : "더 보기"}</button>
-        ${toneWhy(r.tone)}
-        ${r.tone && r.tone.why && r.tone.why.length ? `<details style="color:#EDE9FE"><summary>왜 이렇게 말하나요?</summary><div class="calc">${E(r.tone.why.map(softWhy).join("\n"))}</div></details>` : ""}</section>
-      <div class="seg" role="group" aria-label="리포트 보기">${Object.keys(SECTIONS).map((k) => `<button data-sec="${k}" aria-pressed="${rep.sec === k}">${k}${count[k] ? " " + count[k] : ""}</button>`).join("")}</div>
-      ${SECTIONS[rep.sec](r)}`;
+  function whyLines(r) {
+    const broken = (r.follow_ups || []).filter((f) => f.state === "안 지킴").map((f) => `${f.target} ${f.action}: ${missed(f)}`);
+    const rest = r.tone.why.filter((w) => !(broken.length && / 제안을 안 지킴$/.test(w))).map((w) => String(w).replace(/ 나빠짐$/, " 지출이 늘었어요"));
+    return [...broken, ...rest];
   }
+  function opening(r) {
+    return `${DEV && S.mode && !S.mode.real ? `<div style="font-size:12px;color:#EDE9FE">${E(S.mode.note)}</div>` : ""}
+      ${DEV && r.safe ? '<div style="font-size:13px;color:#EDE9FE">검증을 통과하지 못해 안전 문구로 대신해요.</div>' : ""}
+      <div id="msg" class="${rep.full ? "" : "clamp"}" style="font-size:16px;font-weight:700;line-height:1.55">${msg(r.message)}</div>
+      <button class="more" id="more" aria-expanded="${rep.full}">${rep.full ? "접기" : "더 보기"}</button>
+      ${toneWhy(r.tone)}
+      ${r.tone && r.tone.why && r.tone.why.length ? `<details class="why"><summary>왜 이렇게 말하나요?</summary><div class="calc">${E(whyLines(r).join("\n"))}</div></details>` : ""}`;
+  }
+  const questions = (r) => openQuestions(r).map((q) => `<section class="card"><div class="lab">모아의 질문</div><div style="font-size:16px;font-weight:700;line-height:1.5">${E(q.text)}</div>
+    <div class="cm"><input type="text" id="q${q.question_id}" maxlength="200" aria-label="답"><button data-q="${E(q.question_id)}">답하기</button></div></section>`).join("");
+  function promises(r, heading) {
+    const fu = r.follow_ups || [];
+    if (!fu.length) return "";
+    const label = (f) => (f.state !== "아직 모름" ? stateText(f) : f.action === "해지" ? "다음 결제일에 확인" : "아직 확인 중");
+    return `<section class="card" style="gap:2px"><div style="font-size:16px;font-weight:700;margin-bottom:6px">${heading}</div>${fu.map((f) => `<div class="li"><span>${E(f.target)} ${E(f.action)}</span><span class="pill ${stateStyle(f.state)}">${E(label(f))}</span></div>`).join("")}</section>`;
+  }
+  // 이번 주 눈에 띈 것: 지난 점검과 비교해 가장 많이 달라진 지출 하나
+  function noticed(r, prev) {
+    if (!prev) return "";
+    const before = Object.fromEntries((prev.issues || []).map((i) => [i.issue_id, i.value]));
+    const moved = (r.issues || []).filter((i) => SPENDING.includes(i.type) && i.value != null && before[i.issue_id] != null && before[i.issue_id] !== i.value)
+      .sort((x, y) => Math.abs(y.value - before[y.issue_id]) - Math.abs(x.value - before[x.issue_id]))[0];
+    if (!moved) return "";
+    return `<section class="card"><div style="font-size:16px;font-weight:700">이번 주 눈에 띈 것</div><div class="split"><span>${E(moved.target)}</span><b>지난번 ${won(before[moved.issue_id])} → ${won(moved.value)}</b></div></section>`;
+  }
+  function weekly(r, prev) {
+    const todo = (r.proposals || []).map((p) => proposal(r, p)).join(""), n = openProposals(r).length;
+    return `<section class="hero"><div class="split pad" style="font-size:13px"><span>${E(day(r))}${r.forecast ? " · 월말까지 D-" + r.forecast.days_left : ""}</span>${toneChip(r.tone)}</div>${opening(r)}</section>
+      ${todo ? title(n ? `이번 주 할 일 ${n}개` : "이번 주에 고른 것") + todo : ""}${questions(r)}
+      ${promises(r, "지난 약속 확인")}${noticed(r, prev)}
+      <details class="row1" id="all" ${rep.all ? "open" : ""}><summary><span class="grow">전체 보기</span><span class="sub">돈 흐름 · 살펴본 것 ${(r.issues || []).length}</span></summary>
+        <div class="in" style="background:var(--bg);border-radius:18px;padding:10px">${r.forecast ? forecastCard(r.forecast, day(r)) : ""}${issueGroups(r.issues || [], rep.issue)}</div></details>`;
+  }
+  function trend(r) {
+    // 일요일 점검 값만 그린다 (처음 찾은 날과 말일 값은 앞 주와 겹친다)
+    const items = Object.values(r.trajectory || {}).filter((t) => SPENDING.includes(t.type))
+      .map((t) => ({ target: t.target, points: t.points.filter((x) => x.value != null && new Date(x.date + "T00:00:00").getDay() === 0) }))
+      .filter((t) => t.points.length >= 2)
+      .sort((x, y) => Math.max(...y.points.map((q) => q.value)) - Math.max(...x.points.map((q) => q.value))).slice(0, 2);
+    if (!items.length) return "";
+    const chart = (t) => {
+      const hi = Math.max(...t.points.map((q) => q.value), 1), last = t.points[t.points.length - 1].value, before = t.points[t.points.length - 2].value;
+      return `<div style="font-size:15px;font-weight:700;margin-top:10px">${E(t.target)}</div>
+        <div class="trend" role="img" aria-label="${E(t.target)} 주별 지출">${t.points.map((q) => `<div><b>${num(q.value)}</b><i style="height:${Math.max(3, Math.round(q.value / hi * 60))}px"></i>${short(q.date)}</div>`).join("")}</div>
+        <div class="sub" style="font-size:12px">${last > before ? "마지막 주에 다시 늘었어요" : last < before ? "마지막 주에 줄었어요" : "마지막 주는 그대로예요"}</div>`;
+    };
+    return `<details class="row1" open><summary><span class="grow" style="font-size:16px">한 달 흐름</span></summary><div class="in" style="gap:4px">${items.map(chart).join("")}</div></details>`;
+  }
+  function monthly(r) {
+    const a = r.achievement, g = S.goal;
+    let score = "", step = "";
+    if (a) {
+      const ratio = a.target > 0 ? Math.round(a.leftover / a.target * 100) : 0, gap = a.target - a.leftover;
+      score = `<div class="pad" style="font-size:13px">이번 달 성적표</div>
+        <div style="font-size:28px;font-weight:900;letter-spacing:-.03em">${a.leftover >= 0 ? won(a.leftover) + " 모았어요" : won(-a.leftover) + " 모자랐어요"}</div>
+        <div class="track gold" role="img" aria-label="월 목표의 ${ratio}%"><i style="width:${Math.max(0, Math.min(100, ratio))}%"></i></div>
+        <div class="split" style="font-size:12px;color:#EDE9FE"><span>월 목표 ${won(a.target)}의 ${Math.max(0, ratio)}%</span><span>${gap > 0 ? won(gap) + " 모자람" : "목표 달성!"}</span></div>`;
+      const at = (v) => Math.max(0, Math.min(100, Math.round(v / a.goal * 100))), from = at(a.total - a.leftover), to = at(a.total);
+      step = `<section class="card"><div style="font-size:16px;font-weight:700">${to > from ? "목표까지 한 칸 전진" : to < from ? "이번 달은 한 칸 뒤로" : "이번 달은 제자리"}</div><div class="split"><span>${E(g ? g.name : "목표")}</span><b>${from}% → ${to}%</b></div></section>`;
+    }
+    const todo = (r.proposals || []).map((p) => proposal(r, p)).join("");
+    const missedOne = (r.follow_ups || []).find((f) => f.state === "안 지킴");
+    const plan = missedOne && ((S.home && S.home.plans) || []).find((p) => p.proposal_id === missedOne.proposal_id);
+    const next = todo ? title("다음 달에 해 볼 것") + todo
+      : missedOne ? `<section class="card"><div style="font-size:16px;font-weight:700">다음 달엔 이것 하나만</div><div class="split"><b>${E(missedOne.target)} ${E(missedOne.action)} 마무리하기</b>${plan && plan.monthly > 0 ? `<span class="sub" style="white-space:nowrap">월 ${won(plan.monthly)}</span>` : ""}</div></section>` : "";
+    return `<section class="hero month"><div class="split pad" style="font-size:13px"><span>${E(day(r))}</span>${toneChip(r.tone)}</div>${score}</section>
+      <section class="hero">${opening(r)}</section>
+      ${step}${trend(r)}${promises(r, "이번 달 약속")}${next}${questions(r)}`;
+  }
+  const reportName = (r) => (r.kind === "monthly" ? `${+r.feedback_at.slice(5, 7)}월 돌아보기` : `${+r.feedback_at.slice(5, 7)}월 ${Math.ceil(+r.feedback_at.slice(8, 10) / 7)}주 점검`);
   function pastRow(r) {
     const n = openProposals(r).length;
-    return `<button class="past" data-rep="${E(repKey(r))}"><b>${E(KIND[r.kind])} · ${E(day(r))}</b>${n ? `<span class="pill o">답 안 한 제안 ${n}</span>` : ""}<span aria-hidden="true">›</span></button>`;
+    return `<button class="past" data-rep="${E(repKey(r))}"><b>${E(reportName(r))}</b>${n ? `<span class="pill o">답 안 한 제안 ${n}</span>` : ""}<span aria-hidden="true">›</span></button>`;
   }
   function reports() {
     const list = S.reports || [];                                    // 최신이 앞
     const latest = list.length ? repKey(list[0]) : null;
-    if (latest !== rep.latest) rep = { latest, key: null, sec: "할 일", full: false, issue: null };
+    if (latest !== rep.latest) rep = { latest, key: null, full: false, all: false, issue: null };
     const r = list.find((x) => repKey(x) === rep.key) || list[0];
     const old = r && repKey(r) !== latest;
-    const view = r ? repKey(r) + " " + rep.sec : "";
+    const view = r ? repKey(r) : "";
     const was = scr.querySelector("main[data-view]");                // 같은 화면을 다시 그릴 때는 스크롤 위치를 지킨다
     const y = was && was.dataset.view === view ? was.scrollTop : 0;
+    const head = !r ? hd("", "리포트") : r.kind === "monthly" ? hd(r.feedback_at.slice(0, 4) + "년 " + +r.feedback_at.slice(5, 7) + "월", reportName(r))
+      : hd(reportName(r).replace(" 점검", ""), old ? "그 주 점검" : "이번 주 점검");
+    const body = !r ? empty("첫 주간 점검은 다음 일요일에 나와요.")
+      : r.kind === "monthly" ? monthly(r) : weekly(r, list.slice(list.indexOf(r) + 1).find((x) => (x.issues || []).length));
     scr.className = "scr";
-    scr.innerHTML = hd(S.today ? S.today.slice(0, 7).replace("-", "년 ") + "월" : "", "리포트") + `<main class="mn" data-view="${E(view)}">${err()}${!r ? empty("첫 주간 점검은 다음 일요일에 나와요.") :
-      (old ? '<button class="link" data-rep="">‹ 최신 리포트로</button>' : "") + reportView(r) +
-      (!old && list.length > 1 ? `<div style="font-size:16px;font-weight:700;padding:8px 4px 0">지난 리포트</div>${list.slice(1).map(pastRow).join("")}` : "")}</main>` + nav();
+    scr.innerHTML = head + `<main class="mn" data-view="${E(view)}">${err()}${old ? '<button class="link" data-rep="">‹ 최신 리포트로</button>' : ""}${body}${
+      r && !old && list.length > 1 ? title("지난 리포트") + list.slice(1).map(pastRow).join("") : ""}</main>` + nav();
     const main = scr.querySelector("main");
     main.scrollTop = y;
-    const body = document.getElementById("msg"), more = document.getElementById("more");
-    if (more && !rep.full && body.scrollHeight <= body.clientHeight + 2) more.remove();       // 짧은 글에는 단추가 필요 없다
-    else if (more) more.onclick = () => { rep.full = !rep.full; reports(); bindNav(); };
     const redraw = () => { reports(); bindNav(); };
-    scr.querySelectorAll("button[data-sec]").forEach((b) => b.onclick = () => { rep.sec = b.dataset.sec; rep.issue = null; redraw(); });
-    scr.querySelectorAll("button[data-rep]").forEach((b) => b.onclick = () => { rep.key = b.dataset.rep || null; rep.sec = "할 일"; rep.full = false; rep.issue = null; redraw(); });
+    const text = document.getElementById("msg"), more = document.getElementById("more");
+    if (more && !rep.full && text.scrollHeight <= text.clientHeight + 2) more.remove();       // 짧은 글에는 단추가 필요 없다
+    else if (more) more.onclick = () => { rep.full = !rep.full; redraw(); };
+    const all = document.getElementById("all");
+    if (all) all.ontoggle = () => { rep.all = all.open; };
+    scr.querySelectorAll("button[data-rep]").forEach((b) => b.onclick = () => { rep.key = b.dataset.rep || null; rep.full = false; rep.all = false; rep.issue = null; redraw(); });
     scr.querySelectorAll("button[data-why]").forEach((b) => b.onclick = () => {
-      rep.sec = "쟁점"; rep.issue = b.dataset.why; redraw();
-      const o = scr.querySelector("details.row1[open]"); if (o) o.scrollIntoView({ block: "nearest" });
+      rep.all = true; rep.issue = b.dataset.why; redraw();
+      const o = scr.querySelector("#all details.row1[open]"); if (o) o.scrollIntoView({ block: "nearest" });
     });
     scr.querySelectorAll("button[data-d]").forEach((b) => b.onclick = () => post("/api/react", { proposal_id: b.dataset.p, decision: b.dataset.d }));
     scr.querySelectorAll("button[data-q]").forEach((b) => b.onclick = () => { answered[b.dataset.q] = true; post("/api/answer", { question_id: b.dataset.q, choices: [], text: val("q" + b.dataset.q) }); });
