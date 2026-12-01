@@ -55,7 +55,7 @@ def make_handler(get: Callable[[], LiveSession], reset: Callable[[], None]):
             except json.JSONDecodeError:
                 return self._json(400, {"error": "JSON 형식이 아니다"})
             s = get()
-            ok = {"/api/next": lambda: s.next_feedback(),
+            ok = {"/api/next": lambda: s.next_feedback(body.get("fixed_answers")),
                   "/api/answer": lambda: s.answer(str(body.get("answer", ""))),
                   "/api/react": lambda: s.react(list(body.get("decisions") or []), body.get("goal")),
                   "/api/record": lambda: s.record(str(body.get("text", ""))),

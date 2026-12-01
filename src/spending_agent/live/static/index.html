@@ -2,226 +2,589 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>소비관리 에이전트 라이브</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>모아 · 목표 코치</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap">
 <style>
-:root {
-  --bg: #F6F5F9; --card: #FFFFFF; --ink: #17131F; --muted: #6A6478; --line: #E4E1EA; --soft: #F3F1F7;
-  --accent: #6C4CF1; --accent-ink: #4B2FC9; --accent-soft: #EDE9FE; --on-accent: #FFFFFF;
-  --ok: #157A4E; --ok-soft: #DCF5E8; --warn: #9A3412; --warn-soft: #FFEDD5; --code: #F1EFF7;
-  --sans: "Noto Sans KR", "Apple SD Gothic Neo", system-ui, sans-serif;
-}
-@media (prefers-color-scheme: dark) {
-  :root { --bg: #121019; --card: #1C1927; --ink: #EEEBF6; --muted: #A7A1B8; --line: #2F2A3F; --soft: #26223A;
-    --accent: #9B85FF; --accent-ink: #B9A9FF; --accent-soft: #2C2550; --on-accent: #120E22;
-    --ok: #5BD69B; --ok-soft: #173326; --warn: #F3A26B; --warn-soft: #3A2418; --code: #221E31; color-scheme: dark }
-}
-* { box-sizing: border-box }
-html, body { height: 100% }
-body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 15px; line-height: 1.6 }
-.app { max-width: 480px; height: 100%; margin: 0 auto; display: flex; flex-direction: column; background: var(--bg) }
-header { padding: 16px 18px 10px; display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; border-bottom: 1px solid var(--line) }
-header h1 { margin: 0; font-size: 19px; font-weight: 900; letter-spacing: -0.02em }
-header .sub { font-size: 12px; color: var(--muted) }
-.pill { font-size: 11px; font-weight: 500; color: var(--muted); background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 3px 9px; white-space: nowrap }
-.progress { height: 4px; background: var(--soft) } .progress i { display: block; height: 100%; background: var(--accent); transition: width .3s }
-main { flex: 1; overflow-y: auto; padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 10px }
-.divider { align-self: center; font-size: 12px; color: var(--muted); background: var(--soft); border-radius: 999px; padding: 3px 12px; margin-top: 6px }
-.ba { align-self: flex-start; max-width: 88%; background: var(--card); border-radius: 18px 18px 18px 6px; padding: 10px 14px }
-.bu { align-self: flex-end; max-width: 82%; background: var(--accent); color: var(--on-accent); border-radius: 18px 18px 6px 18px; padding: 10px 14px; overflow-wrap: anywhere }
-.small { font-size: 12px; color: var(--muted) }
-.card { background: var(--card); border-radius: 20px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; min-width: 0 }
-.eyebrow { font-size: 12px; font-weight: 700; color: var(--accent-ink) }
-.hero { background: var(--accent); color: var(--on-accent); border-radius: 20px; padding: 16px; display: flex; flex-direction: column; gap: 4px }
-.hero .big { font-size: 26px; font-weight: 900; letter-spacing: -0.03em; font-variant-numeric: tabular-nums }
-.msg p { margin: 0 0 8px } .msg p:last-child { margin: 0 } .msg ul { margin: 4px 0; padding-left: 18px }
-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums }
-th, td { padding: 4px; border-bottom: 1px solid var(--line); text-align: right } th:first-child, td:first-child { text-align: left }
-th { font-size: 11px; color: var(--muted); font-weight: 500 }
-.sugg { border: 1.5px solid var(--line) }
-.sugg .t { font-weight: 700 }
-details { font-size: 13px; color: var(--muted) } summary { cursor: pointer; min-height: 24px }
-.calc { font-family: ui-monospace, Consolas, monospace; font-size: 12px; background: var(--code); border-radius: 8px; padding: 6px 8px; margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink) }
-.chip { display: inline-block; font-size: 11px; font-weight: 700; border-radius: 6px; padding: 1px 7px; margin: 2px 4px 2px 0 }
-.chip.y { color: var(--ok); background: var(--ok-soft) } .chip.n { color: var(--warn); background: var(--warn-soft) } .chip.h { color: var(--muted); background: var(--soft) }
-footer { border-top: 1px solid var(--line); background: var(--card); padding: 12px 16px 16px; display: flex; flex-direction: column; gap: 10px }
-.row { display: flex; gap: 8px }
-button { font: inherit; border: 0; border-radius: 14px; min-height: 46px; padding: 0 14px; cursor: pointer; background: var(--soft); color: var(--ink); font-weight: 500 }
-button.primary { background: var(--accent); color: var(--on-accent); font-weight: 700 }
-button[aria-pressed="true"] { background: var(--ink); color: var(--bg); font-weight: 700 }
-button:disabled { opacity: .45; cursor: default }
-button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
-input { font: inherit; flex: 1; min-width: 0; height: 46px; border: 1px solid var(--line); border-radius: 14px; padding: 0 14px; background: var(--bg); color: var(--ink) }
-label.f { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); flex: 1 }
-.think { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 14px }
-.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: p 1s infinite alternate }
-@keyframes p { from { opacity: .25 } to { opacity: 1 } }
-@media (prefers-reduced-motion: reduce) { .dot { animation: none } }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0) }
+/* 화면은 시나리오 프로토타입(디자인 캔버스)의 8개 화면을 그대로 옮겼다. 숫자·문장은 실제 에이전트·계산 코드 결과다. */
+body{margin:0;background:#E9E6F1;font-family:'Noto Sans KR',sans-serif;color:#17131F}
+a{color:#4B2FC9}a:hover{color:#36209A}
+*{box-sizing:border-box}
+button{font:inherit}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #6C4CF1;outline-offset:2px}
+.stage{min-height:100vh;display:flex;justify-content:center;align-items:center;padding:16px}
+.phone{width:390px;height:844px;max-width:100%;max-height:calc(100vh - 32px);border-radius:44px;overflow:hidden;box-shadow:0 24px 60px rgba(23,19,31,.18);position:relative;background:#F6F5F9}
+@media (max-width:430px){.stage{padding:0}.phone{width:100%;height:100vh;max-height:none;border-radius:0;box-shadow:none}}
+.scr{width:100%;height:100%;display:flex;flex-direction:column;overflow:hidden;position:relative}
+@keyframes ob-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+@keyframes ob-spin{to{transform:rotate(360deg)}}
+@keyframes moa-blink{0%,92%,100%{transform:scaleY(1)}96%{transform:scaleY(0.1)}}
+@keyframes moa-leaf{0%,100%{transform:rotate(-6deg)}50%{transform:rotate(6deg)}}
+@keyframes dots{0%,100%{opacity:.25}50%{opacity:1}}
+.ob-bob,.moa{animation:ob-bob 2.6s ease-in-out infinite}
+.ob-spin{animation:ob-spin .9s linear infinite;transform-origin:center;transform-box:fill-box}
+.moa-eye{animation:moa-blink 4s infinite;transform-origin:center;transform-box:fill-box}
+.moa-leaf{animation:moa-leaf 3s ease-in-out infinite;transform-origin:50px 22px}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#6C4CF1;margin:0 2px;animation:dots 1s infinite}
+.dot:nth-child(2){animation-delay:.2s}.dot:nth-child(3){animation-delay:.4s}
+@media (prefers-reduced-motion:reduce){.ob-bob,.moa,.ob-spin,.moa-eye,.moa-leaf,.dot{animation:none}}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.msgtext p{margin:0 0 8px}.msgtext p:last-child{margin:0}.msgtext ul{margin:4px 0;padding-left:18px}
+details summary{cursor:pointer;min-height:24px;font-weight:500}
+.calc{font-family:ui-monospace,Consolas,monospace;font-size:11.5px;background:#F1EFF7;border-radius:8px;padding:6px 8px;margin-top:4px;white-space:pre-wrap;overflow-wrap:anywhere;color:#17131F}
 </style>
 </head>
 <body>
-<div class="app">
-  <header>
-    <div>
-      <div class="sub" id="who">불러오는 중…</div>
-      <h1>소비관리 에이전트</h1>
-    </div>
-    <span class="pill" id="when"></span>
-  </header>
-  <div class="progress"><i id="bar" style="width:0%"></i></div>
-  <main id="feed" aria-live="polite"></main>
-  <footer id="act"></footer>
-</div>
+<div class="stage"><div class="phone" id="phone"><div class="scr"><div style="margin:auto;color:#6A6478">불러오는 중…</div></div></div></div>
 <script>
 (function () {
+  // ------------------------------------------------------------------ 공통
+  const E = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const won = (n) => (typeof n === "number" ? n.toLocaleString("ko-KR") + "원" : "-");
-  const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
-  const NAMES = { cashflow_report: "남는 돈 계산", compare_plans: "요금제 비교", check_goal: "목표 검산", check_gap_coverage: "부족분 검산",
-    "주간 지출 목표": "주간 지출 목표", "남은 돈 저축": "남은 돈 저축", settlement_hint: "정산 입금 후보" };
-  let S = null, shown = 0, timer = null, picks = {}, goalEdit = null;
+  const man = (n) => (typeof n === "number" ? (Math.round(n / 1000) / 10).toLocaleString("ko-KR") + "만" : "-");
+  const ICON = { 홈: "M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z", 기록: "M5 4h14v16H5zM9 9h6M9 13h6M9 17h3",
+    목표: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", 리포트: "M4 20V10M10 20V4M16 20v-6M22 20H2" };
+  const TAB = { 홈: "home", 기록: "record", 목표: "goal", 리포트: "weekly" };
+  const BACK = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#17131F" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>';
+  const CHECK = (c, w) => `<svg width="${w || 14}" height="${w || 14}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg>`;
+  const MOA = (size, cls) => `<svg class="${cls || "moa"}" width="${size}" height="${size}" viewBox="0 0 100 100" aria-hidden="true">
+    <ellipse cx="50" cy="92" rx="24" ry="4" fill="#D9CFFF"></ellipse>
+    <g class="moa-leaf"><path d="M50 24 C50 16 50 12 50 10" stroke="#2F9E6B" stroke-width="3" stroke-linecap="round" fill="none"></path><path d="M50 14 C42 6 34 10 36 16 C40 20 46 18 50 14Z" fill="#3BB27A"></path><path d="M50 12 C58 4 67 8 64 14 C60 18 54 16 50 12Z" fill="#5CCB93"></path></g>
+    <path d="M50 22 C74 22 86 40 86 60 C86 80 70 90 50 90 C30 90 14 80 14 60 C14 40 26 22 50 22Z" fill="#7C5CFF"></path>
+    <path d="M30 36 C34 30 40 28 44 28" stroke="#A994FF" stroke-width="4" stroke-linecap="round" fill="none"></path>
+    <ellipse class="moa-eye" cx="38" cy="55" rx="5.5" ry="7" fill="#17131F"></ellipse><ellipse class="moa-eye" cx="62" cy="55" rx="5.5" ry="7" fill="#17131F"></ellipse>
+    <circle cx="40" cy="52" r="2" fill="#fff"></circle><circle cx="64" cy="52" r="2" fill="#fff"></circle>
+    <ellipse cx="29" cy="66" rx="6" ry="3.5" fill="#FF9EC0" opacity="0.85"></ellipse><ellipse cx="71" cy="66" rx="6" ry="3.5" fill="#FF9EC0" opacity="0.85"></ellipse>
+    <path d="M45 66 C47 70 53 70 55 66" stroke="#17131F" stroke-width="2.6" stroke-linecap="round" fill="none"></path>
+    <circle cx="78" cy="76" r="10" fill="#FFC93C" stroke="#E9A800" stroke-width="2"></circle>
+    <text x="78" y="80.5" text-anchor="middle" font-size="12" font-weight="900" fill="#9A6A00" font-family="sans-serif">₩</text>
+    <path d="M84 66 C88 68 89 72 87 74" stroke="#7C5CFF" stroke-width="5" stroke-linecap="round" fill="none"></path></svg>`;
+  const PRIMARY = "height:56px;border-radius:16px;border:0;background:#6C4CF1;color:#fff;font-size:16px;font-weight:700;cursor:pointer;width:100%";
+  const GHOST = "height:56px;border-radius:16px;border:0;background:#F3F1F7;color:#17131F;font-size:15px;font-weight:500;cursor:pointer";
+  const DISABLED = "height:56px;border-radius:16px;border:0;background:#E4E1EA;color:#8B8698;font-size:16px;font-weight:700;width:100%";
+
+  function rich(text) {
+    return String(text || "").split(/\n\s*\n/).map((block) => {
+      const lines = block.split("\n").filter((l) => l.trim()); if (!lines.length) return "";
+      const fmt = (l) => E(l.replace(/^\s*[-·•]\s/, "")).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+      return lines.every((l) => /^\s*[-·•]\s/.test(l)) ? "<ul>" + lines.map((l) => "<li>" + fmt(l) + "</li>").join("") + "</ul>"
+        : "<p>" + lines.map(fmt).join("<br>") + "</p>";
+    }).join("");
+  }
+  function firstLine(text) { const t = String(text || "").replace(/\*\*/g, "").split(/\n/).map((x) => x.replace(/^\s*[-·•]\s/, "").trim()).find((x) => x); return t || ""; }
 
   async function api(path, body) {
     const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
     return r.json();
   }
 
-  function rich(text) {
-    const box = el("div", "ba msg");
-    String(text || "").split(/\n\s*\n/).forEach((block) => {
-      const lines = block.split("\n").filter((l) => l.trim()); if (!lines.length) return;
-      const list = lines.every((l) => /^\s*[-·•]\s/.test(l));
-      const h = list ? el("ul") : el("p");
-      lines.forEach((l, i) => {
-        const t = list ? h.appendChild(el("li")) : h;
-        l.replace(/^\s*[-·•]\s/, "").split(/\*\*/).forEach((part, j) => t.appendChild(j % 2 ? el("b", null, part) : document.createTextNode(part)));
-        if (!list && i < lines.length - 1) h.appendChild(el("br"));
-      });
-      box.appendChild(h);
+  // ------------------------------------------------------------------ 상태
+  let S = null;                         // 서버 세션
+  const ui = {
+    view: "onb", onb: 0, terms: {}, answers: {}, orgs: {}, cert: "simple", loaded: 0, loadTimer: null,
+    ask: false, picks: {}, goalDraft: null, cal: null, recordText: "", answerText: "",
+    notify: null, draft: { cat: null, split: "all", sat: null }, autoDone: null, lastState: "", seenHist: 0,
+  };
+  const ONB = ["intro", "terms", "auth", "code", "p0", "p1", "p2", "p3", "p4", "p5", "orgs", "cert", "loading", "found"];
+
+  function act(name, fn) { handlers[name] = fn; return `data-act="${name}"`; }
+  let handlers = {};
+
+  function tabs(active) {
+    return `<nav aria-label="하단 탭" style="height:78px;flex-shrink:0;border-top:1px solid #ECEAF1;background:#fff;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:8px 8px 18px">
+      ${["홈", "기록", "목표", "리포트"].map((l) => { const on = TAB[l] === active; const c = on ? "#6C4CF1" : "#8B8698";
+        return `<button ${act("tab-" + l, () => go(TAB[l]))} style="border:0;background:transparent;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:${c};font-size:11px;font-weight:${on ? 700 : 500};cursor:pointer">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICON[l]}"></path></svg>${l}</button>`; }).join("")}
+    </nav>`;
+  }
+  function memo(text) {
+    return `<details style="font-size:12px;color:#6A6478;padding:0 4px"><summary>에이전트가 하는 일</summary><div style="padding-top:6px;line-height:1.6">${text}</div></details>`;
+  }
+  function liveBadge() { return `<span style="font-size:11px;font-weight:500;color:#6A6478;background:#fff;border:1px solid #E4E1EA;border-radius:999px;padding:4px 9px">${E(S.today || "")}</span>`; }
+  const fbs = () => (S ? S.history.filter((h) => h.type === "feedback") : []);
+  const lastFb = () => fbs().slice(-1)[0];
+  const code = (fb, n) => (fb && fb.behind && fb.behind.code || []).find((c) => c.name === n);
+
+  // ------------------------------------------------------------------ 0. 가입
+  function rowPick(on) { return { border: on ? "#6C4CF1" : "#ECEAF1", bg: on ? "#F8F6FF" : "#fff", ring: on ? "#6C4CF1" : "#CFCAD9", dot: on ? "#6C4CF1" : "transparent", weight: on ? 700 : 500 }; }
+  function onbQuestions() {
+    const f = S.fixed_answers || {}, p = S.profile || {};
+    return [
+      { key: "job", step: "1/6 · 기본 정보", title: "지금 어떤 일을\n하고 있나요?", sub: "맞춤 혜택과 절약 방법을 고를 때 써요.", opts: ["대학생", "취업 준비 중", "직장인", "프리랜서·자영업"], def: /직장/.test(p.occupation || "") ? "직장인" : /대학/.test(p.occupation || "") ? "대학생" : null },
+      { key: "housing", step: "2/6 · 기본 정보", title: "어디에서 살고 있나요?", sub: "주거비·관리비 절약 방법이 달라져요.", opts: ["혼자 자취", "가족과 함께", "기숙사·셰어하우스", "룸메이트와 함께"], def: /자취|월세|원룸|오피스텔/.test(f.housing || p.housing || "") ? "혼자 자취" : /본가|가족/.test(p.housing || "") ? "가족과 함께" : null },
+      { key: "income", step: "3/6 · 기본 정보", title: "한 달에 들어오는 돈은\n어떻게 들어오나요?", sub: "언제, 어떤 돈이 들어오는지 알려 주세요.", input: f.income || "" },
+      { key: "saved", step: "4/6 · 기본 정보", title: "지금 모아 둔 돈은\n얼마인가요?", sub: "적금·저축 계좌에 있는 돈이에요. 목표까지 남은 돈을 계산할 때 써요.", input: String(f.saved != null ? f.saved : ""), numeric: true },
+      { key: "protected", step: "5/6 · 기본 정보", title: "줄이고 싶지 않은\n지출이 있나요?", sub: "여기 적은 건 절약 제안에서 빼요. 쉼표로 여러 개.", input: (f.protected || []).join(", ") },
+      { key: "concern", step: "6/6 · 기본 정보", title: "요즘 돈 쓰는 게\n어떤 점이 걱정돼요?", sub: "편하게 한 줄이면 돼요.", input: f.concern || "" },
+    ];
+  }
+  function onboarding() {
+    const cur = ONB[ui.onb];
+    const progress = Math.round(ui.onb / (ONB.length - 1) * 100);
+    const top = !["intro", "loading", "found"].includes(cur) ? `<header style="padding:14px 16px 0;display:flex;align-items:center;gap:8px">
+      <button ${act("onb-back", () => { ui.onb = Math.max(0, ui.onb - 1); render(); })} aria-label="뒤로" style="width:44px;height:44px;border:0;background:transparent;cursor:pointer;display:grid;place-items:center">${BACK}</button>
+      <div style="flex:1;height:4px;border-radius:999px;background:#F0EEF4;overflow:hidden"><div style="width:${progress}%;height:100%;background:#6C4CF1;border-radius:999px"></div></div>
+      <span style="font-size:11px;font-weight:700;color:#9A3412;background:#FFEDD5;border-radius:999px;padding:4px 8px;margin-left:4px">데모</span></header>` : "";
+    const next = (n) => act("onb-next-" + (n || ""), () => { ui.onb = Math.min(ONB.length - 1, ui.onb + 1); render(); });
+    let body = "";
+    if (cur === "intro") body = `<main style="flex:1;padding:0 24px 32px;display:flex;flex-direction:column;background:#F4F1FF">
+      <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:18px">
+        ${MOA(150, "ob-bob")}
+        <h1 style="margin:0;font-size:30px;font-weight:900;line-height:1.3;letter-spacing:-0.03em">새는 돈은 막고<br>목표엔 가까이</h1>
+        <p style="margin:0;font-size:15px;color:#6A6478;line-height:1.6">흩어진 계좌·카드를 한 번에 모아<br>목표까지 같이 갈게요</p></div>
+      <button ${next("s")} style="${PRIMARY}">시작하기</button>
+      <button style="margin-top:8px;height:48px;border:0;background:transparent;color:#6A6478;font-size:14px;cursor:pointer">이미 계정이 있어요</button></main>`;
+    if (cur === "terms") {
+      const defs = [["svc", "[필수]", "서비스 이용약관", 1], ["priv", "[필수]", "개인정보 수집·이용", 1], ["mydata", "[필수]", "마이데이터 전송요구", 1], ["age", "[필수]", "만 14세 이상이에요", 1], ["mkt", "[선택]", "혜택·이벤트 알림 받기", 0]];
+      const all = defs.every((d) => ui.terms[d[0]]), ok = defs.filter((d) => d[3]).every((d) => ui.terms[d[0]]);
+      body = `<main style="flex:1;padding:20px 24px 32px;display:flex;flex-direction:column">
+        <h1 style="margin:0;font-size:26px;font-weight:900;line-height:1.35;letter-spacing:-0.03em">서비스 이용을 위해<br>동의가 필요해요</h1>
+        <button ${act("t-all", () => { defs.forEach((d) => (ui.terms[d[0]] = !all)); render(); })} style="margin-top:28px;text-align:left;height:64px;border-radius:16px;border:0;background:#F6F5F9;padding:0 16px;color:#17131F;cursor:pointer;display:flex;align-items:center;gap:12px">
+          <span style="width:24px;height:24px;border-radius:50%;background:${all ? "#6C4CF1" : "#CFCAD9"};display:grid;place-items:center">${CHECK("#fff")}</span><span style="font-size:17px;font-weight:700">전체 동의</span></button>
+        <div style="margin-top:10px;display:flex;flex-direction:column">${defs.map((d) => `<button ${act("t-" + d[0], () => { ui.terms[d[0]] = !ui.terms[d[0]]; render(); })} style="text-align:left;min-height:48px;border:0;background:transparent;padding:0 16px;color:#17131F;cursor:pointer;display:flex;align-items:center;gap:12px">
+          ${CHECK(ui.terms[d[0]] ? "#6C4CF1" : "#CFCAD9", 18)}<span style="flex:1;font-size:14px"><span style="color:${d[3] ? "#4B2FC9" : "#6A6478"};font-weight:700">${d[1]}</span> ${d[2]}</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#B5AFC2" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>`).join("")}</div>
+        <div style="flex:1"></div>
+        <button ${ok ? next("t") : ""} ${ok ? "" : "disabled"} style="${ok ? PRIMARY : DISABLED}">동의하고 계속</button></main>`;
+    }
+    if (cur === "auth") body = `<main style="flex:1;min-height:0;padding:20px 24px 32px;display:flex;flex-direction:column;gap:14px;overflow-y:auto">
+      <h1 style="margin:0 0 8px;font-size:26px;font-weight:900;line-height:1.35;letter-spacing:-0.03em">본인 확인을 할게요</h1>
+      <label style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:500;color:#6A6478">이름<input id="nm" value="김모아" style="height:54px;border:1px solid #E4E1EA;border-radius:14px;padding:0 16px;font-size:17px;color:#17131F;outline:none"></label>
+      <div style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:500;color:#6A6478"><span>생년월일 · 성별</span>
+        <div style="display:flex;align-items:center;gap:8px;min-width:0"><label style="flex:1.2;min-width:0;display:flex"><span class="sr">생년월일 6자리</span><input value="990314" inputmode="numeric" style="width:100%;min-width:0;height:52px;border:1px solid #E4E1EA;border-radius:14px;padding:0 14px;font-size:16px;letter-spacing:0.08em;color:#17131F;outline:none"></label>
+        <span style="color:#B5AFC2;flex-shrink:0">—</span><div style="flex:1;min-width:0;height:52px;border:1px solid #E4E1EA;border-radius:14px;display:flex;align-items:center;padding:0 12px;gap:4px;overflow:hidden"><span style="font-size:16px;font-weight:700">2</span><span style="font-size:10px;letter-spacing:2px;color:#B5AFC2;white-space:nowrap">●●●●●●</span></div></div>
+        <span style="font-size:12px;color:#4B2FC9">데모라 실제 본인확인은 하지 않아요</span></div>
+      <div style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:500;color:#6A6478"><span>휴대폰 번호</span>
+        <div style="display:flex;gap:8px"><button style="flex-shrink:0;width:82px;height:52px;border:1px solid #E4E1EA;border-radius:14px;background:#fff;font-size:13px;color:#6A6478">통신사</button>
+        <label style="flex:1;min-width:0;display:flex"><span class="sr">휴대폰 번호</span><input value="010-0000-0000" inputmode="tel" style="width:100%;min-width:0;height:52px;border:1px solid #6C4CF1;border-radius:14px;padding:0 16px;font-size:17px;color:#17131F;outline:none"></label></div></div>
+      <div style="flex:1"></div><button ${next("a")} style="${PRIMARY}">인증번호 받기</button></main>`;
+    if (cur === "code") body = `<main style="flex:1;padding:20px 24px 32px;display:flex;flex-direction:column">
+      <h1 style="margin:0;font-size:26px;font-weight:900;line-height:1.35;letter-spacing:-0.03em">문자로 받은<br>인증번호를 입력해 주세요</h1>
+      <div style="margin-top:28px;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px">${["3", "8", "2", "9", "1", "5"].map((d, i) => `<div style="height:58px;border-radius:14px;background:#F6F5F9;border:1.5px solid ${i === 5 ? "#6C4CF1" : "transparent"};display:grid;place-items:center;font-size:24px;font-weight:900">${d}</div>`).join("")}</div>
+      <div style="margin-top:12px;display:flex;justify-content:space-between;font-size:13px"><span style="color:#4B2FC9;font-weight:500">2:48 남음</span><button style="border:0;background:transparent;color:#6A6478;font-size:13px;text-decoration:underline;min-height:32px">다시 받기</button></div>
+      <div style="flex:1"></div><button ${next("c")} style="${PRIMARY}">확인</button></main>`;
+    if (cur[0] === "p") {
+      const q = onbQuestions()[Number(cur[1])];
+      if (ui.answers[q.key] == null && (q.def || q.input)) ui.answers[q.key] = q.def || q.input;
+      const v = ui.answers[q.key];
+      const ok = v != null && String(v).trim() !== "";
+      const opts = q.opts ? `<div style="margin-top:24px;display:flex;flex-direction:column;gap:8px">${q.opts.map((o, i) => { const st = rowPick(v === o);
+        return `<button ${act("q-" + q.key + i, () => { ui.answers[q.key] = o; render(); })} style="text-align:left;height:60px;border-radius:16px;border:1.5px solid ${st.border};background:${st.bg};padding:0 18px;color:#17131F;cursor:pointer;display:flex;align-items:center;justify-content:space-between">
+          <span style="font-size:16px;font-weight:${st.weight}">${o}</span><span style="width:22px;height:22px;border-radius:50%;border:2px solid ${st.ring};display:grid;place-items:center"><span style="width:10px;height:10px;border-radius:50%;background:${st.dot}"></span></span></button>`; }).join("")}</div>`
+        : `<label style="margin-top:24px;display:flex"><span class="sr">${E(q.title)}</span><input id="q-in" data-key="${q.key}" value="${E(v || "")}" ${q.numeric ? 'inputmode="numeric"' : ""} style="width:100%;height:60px;border:1.5px solid #6C4CF1;border-radius:16px;padding:0 18px;font-size:16px;color:#17131F;outline:none"></label>
+          ${q.numeric ? `<div style="margin-top:8px;font-size:13px;color:#4B2FC9">${won(Number(String(v || "0").replace(/[^\d]/g, "")))}</div>` : ""}
+          <div style="margin-top:8px;font-size:12px;color:#6A6478">가상 유저 ${E(S.persona)}의 답을 미리 채워 뒀어요. 바꿔도 돼요.</div>`;
+      body = `<main style="flex:1;padding:20px 24px 32px;display:flex;flex-direction:column">
+        <div style="font-size:13px;font-weight:700;color:#6C4CF1">${q.step}</div>
+        <h1 style="margin:6px 0 0;font-size:26px;font-weight:900;line-height:1.35;letter-spacing:-0.03em;white-space:pre-line">${E(q.title)}</h1>
+        <p style="margin:8px 0 0;font-size:14px;color:#6A6478">${E(q.sub)}</p>${opts}
+        <div style="flex:1"></div><button ${ok ? next("q") : ""} ${ok ? "" : "disabled"} style="${ok ? PRIMARY : DISABLED}">다음</button></main>`;
+    }
+    const ORG = (S.accounts || []).map((a, i) => ({ id: a.kind, name: a.label, letter: a.label.slice(0, 1), logo: ["#2563EB", "#17131F", "#0F766E", "#CA8A04"][i % 4], kind: a.kind }));
+    if (!Object.keys(ui.orgs).length) ORG.forEach((o) => (ui.orgs[o.id] = true));
+    const chosen = ORG.filter((o) => ui.orgs[o.id]);
+    if (cur === "orgs") body = `<main style="flex:1;padding:20px 24px 32px;display:flex;flex-direction:column;overflow:auto">
+      <h1 style="margin:0;font-size:26px;font-weight:900;line-height:1.35;letter-spacing:-0.03em">쓰고 있는 금융사를<br>골라 주세요</h1>
+      <p style="margin:8px 0 0;font-size:14px;color:#6A6478">마이데이터로 계좌·카드 내역을 한 번에 불러와요.</p>
+      <div style="margin-top:18px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">${ORG.map((b) => { const on = !!ui.orgs[b.id];
+        return `<button ${act("org-" + b.id, () => { ui.orgs[b.id] = !on; render(); })} aria-pressed="${on}" style="height:84px;border-radius:16px;border:1.5px solid ${on ? "#6C4CF1" : "#ECEAF1"};background:${on ? "#F8F6FF" : "#fff"};color:#17131F;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px">
+          <span style="width:32px;height:32px;border-radius:10px;background:${b.logo};color:#fff;display:grid;place-items:center;font-size:14px;font-weight:900">${E(b.letter)}</span><span style="font-size:12px;font-weight:${on ? 700 : 500}">${E(b.name)}</span></button>`; }).join("")}</div>
+      <div style="margin-top:12px;font-size:11px;color:#6A6478">가상 유저 ${E(S.persona)}의 계좌·카드예요. 실제 금융사와 연결하지 않아요.</div>
+      <div style="flex:1;min-height:16px"></div>
+      <button ${chosen.length ? next("o") : ""} ${chosen.length ? "" : "disabled"} style="${chosen.length ? PRIMARY : DISABLED}">${chosen.length ? chosen.length + "곳 연결하기" : "하나 이상 골라 주세요"}</button></main>`;
+    if (cur === "cert") body = `<main style="flex:1;padding:20px 24px 32px;display:flex;flex-direction:column">
+      <h1 style="margin:0;font-size:26px;font-weight:900;line-height:1.35;letter-spacing:-0.03em">어떤 인증서로<br>연결할까요?</h1>
+      <p style="margin:8px 0 0;font-size:14px;color:#6A6478">한 번 인증하면 고른 금융사를 모두 연결해요.</p>
+      <div style="margin-top:22px;display:flex;flex-direction:column;gap:8px">${[["simple", "간편인증", "휴대폰 앱으로 빠르게", "M8 3h8v18H8zM11 18h2"], ["joint", "공동인증서", "기존 인증서 사용", "M5 4h14v16H5zM9 9h6M9 13h4"], ["finance", "금융인증서", "클라우드 보관 인증서", "M4 14a8 8 0 0 1 16 0M12 14v6"]].map(([id, n, d, ic]) => { const st = rowPick(ui.cert === id);
+        return `<button ${act("cert-" + id, () => { ui.cert = id; render(); })} style="text-align:left;height:64px;border-radius:16px;border:1.5px solid ${st.border};background:${st.bg};padding:0 16px;color:#17131F;cursor:pointer;display:flex;align-items:center;gap:12px">
+          <span style="width:36px;height:36px;border-radius:12px;background:#F3F1F7;display:grid;place-items:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#4A4458" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="${ic}"></path></svg></span>
+          <span style="flex:1;display:flex;flex-direction:column"><span style="font-size:15px;font-weight:700">${n}</span><span style="font-size:12px;color:#6A6478">${d}</span></span></button>`; }).join("")}</div>
+      <div style="margin-top:16px;background:#F6F5F9;border-radius:16px;padding:14px 16px;font-size:12px;color:#4A4458;line-height:1.7">
+        <b style="color:#17131F">불러오는 정보</b> 계좌 잔액·입출금, 카드 승인 내역 (최근 3개월)<br><b style="color:#17131F">쓰는 곳</b> 소비 분석과 목표 계산에만, 본인 범위에서<br><b style="color:#17131F">언제든</b> 설정에서 연결 해제 · 데이터 삭제</div>
+      <div style="flex:1"></div>
+      <button ${act("load", () => { ui.onb = ONB.indexOf("loading"); ui.loaded = 0; clearInterval(ui.loadTimer);
+        ui.loadTimer = setInterval(() => { ui.loaded += 1; if (ui.loaded > chosen.length) { clearInterval(ui.loadTimer); ui.onb = ONB.indexOf("found"); } render(); }, 700); render(); })} style="${PRIMARY}">인증하고 불러오기</button></main>`;
+    if (cur === "loading") body = `<main style="flex:1;padding:40px 24px 32px;display:flex;flex-direction:column">
+      <h1 style="margin:0;font-size:26px;font-weight:900;line-height:1.35;letter-spacing:-0.03em">자산을 불러오고 있어요</h1>
+      <p style="margin:8px 0 0;font-size:14px;color:#6A6478">잠깐이면 돼요. 화면을 닫아도 계속 불러와요.</p>
+      <div style="margin-top:28px;display:flex;flex-direction:column;gap:6px">${chosen.map((r, i) => `<div style="height:56px;display:flex;align-items:center;gap:12px">
+        <span style="width:36px;height:36px;border-radius:12px;background:${r.logo};color:#fff;display:grid;place-items:center;font-size:14px;font-weight:900">${E(r.letter)}</span><span style="flex:1;font-size:15px;font-weight:500">${E(r.name)}</span>
+        ${i < ui.loaded ? `<span style="width:24px;height:24px;border-radius:50%;background:#6C4CF1;display:grid;place-items:center">${CHECK("#fff", 13)}</span>`
+          : `<svg class="ob-spin" width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="#ECEAF1" stroke-width="3"></circle><path d="M21 12a9 9 0 0 0-9-9" stroke="#6C4CF1" stroke-width="3" stroke-linecap="round"></path></svg>`}</div>`).join("")}</div></main>`;
+    if (cur === "found") {
+      const f = S.found || {};
+      const banks = chosen.filter((o) => o.kind !== "card").length, cards = chosen.filter((o) => o.kind === "card").length;
+      body = `<main style="flex:1;padding:32px 24px 32px;display:flex;flex-direction:column;overflow:auto;background:#F6F5F9">
+        <h1 style="margin:0;font-size:26px;font-weight:900;line-height:1.35;letter-spacing:-0.03em">계좌 ${banks}개, 카드 ${cards}장을<br>찾았어요</h1>
+        <p style="margin:8px 0 0;font-size:14px;color:#6A6478">${E(f.from)} ~ ${E(f.to)} 거래 ${E(f.transactions)}건도 같이 불러왔어요.</p>
+        <section style="margin-top:20px;background:#fff;border-radius:24px;padding:8px 18px">${chosen.map((a) => `<div style="display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid #F0EEF4">
+          <span style="width:36px;height:36px;border-radius:12px;background:${a.logo};color:#fff;display:grid;place-items:center;font-size:14px;font-weight:900">${E(a.letter)}</span>
+          <span style="flex:1;display:flex;flex-direction:column"><span style="font-size:15px;font-weight:500">${E(a.name)}</span><span style="font-size:12px;color:#6A6478">${a.kind === "card" ? "카드" : a.kind === "easypay" ? "간편결제" : "계좌"}</span></span>
+          <span style="font-size:13px;font-weight:700;color:#4B2FC9">연결됨</span></div>`).join("")}</section>
+        <section style="margin-top:12px;background:#EFEBFF;border-radius:20px;padding:14px 16px;font-size:13px;color:#36209A;line-height:1.6">반복결제 ${E(f.recurring)}건, 카드대금 ${E(f.card_bills)}건(이중 계산 방지)을 규칙 코드로 미리 정리해 뒀어요.</section>
+        <div style="flex:1;min-height:16px"></div>
+        <button ${act("start-consult", startOnboarding)} style="${PRIMARY}">모아와 첫 상담 시작</button></main>`;
+    }
+    const memos = { intro: "가상 유저 데이터로 실제 에이전트(상담·관리 2명 구조)와 대화하는 데모예요.", terms: "마이데이터 전송요구 동의가 있어야 금융사에서 내역을 받을 수 있어요.",
+      auth: "데모라 실제 본인확인은 하지 않아요.", code: "데모라 아무 번호나 넘어가요.",
+      orgs: "실제 연동은 마이데이터 사업자 자격이 필요해요. 이 데모는 가상 유저의 거래 내역을 불러와요.", cert: "정보는 본인 범위에서만 쓰고, 검색어에는 절대 들어가지 않아요.",
+      loading: "실제로는 기관별로 수 초~수십 초가 걸려요.", found: "불러온 거래는 반복결제·카드대금 규칙 코드를 거쳐요. 첫 상담에서 상담 에이전트가 달별 남는 돈을 코드로 계산하고 목표를 같이 정해요." };
+    const memoKey = cur[0] === "p" ? "기본 정보는 에이전트의 고정 답변으로 들어가요 (모아 둔 돈, 지키고 싶은 지출 등). 지킬 지출은 제안에서 코드가 빼요." : memos[cur];
+    return `<div style="flex:1;display:flex;flex-direction:column;background:#FFFFFF;min-height:0">${top}${body}
+      <details style="font-size:12px;color:#6A6478;padding:0 24px 14px;background:${cur === "intro" ? "#F4F1FF" : cur === "found" ? "#F6F5F9" : "#fff"}"><summary>데모 안내</summary><div style="padding-top:6px;line-height:1.6">${E(memoKey)}</div></details></div>`;
+  }
+  function startOnboarding() {
+    const a = ui.answers;
+    const housing = [a.housing, (S.fixed_answers || {}).housing].filter(Boolean).join(" · ");
+    const fixed = { income: a.income, housing, saved: Number(String(a.saved || "0").replace(/[^\d]/g, "")),
+      protected: String(a.protected || "").split(/[,，]/).map((x) => x.trim()).filter(Boolean), concern: a.concern };
+    api("/api/next", { fixed_answers: fixed }).then(() => { ui.view = "record"; tick(); });
+  }
+
+  // ------------------------------------------------------------------ 2. 기록 (모아와 대화)
+  function record() {
+    const items = [];
+    S.history.forEach((h) => {
+      if (h.type === "start") items.push(`<div style="align-self:center;font-size:12px;color:#6A6478">${E(h.date.replaceAll("-", "."))} · ${E(h.kind)}</div>`);
+      if (h.type === "question") items.push(`<div style="max-width:86%;background:#fff;border-radius:20px 20px 20px 6px;padding:14px 16px;font-size:15px;line-height:1.6">${E(h.question)}</div>`);
+      if (h.type === "answer") items.push(`<div style="align-self:flex-end;max-width:78%;background:#6C4CF1;color:#fff;border-radius:20px 20px 6px 20px;padding:12px 16px;font-size:15px">${E(h.text)}</div>`);
+      if (h.type === "record") {
+        items.push(`<div style="align-self:flex-end;max-width:78%;background:#6C4CF1;color:#fff;border-radius:20px 20px 6px 20px;padding:12px 16px;font-size:15px">${E(h.text)}</div>`);
+        items.push(`<div style="align-self:flex-end;display:flex;align-items:center;gap:6px;font-size:12px;color:#6A6478">${CHECK("#6C4CF1", 14)}기록했어요${h.learned && h.learned.length ? " · 기억함: " + E(h.learned[0]) : ""}</div>`);
+      }
+      if (h.type === "feedback") items.push(`<div style="max-width:86%;background:#fff;border-radius:20px 20px 20px 6px;padding:14px 16px;font-size:15px;line-height:1.6" class="msgtext">${rich(h.message)}</div>
+        <button ${act("see-" + h.date, () => go(h.kind === "가입" ? "home" : "weekly"))} style="align-self:flex-start;border:0;background:transparent;color:#4B2FC9;font-size:13px;font-weight:700;cursor:pointer;min-height:32px">${h.kind === "가입" ? "보고서·목표안 보기 ›" : "이번 주 리포트 보기 ›"}</button>`);
+      if (h.type === "error") items.push(`<div style="max-width:86%;background:#FFEDD5;color:#9A3412;border-radius:16px;padding:12px 14px;font-size:13px">오류: ${E(h.text)}</div>`);
     });
-    return box;
+    if (S.state === "running") items.push(`<div style="max-width:86%;background:#fff;border-radius:20px 20px 20px 6px;padding:14px 16px;font-size:14px;color:#6A6478">모아가 살펴보는 중 <span class="dot"></span><span class="dot"></span><span class="dot"></span></div>`);
+    const asking = S.state === "asking";
+    const recent = (S.recent || [])[0];
+    const notify = !asking && S.state === "idle" && recent ? `<button ${act("open-notify", () => { ui.notify = recent; ui.draft = { cat: recent["대분류"], split: "all", sat: null }; go("auto"); })} style="text-align:left;border:0;background:#17131F;color:#fff;border-radius:18px;padding:12px 14px;display:flex;gap:10px;align-items:center;cursor:pointer">
+        <svg width="30" height="30" viewBox="0 0 52 52" aria-hidden="true" style="flex-shrink:0"><rect width="52" height="52" rx="14" fill="#6C4CF1"></rect><circle cx="19" cy="24" r="3.5" fill="#fff"></circle><circle cx="33" cy="24" r="3.5" fill="#fff"></circle><path d="M19 33c4 3 10 3 14 0" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round"></path></svg>
+        <span style="display:flex;flex-direction:column"><span style="font-size:11px;color:#C9C2E0">결제 알림 · ${E(recent["날짜"].slice(5).replace("-", "/"))} ${E(recent["시간"] || "")}</span><span style="font-size:14px;font-weight:700">${E(recent["내용"])} ${won(-recent["금액"])}, 기록할까요?</span></span></button>` : "";
+    return `<header style="padding:22px 20px 8px;display:flex;justify-content:space-between;align-items:center;flex-shrink:0"><h1 style="margin:0;font-size:22px;font-weight:900;letter-spacing:-0.02em">기록</h1>${liveBadge()}</header>
+      <main id="chat" style="flex:1;min-height:0;padding:8px 20px;display:flex;flex-direction:column;gap:10px;overflow:auto">
+        ${items.length ? items.join("") : `<div style="margin:auto;text-align:center;color:#6A6478;font-size:14px">쓴 돈이나 고민을 적어 보세요.<br>모아가 기억해 두고 다음 점검에 써요.</div>`}
+      </main>
+      <div style="padding:8px 20px 10px;display:flex;flex-direction:column;gap:8px;flex-shrink:0">
+        ${notify}
+        ${asking ? `<div style="font-size:12px;font-weight:700;color:#6C4CF1">모아의 질문에 답해 주세요</div>` : ""}
+        <form ${act("send", () => {})} id="sendform" style="display:flex;gap:8px">
+          <label style="flex:1;display:flex"><span class="sr">메시지</span>
+            <input id="msg" autocomplete="off" placeholder="${asking ? "답을 적어 주세요" : "쓴 돈이나 고민을 적어 주세요"}" ${S.state === "running" ? "disabled" : ""} style="flex:1;min-width:0;height:52px;border:1px solid ${asking ? "#6C4CF1" : "#E4E1EA"};border-radius:16px;padding:0 16px;font-size:15px;background:#fff;outline:none"></label>
+          <button type="submit" aria-label="보내기" ${S.state === "running" ? "disabled" : ""} style="width:52px;height:52px;border-radius:16px;border:0;background:#6C4CF1;display:grid;place-items:center;cursor:pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"></path></svg></button>
+        </form>
+        ${asking ? `<button ${act("idk", () => api("/api/answer", { answer: "잘 모르겠어요." }).then(tick))} style="height:40px;border:0;border-radius:14px;background:#F3F1F7;color:#17131F;font-size:13px;cursor:pointer">잘 모르겠어요</button>` : ""}
+      </div>${tabs("record")}`;
+  }
+  function onSend(e) {
+    e.preventDefault();
+    const inp = document.getElementById("msg"); const t = (inp.value || "").trim(); if (!t) return;
+    inp.value = "";
+    if (S.state === "asking") api("/api/answer", { answer: t }).then(tick);
+    else if (S.state === "idle" || S.state === "done") api("/api/record", { text: t }).then(tick);
   }
 
-  function item(h) {
-    const out = [];
-    if (h.type === "start") out.push(el("div", "divider", h.date.replaceAll("-", ".") + " · " + h.kind));
-    if (h.type === "question") out.push(el("div", "ba", h.question));
-    if (h.type === "answer") out.push(el("div", "bu", h.text));
-    if (h.type === "record") { out.push(el("div", "bu", h.text)); if (h.learned && h.learned.length) out.push(el("div", "small", "기억함 · " + h.learned[0])); }
-    if (h.type === "error") out.push(el("div", "ba", "오류: " + h.text));
-    if (h.type === "reactions") {
-      const c = el("div", "small");
-      h.items.forEach((x) => { const k = x.decision === "수락" ? "y" : x.decision === "거절" ? "n" : "h"; c.append(el("span", "chip " + k, x.decision + " · " + x.target)); });
-      if (h.goal) c.append(el("span", "chip y", "목표 만듦 · " + won(h.goal.amount) + " · " + h.goal.deadline));
-      out.push(c);
+  // ------------------------------------------------------------------ 7. 결제 알림 → 자동 입력 → 확인 후 기록
+  function auto() {
+    const r = ui.notify; if (!r) return go("record");
+    const amt = -r["금액"];
+    const share = { all: amt, half: Math.round(amt / 2), quarter: Math.round(amt / 4) };
+    const chips = (list, cur, key) => list.map(([id, label]) => { const on = id === cur;
+      return `<button ${act("c-" + key + id, () => { ui.draft[key] = id; render(); })} style="height:${key === "cat" ? 38 : 44}px;padding:0 14px;border-radius:${key === "cat" ? "999px" : "14px"};border:1px solid ${on ? "#17131F" : "#E4E1EA"};background:${on ? "#17131F" : "#fff"};color:${on ? "#fff" : "#17131F"};font-size:13px;font-weight:${on ? 700 : 500};cursor:pointer">${label}</button>`; }).join("");
+    if (ui.autoDone) {
+      const d = ui.autoDone;
+      return `<main style="flex:1;padding:96px 24px 32px;display:flex;flex-direction:column;align-items:center;text-align:center">
+        <div style="width:72px;height:72px;border-radius:24px;background:${d.skipped ? "#8B8698" : "#6C4CF1"};display:grid;place-items:center"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d.skipped ? "M6 6l12 12M18 6L6 18" : "M5 12l5 5 9-10"}"></path></svg></div>
+        <h1 style="margin:24px 0 0;font-size:26px;font-weight:900;letter-spacing:-0.03em">${d.skipped ? "기록하지 않았어요" : "기록 완료"}</h1>
+        <div style="margin-top:10px;font-size:15px;font-weight:500">${E(d.summary)}</div>
+        <section style="margin-top:24px;width:100%;background:#fff;border-radius:24px;padding:18px;text-align:left;font-size:15px;line-height:1.6">${E(d.reply)}</section>
+        <div style="flex:1"></div>
+        <button ${act("auto-back", () => { ui.autoDone = null; ui.notify = null; go("record"); })} style="width:100%;${GHOST}">기록으로 돌아가기</button></main>`;
     }
-    if (h.type === "feedback") {
-      const wk = (h.behind.code || []).find((c) => c.name === "주간 지출 목표");
-      if (h.report) {
-        const c = el("section", "card"); c.append(el("div", "eyebrow", "달마다 남는 돈"), el("b", null, "월 평균 " + won(h.report.monthly_leftover)));
-        const t = el("table"); const hr = el("tr"); ["달", "들어온 돈", "쓴 돈", "남는 돈"].forEach((x) => hr.append(el("th", null, x))); t.append(hr);
-        (h.report.months || []).forEach((m) => { const r = el("tr"); [m.month, won(m.income), won(m.spending), won(m.leftover)].forEach((x) => r.append(el("td", null, x))); t.append(r); });
-        c.append(t); out.push(c);
-      }
-      if (h.goal_proposal) {
-        const g = h.goal_proposal, c = el("section", "hero");
-        c.append(el("div", null, "목표안 · " + (g.name || "")), el("div", "big", won(g.amount)), el("div", null, g.deadline + "까지 · 매달 " + won(g.monthly_required)));
-        out.push(c);
-      }
-      if (wk && wk.calc.length) { const c = el("section", "card"); c.append(el("div", "eyebrow", "이번 주 쓸 수 있는 돈"), el("div", "calc", wk.calc[0])); out.push(c); }
-      if (h.message) out.push(rich(h.message));
-      (h.suggestions || []).forEach((s, i) => {
-        const c = el("section", "card sugg"); c.append(el("div", "eyebrow", "제안 " + (i + 1) + " · " + (s.action || "") + " · " + (s.target || "")), el("div", null, s.text || "")); out.push(c);
-      });
-      const d = el("details"); d.append(el("summary", null, "뒤에서 일어난 일 · LLM " + (h.behind.llm_calls || 0) + "회 · 숫자 검증 " + (h.behind.numbers_ok ? "통과" : "실패")));
-      (h.behind.code || []).forEach((c) => { d.append(el("div", null, NAMES[c.name] || c.name)); c.calc.forEach((x) => d.append(el("div", "calc", x))); });
-      d.append(el("div", null, "쟁점 " + (h.issues || []).length + "개: " + (h.issues || []).map((i) => (i.status || "") + " " + (i.target || "")).join(" · ")));
-      d.append(el("div", null, "도구: " + Object.entries(h.behind.tools || {}).map(([k, v]) => k + "×" + v).join(", ")));
-      out.push(d);
-    }
-    return out;
+    return `<header style="padding:16px 20px 4px;display:flex;justify-content:space-between;align-items:center;flex-shrink:0">
+        <button ${act("auto-close", () => { ui.notify = null; go("record"); })} aria-label="닫기" style="width:44px;height:44px;margin-left:-10px;border:0;background:transparent;cursor:pointer;display:grid;place-items:center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#17131F" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>${liveBadge()}</header>
+      <main style="flex:1;min-height:0;padding:0 20px 12px;display:flex;flex-direction:column;gap:12px;overflow:auto">
+        <div style="padding:0 4px"><h1 style="margin:0;font-size:24px;font-weight:900;letter-spacing:-0.03em">이 결제 맞나요?</h1>
+          <div style="margin-top:4px;display:flex;gap:10px;font-size:12px;color:#6A6478"><span style="display:flex;align-items:center;gap:4px"><span style="width:8px;height:8px;border-radius:50%;background:#6C4CF1"></span>자동 입력</span><span style="display:flex;align-items:center;gap:4px"><span style="width:8px;height:8px;border-radius:50%;background:#EA8A1C"></span>추정 · 확인 필요</span></div></div>
+        <section style="background:#fff;border-radius:24px;padding:20px;display:flex;flex-direction:column;gap:12px">
+          <div style="display:flex;align-items:baseline;gap:4px"><span style="font-size:34px;font-weight:900;letter-spacing:-0.03em">${amt.toLocaleString("ko-KR")}</span><span style="font-size:16px;font-weight:700">원</span></div>
+          <div style="display:grid;grid-template-columns:72px minmax(0,1fr);row-gap:8px;font-size:14px"><span style="color:#6A6478">가맹점</span><span style="font-weight:500">${E(r["내용"])}</span>
+            <span style="color:#6A6478">시각</span><span style="font-weight:500">${E(r["날짜"])} ${E(r["시간"] || "")}</span><span style="color:#6A6478">결제수단</span><span style="font-weight:500">${E(r["결제수단"])}</span></div></section>
+        <section style="background:#fff;border-radius:24px;padding:20px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:15px;font-weight:700">카테고리</span><span style="font-size:11px;font-weight:700;color:#9A3412;background:#FFEDD5;border-radius:8px;padding:3px 7px">추정</span></div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px">${chips([...new Set([r["대분류"], "식비", "카페·간식", "쇼핑", "기타"])].map((c) => [c, c]), ui.draft.cat, "cat")}</div></section>
+        <section style="background:#fff;border-radius:24px;padding:20px;display:flex;flex-direction:column;gap:10px"><span style="font-size:15px;font-weight:700">내가 낸 금액</span>
+          <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px">${chips([["all", "전액"], ["half", "2명 나눔"], ["quarter", "4명 나눔"]], ui.draft.split, "split")}</div>
+          <div style="font-size:13px;color:#6A6478">모아에게 <b style="color:#17131F">${won(share[ui.draft.split])}</b>으로 알려요</div></section>
+        <section style="background:#fff;border-radius:24px;padding:20px;display:flex;flex-direction:column;gap:10px"><span style="font-size:15px;font-weight:700">만족도 <span style="font-weight:400;font-size:12px;color:#6A6478">선택</span></span>
+          <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px">${chips([["아까워요", "아까워요"], ["보통", "보통"], ["만족", "만족"]], ui.draft.sat, "sat")}</div></section>
+        ${memo("결제 내역으로 초안을 만들어요. 금액·가맹점·시각은 거래 그대로이고, 확인하면 문장으로 바꿔 유저 이해 에이전트에게 기록으로 넘겨요 (나눠 낸 돈, 만족도는 에이전트가 기억해요).")}
+      </main>
+      <div style="padding:8px 20px 28px;display:flex;gap:8px;flex-shrink:0">
+        <button ${act("auto-skip", () => { ui.autoDone = { skipped: true, summary: r["내용"] + " " + won(amt), reply: "기록하지 않았어요. 거래 내역에는 그대로 남아 있어요." }; render(); })} style="flex:1;${GHOST};background:#ECEAF1">기록 안 함</button>
+        <button ${act("auto-ok", () => {
+          const sp = ui.draft.split, text = `${r["날짜"].slice(5).replace("-", "/")} ${r["내용"]} ${won(amt)} (${ui.draft.cat})` + (sp !== "all" ? `, ${sp === "half" ? "2명" : "4명"}이서 나눠서 내 몫은 ${won(share[sp])}` : "") + (ui.draft.sat ? `, ${ui.draft.sat}` : "");
+          api("/api/record", { text }).then(() => { ui.autoDone = { skipped: false, summary: ui.draft.cat + " · " + won(share[sp]) + (ui.draft.sat ? " · " + ui.draft.sat : ""), reply: "모아에게 기록으로 넘겼어요. 다음 점검 때 반영해요." }; tick(); });
+        })} style="flex:2;${PRIMARY}">확인하고 기록</button></div>`;
   }
 
-  function renderFeed() {
-    const feed = document.getElementById("feed");
-    if (shown > S.history.length) { feed.replaceChildren(); shown = 0; }
-    if (!shown) {
-      const f = S.fixed_answers || {};
-      const c = el("section", "card"); c.append(el("div", "eyebrow", "가상 유저 " + S.persona + " · 가입 때 입력한 정보"),
-        el("div", null, (S.profile.age || "") + "세 " + (S.profile.occupation || "") + " · " + (S.profile.housing || "")),
-        el("div", "small", "모아 둔 돈 " + won(f.saved) + " · 지키고 싶은 지출: " + (f.protected || []).join(", ")),
-        el("div", "small", "거래 내역은 가상 데이터예요. 에이전트는 실제 모델로 돌아가고, 답과 선택은 직접 하시면 돼요."));
-      feed.append(c);
-    }
-    for (; shown < S.history.length; shown++) item(S.history[shown]).forEach((n) => feed.append(n));
-    feed.scrollTop = feed.scrollHeight;
+  // ------------------------------------------------------------------ 1. 홈
+  function home() {
+    const fb = lastFb(), onb = fbs().find((h) => h.kind === "가입");
+    const g = S.goal || (onb && onb.goal_proposal);
+    const wk = code(fb, "주간 지출 목표");
+    const ms = S.month_spend || {};
+    const accepted = S.history.filter((h) => h.type === "reactions").flatMap((h) => h.items.filter((x) => x.decision === "수락"));
+    const moaMsg = S.state === "asking" ? "물어볼 게 있어요! 기록 탭에서 답해 줘요." : S.state === "running" ? "지금 내역 살펴보는 중이에요…"
+      : S.state === "review" ? "제안 골라 주면 다음 주부터 같이 해요." : fb ? firstLine(fb.message) : "첫 상담을 시작해 볼까요?";
+    const next = S.next;
+    const cta = S.state === "review" ? ["제안 " + ((S.review && S.review.suggestions) || []).length + "개 확인하기", () => go(S.review && S.review.kind === "onboarding" ? "goalset" : "proposal")]
+      : S.state === "asking" ? ["모아의 질문에 답하기", () => go("record")]
+      : S.state === "running" ? ["모아가 살펴보는 중…", null]
+      : next ? [(next.kind === "가입" ? "첫 상담 시작" : "이번 주 점검 받기") + " · " + next.date.slice(5).replace("-", "/"), () => { ui.ask = next.kind !== "가입"; if (!ui.ask) api("/api/next", {}).then(tick); else render(); }]
+      : ["모든 점검을 마쳤어요", null];
+    const pct = g ? Math.min(100, Math.round((g.current_saved || 0) / g.amount * 100)) : 0;
+    return `<header style="padding:22px 20px 8px;display:flex;justify-content:space-between;align-items:center;flex-shrink:0">
+        <div><div style="font-size:14px;color:#6A6478">모아님,</div><div style="font-size:22px;font-weight:900;letter-spacing:-0.02em">${fb ? "이번 주도 같이 봐요" : "반가워요"}</div></div>${liveBadge()}</header>
+      <main style="flex:1;min-height:0;padding:8px 20px 16px;display:flex;flex-direction:column;gap:14px;overflow:auto">
+        <section style="background:#EFEBFF;border-radius:24px;padding:14px 16px 14px 8px;display:flex;align-items:center;gap:6px">
+          <div style="flex-shrink:0;width:96px;height:96px">${MOA(96)}</div>
+          <div style="flex:1;position:relative;background:#fff;border-radius:18px;padding:12px 14px;font-size:14px;line-height:1.55;font-weight:500">
+            <span style="position:absolute;left:-6px;top:50%;margin-top:-6px;width:12px;height:12px;background:#fff;transform:rotate(45deg);border-radius:2px"></span>
+            <span style="position:relative">${E(moaMsg)}</span>${fb ? `<div style="position:relative;margin-top:4px;font-size:11px;color:#6A6478">${E(fb.date)} ${E(fb.kind)}에서</div>` : ""}</div></section>
+        <section style="background:#fff;border-radius:24px;padding:20px;display:flex;flex-direction:column;gap:12px">
+          <div style="display:flex;justify-content:space-between;font-size:13px;color:#6A6478"><span>${E((ms.month || "").slice(5))}월 지출</span><span>${ms.count || 0}건</span></div>
+          <div style="display:flex;align-items:baseline;gap:6px"><span style="font-size:34px;font-weight:900;letter-spacing:-0.03em">${(ms.total || 0).toLocaleString("ko-KR")}</span><span style="font-size:16px;font-weight:700">원</span></div>
+          ${wk ? (() => { const v = wk.calc[0] || ""; const t = (v.match(/≈ ([\d,]+)/) || [])[1]; const sp = (v.match(/변동 지출 ([\d,]+)$/) || [])[1];
+            const tn = t ? Number(t.replace(/,/g, "")) : null, sn = sp ? Number(sp.replace(/,/g, "")) : null;
+            return `<div style="height:10px;border-radius:999px;background:#EFEBFF;overflow:hidden"><div style="width:${tn ? Math.min(100, Math.round(sn / tn * 100)) : 0}%;height:100%;border-radius:999px;background:${sn > tn ? "#EA8A1C" : "#6C4CF1"}"></div></div>
+              <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
+                <div style="background:#F6F5F9;border-radius:14px;padding:10px 12px"><div style="font-size:11px;color:#6A6478">이번 주 목표</div><div style="font-size:14px;font-weight:700">${man(tn)}</div></div>
+                <div style="background:#F6F5F9;border-radius:14px;padding:10px 12px"><div style="font-size:11px;color:#6A6478">지난 7일</div><div style="font-size:14px;font-weight:700">${man(sn)}</div></div>
+                <div style="background:#F6F5F9;border-radius:14px;padding:10px 12px"><div style="font-size:11px;color:#6A6478">${sn > tn ? "넘은 돈" : "남은 돈"}</div><div style="font-size:14px;font-weight:700">${man(Math.abs(tn - sn))}</div></div></div>
+              <details style="font-size:12px;color:#6A6478"><summary>계산식</summary><div class="calc">${E(v)}</div></details>`; })()
+            : `<div style="font-size:13px;color:#6A6478">첫 주간 점검부터 '이번 주 쓸 수 있는 돈'을 계산해 드려요.</div>`}
+        </section>
+        <div style="display:flex;justify-content:space-between;align-items:baseline;padding:4px 4px 0"><span style="font-size:17px;font-weight:900">내 목표</span><button ${act("home-goal", () => go("goal"))} style="border:0;background:transparent;font-size:13px;color:#6A6478;cursor:pointer;min-height:32px">전체 보기</button></div>
+        ${g ? `<button ${act("home-goal2", () => go("goal"))} style="text-align:left;border:0;cursor:pointer;color:#fff;background:#6C4CF1;border-radius:24px;padding:18px 20px;display:flex;flex-direction:column;gap:10px">
+            <div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:15px;font-weight:700">${E(g.name || "목표")}</span><span style="font-size:12px;font-weight:700;background:rgba(255,255,255,0.2);border-radius:8px;padding:3px 8px">${S.goal ? "진행 중" : "목표안"}</span></div>
+            <div style="display:flex;align-items:baseline;gap:6px"><span style="font-size:28px;font-weight:900;letter-spacing:-0.03em">${pct}%</span><span style="font-size:13px;color:#E9E5FF">${(g.current_saved || 0).toLocaleString("ko-KR")} / ${won(g.amount)}</span></div>
+            <div style="height:8px;border-radius:999px;background:rgba(255,255,255,0.25);overflow:hidden"><div style="width:${pct}%;height:100%;border-radius:999px;background:#fff"></div></div>
+            <div style="font-size:12px;color:#E9E5FF">${E(g.deadline || "")}까지${g.monthly_required ? " · 매달 " + won(g.monthly_required) : ""}</div></button>`
+          : `<div style="background:#fff;border-radius:24px;padding:18px 20px;font-size:14px;color:#6A6478">첫 상담에서 모아와 목표를 같이 정해요.</div>`}
+        <section style="background:#fff;border-radius:24px;padding:18px 20px;display:flex;align-items:center;gap:14px">
+          <span style="width:44px;height:44px;border-radius:14px;background:#EFEBFF;display:grid;place-items:center;flex-shrink:0">${CHECK("#6C4CF1", 22)}</span>
+          <span style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font-size:12px;color:#6A6478">진행 중인 절약</span><span style="font-size:15px;font-weight:700">${accepted.length ? E(accepted.map((a) => a.target).join(", ")) : "아직 없어요"}</span></span>
+          <span style="font-size:15px;font-weight:900;color:#4B2FC9;white-space:nowrap">${accepted.length ? accepted.length + "개" : ""}</span></section>
+        ${onb && onb.report ? `<section style="background:#fff;border-radius:24px;padding:18px 20px;display:flex;flex-direction:column;gap:8px">
+          <div style="font-size:13px;font-weight:700;color:#6C4CF1">첫 상담 보고서 · 달마다 남는 돈</div>
+          <div style="font-size:20px;font-weight:900">월 평균 ${won(onb.report.monthly_leftover)}</div>
+          <table style="width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums"><tr style="color:#6A6478"><th style="text-align:left;font-weight:500;padding:4px 0">달</th><th style="text-align:right;font-weight:500">들어온 돈</th><th style="text-align:right;font-weight:500">쓴 돈</th><th style="text-align:right;font-weight:500">남는 돈</th></tr>
+          ${(onb.report.months || []).map((m) => `<tr style="border-top:1px solid #F0EEF4"><td style="padding:5px 0">${E(m.month)}</td><td style="text-align:right">${won(m.income)}</td><td style="text-align:right">${won(m.spending)}</td><td style="text-align:right;font-weight:700">${won(m.leftover)}</td></tr>`).join("")}</table></section>` : ""}
+        ${memo("홈 숫자는 거래 내역과 계산 코드에서 와요. 이번 주 목표는 (월 평균 변동 지출 − 목표까지 모자란 월 금액) × 7 ÷ 30, 목표 진척은 모아 둔 돈 ÷ 목표 금액이에요. 진행 중인 절약은 수락한 제안이에요.")}
+      </main>
+      <div style="padding:8px 20px 10px;background:#F6F5F9;flex-shrink:0">
+        <button ${cta[1] ? act("home-cta", cta[1]) : "disabled"} style="width:100%;height:56px;border-radius:16px;border:0;background:${cta[1] ? "#6C4CF1" : "#CFCAD9"};color:#fff;font-size:16px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M7 8l5-5 5 5"></path></svg>${E(cta[0])}</button></div>
+      ${tabs("home")}
+      ${ui.ask ? `<div style="position:absolute;inset:0;background:rgba(23,19,31,0.45);display:flex;flex-direction:column;justify-content:flex-end">
+        <button ${act("ask-close", () => { ui.ask = false; render(); })} aria-label="닫기" style="flex:1;border:0;background:transparent;cursor:pointer"></button>
+        <section style="background:#fff;border-radius:28px 28px 0 0;padding:12px 24px 34px;display:flex;flex-direction:column;gap:12px">
+          <div style="align-self:center;width:40px;height:5px;border-radius:999px;background:#E4E1EA"></div>
+          <h2 style="margin:12px 0 0;font-size:22px;font-weight:900;letter-spacing:-0.02em">${E(next.date.slice(5).replace("-", "/"))} ${E(next.kind)}을 받을까요?</h2>
+          <p style="margin:0 0 6px;font-size:14px;color:#6A6478">그날까지 들어온 거래를 보고 모아가 쟁점을 정리하고 제안을 골라요. 1~2분 걸려요.</p>
+          <button ${act("ask-yes", () => { ui.ask = false; api("/api/next", {}).then(() => { go("record"); tick(); }); })} style="text-align:left;min-height:76px;border-radius:18px;border:1px solid #E4E1EA;background:#fff;padding:14px 16px;color:#17131F;cursor:pointer;display:flex;align-items:center;gap:14px">
+            <span style="width:44px;height:44px;border-radius:14px;background:#EFEBFF;display:grid;place-items:center;flex-shrink:0"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#6C4CF1" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"></path></svg></span>
+            <span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:16px;font-weight:700">네, 점검 받을게요</span><span style="font-size:13px;color:#6A6478">질문이 오면 기록 탭에서 답해요</span></span></button>
+          <button ${act("ask-no", () => { ui.ask = false; go("record"); })} style="text-align:left;min-height:76px;border-radius:18px;border:1px solid #E4E1EA;background:#fff;padding:14px 16px;color:#17131F;cursor:pointer;display:flex;align-items:center;gap:14px">
+            <span style="width:44px;height:44px;border-radius:14px;background:#F3F1F7;display:grid;place-items:center;flex-shrink:0"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#17131F" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 4h14v16H5zM9 9h6M9 13h6"></path></svg></span>
+            <span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:16px;font-weight:700">먼저 기록부터 할래요</span><span style="font-size:13px;color:#6A6478">결제 알림이나 메모를 남겨요</span></span></button></section></div>` : ""}`;
   }
 
-  function renderAct() {
-    const act = document.getElementById("act"); act.replaceChildren();
-    if (S.state === "running") { const t = el("div", "think"); t.append(el("span", "dot"), el("span", null, "에이전트가 살펴보는 중이에요…")); act.append(t); return; }
-    if (S.state === "asking") {
-      act.append(el("div", "small", "에이전트 질문에 답해 주세요"));
-      const row = el("div", "row"); const lab = el("label", "sr", "답"); const inp = el("input"); inp.id = "ans"; inp.placeholder = "답을 적어 주세요"; lab.htmlFor = "ans";
-      const send = el("button", "primary", "보내기"); const idk = el("button", null, "잘 모르겠어요");
-      const go = (t) => api("/api/answer", { answer: t }).then(tick);
-      send.onclick = () => go(inp.value); idk.onclick = () => go("잘 모르겠어요."); inp.onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) go(inp.value); };
-      row.append(lab, inp, send); act.append(row, idk); setTimeout(() => inp.focus(), 0); return;
-    }
-    if (S.state === "review") {
-      const rv = S.review;
-      (rv.suggestions || []).forEach((s, i) => {
-        act.append(el("div", "small", "제안 " + (i + 1) + " · " + (s.target || "")));
-        const row = el("div", "row");
-        [["거절", "필요해요"], ["보류", "나중에"], ["수락", "해볼게요"]].forEach(([d, label]) => {
-          const b = el("button", null, label); b.setAttribute("aria-pressed", picks[i] === d ? "true" : "false");
-          b.onclick = () => { picks[i] = d; renderAct(); }; row.append(b);
-        });
-        act.append(row);
-      });
-      if (rv.goal_proposal) {
-        const g = goalEdit || (goalEdit = { ...rv.goal_proposal });
-        act.append(el("div", "small", "목표안을 고치고 [목표 만들기]를 눌러요"));
-        const row = el("div", "row");
-        [["amount", "목표 금액(원)", "number"], ["deadline", "마감일", "date"]].forEach(([k, lb, ty]) => {
-          const l = el("label", "f", lb); const i = el("input"); i.type = ty; i.id = "g-" + k; i.value = g[k] || ""; i.oninput = () => { g[k] = ty === "number" ? Number(i.value) : i.value; }; l.append(i); row.append(l);
-        });
-        act.append(row);
-      }
-      const done = el("button", "primary", rv.goal_proposal ? "목표 만들기" : (rv.suggestions || []).length ? "선택 보내기" : "확인");
-      done.onclick = () => {
-        const decisions = (rv.suggestions || []).map((_, i) => ({ index: i, decision: picks[i] || "보류" }));
-        api("/api/react", { decisions, goal: rv.goal_proposal ? goalEdit : null }).then(() => { picks = {}; goalEdit = null; tick(); });
-      };
-      act.append(done); return;
-    }
-    if (S.state === "idle" || S.state === "done") {
-      if (S.next) { const b = el("button", "primary", "다음 피드백 받기 · " + S.next.date.slice(5).replace("-", "/") + " " + S.next.kind); b.onclick = () => api("/api/next", {}).then(tick); act.append(b); }
-      else act.append(el("div", "small", "마지막 피드백까지 끝났어요."));
-      const row = el("div", "row"); const lab = el("label", "sr", "기록"); const inp = el("input"); inp.id = "rec"; inp.placeholder = "쓴 돈이나 고민을 남겨 보세요"; lab.htmlFor = "rec";
-      const b = el("button", null, "기록"); const go = () => { if (inp.value.trim()) api("/api/record", { text: inp.value }).then(tick); };
-      b.onclick = go; inp.onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) go(); };
-      row.append(lab, inp, b); act.append(row);
-      const r = el("button", null, "처음부터"); r.onclick = () => { shown = 0; api("/api/reset", {}).then(tick); }; act.append(r);
-      return;
-    }
-    if (S.state === "error") { act.append(el("div", "small", "오류가 났어요: " + (S.error || ""))); const r = el("button", null, "처음부터"); r.onclick = () => { shown = 0; api("/api/reset", {}).then(tick); }; act.append(r); }
+  // ------------------------------------------------------------------ 가입 상담 결과: 목표 정하기 (홈의 '새 목표' 시트 모양)
+  function goalset() {
+    const rv = S.review; const fb = lastFb();
+    const gp = rv.goal_proposal || {};
+    if (!ui.goalDraft) { ui.goalDraft = { name: gp.name || "", amount: gp.amount || 0, deadline: gp.deadline || "", current_saved: gp.current_saved != null ? gp.current_saved : (S.fixed_answers || {}).saved || 0 }; const d = new Date(ui.goalDraft.deadline || Date.now()); ui.cal = { y: d.getFullYear(), m: d.getMonth() + 1 }; }
+    const g = ui.goalDraft, today = new Date(S.today);
+    const dd = g.deadline ? new Date(g.deadline) : null;
+    const months = dd ? Math.max(1, (dd.getFullYear() - today.getFullYear()) * 12 + (dd.getMonth() - today.getMonth()) + 1) : null;
+    const monthly = months ? Math.ceil(Math.max(0, g.amount - g.current_saved) / months) : null;
+    const first = new Date(ui.cal.y, ui.cal.m - 1, 1).getDay(), dim = new Date(ui.cal.y, ui.cal.m, 0).getDate();
+    let cells = ""; for (let i = 0; i < first; i++) cells += "<span></span>";
+    for (let d = 1; d <= dim; d++) { const dt = new Date(ui.cal.y, ui.cal.m - 1, d); const past = dt <= today; const iso = `${ui.cal.y}-${String(ui.cal.m).padStart(2, "0")}-${String(d).padStart(2, "0")}`; const sel = iso === g.deadline; const dow = dt.getDay();
+      cells += `<button ${past ? "disabled" : act("cd-" + iso, () => { g.deadline = iso; render(); })} aria-label="${ui.cal.y}년 ${ui.cal.m}월 ${d}일" style="height:34px;border:0;border-radius:10px;background:${sel ? "#6C4CF1" : "transparent"};color:${sel ? "#fff" : past ? "#CFCAD9" : dow === 0 ? "#B4361E" : dow === 6 ? "#1D4ED8" : "#17131F"};font-size:13px;font-weight:${sel ? 700 : 500};cursor:${past ? "default" : "pointer"}">${d}</button>`; }
+    const shift = (k) => { const t = new Date(ui.cal.y, ui.cal.m - 1 + k, 1); ui.cal = { y: t.getFullYear(), m: t.getMonth() + 1 }; render(); };
+    const sugg = rv.suggestions || [];
+    return `<header style="padding:16px 20px 4px;display:flex;justify-content:space-between;align-items:center;flex-shrink:0">
+        <button ${act("gs-back", () => go("home"))} aria-label="뒤로" style="width:44px;height:44px;margin-left:-10px;border:0;background:transparent;cursor:pointer;display:grid;place-items:center">${BACK}</button>${liveBadge()}</header>
+      <main style="flex:1;min-height:0;padding:0 20px 16px;display:flex;flex-direction:column;gap:14px;overflow:auto">
+        <div style="padding:0 4px"><div style="font-size:13px;font-weight:700;color:#6C4CF1">첫 상담 결과</div>
+          <h1 style="margin:6px 0 0;font-size:26px;font-weight:900;line-height:1.35;letter-spacing:-0.03em">이 목표로<br>시작해 볼까요?</h1></div>
+        ${fb && fb.report ? `<section style="background:#fff;border-radius:24px;padding:18px 20px;display:flex;flex-direction:column;gap:6px"><div style="font-size:13px;color:#6A6478">지난 달들 평균으로 남는 돈</div><div style="font-size:22px;font-weight:900">월 ${won(fb.report.monthly_leftover)}</div>
+          <div style="font-size:12px;color:#6A6478">${(fb.report.months || []).map((m) => E(m.month.slice(5)) + "월 " + won(m.leftover)).join(" · ")}</div></section>` : ""}
+        <section style="background:#fff;border-radius:24px;padding:18px 20px;display:flex;flex-direction:column;gap:12px">
+          <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:500;color:#6A6478">목표 이름<input id="g-name" value="${E(g.name)}" style="height:48px;border:1px solid #E4E1EA;border-radius:14px;padding:0 14px;font-size:15px;color:#17131F;outline:none"></label>
+          <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:500;color:#6A6478">목표 금액<input id="g-amount" inputmode="numeric" value="${E(g.amount)}" style="height:48px;border:1px solid #E4E1EA;border-radius:14px;padding:0 14px;font-size:15px;color:#17131F;outline:none"></label>
+          <section aria-label="목표일 달력" style="border:1px solid #ECEAF1;border-radius:20px;padding:8px 10px 10px">
+            <div style="display:flex;justify-content:space-between;align-items:center"><button ${act("cal-prev", () => shift(-1))} aria-label="이전 달" style="width:40px;height:40px;border:0;background:transparent;cursor:pointer">‹</button><span style="font-size:15px;font-weight:700">${ui.cal.y}년 ${ui.cal.m}월</span><button ${act("cal-next", () => shift(1))} aria-label="다음 달" style="width:40px;height:40px;border:0;background:transparent;cursor:pointer">›</button></div>
+            <div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));text-align:center;font-size:11px;color:#8B8698;padding:2px 0 4px"><span style="color:#B4361E">일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span style="color:#1D4ED8">토</span></div>
+            <div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));row-gap:2px">${cells}</div></section>
+          <div style="background:#F6F5F9;border-radius:18px;padding:16px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">
+            <div><div style="font-size:12px;color:#6A6478">모아 둔 돈</div><div style="font-size:18px;font-weight:900">${won(g.current_saved)}</div></div>
+            <div><div style="font-size:12px;color:#6A6478">기간</div><div style="font-size:18px;font-weight:900">${E(g.deadline)}${months ? " (" + months + "개월)" : ""}</div></div>
+            <div style="grid-column:span 2"><div style="font-size:12px;color:#6A6478">매달 모을 돈</div><div style="font-size:22px;font-weight:900;color:#4B2FC9">${monthly != null ? "월 " + won(monthly) : "-"}</div></div></div>
+          <div style="font-size:12px;color:#6A6478;line-height:1.6">모아의 목표안: ${won(gp.amount)} · ${E(gp.deadline)} · 매달 ${won(gp.monthly_required)} (계산 코드). 바꾸면 위 값은 화면에서 미리 계산하고, 만든 뒤에는 코드가 다시 계산해요.</div></section>
+        ${sugg.map((s, i) => proposalCard(s, i)).join("")}
+        ${fb ? `<details style="font-size:12px;color:#6A6478;padding:0 4px"><summary>뒤에서 일어난 일 · LLM ${fb.behind.llm_calls || 0}회</summary>${(fb.behind.code || []).map((c) => `<div style="margin-top:6px">${E(c.name)}</div>${c.calc.map((x) => `<div class="calc">${E(x)}</div>`).join("")}`).join("")}</details>` : ""}
+      </main>
+      <div style="padding:8px 20px 28px;display:flex;gap:8px;flex-shrink:0">
+        <button ${act("gs-ok", () => {
+          g.name = document.getElementById("g-name").value; g.amount = Number(String(document.getElementById("g-amount").value).replace(/[^\d]/g, "")) || g.amount;
+          const decisions = sugg.map((_, i) => ({ index: i, decision: ui.picks[i] || "보류" }));
+          api("/api/react", { decisions, goal: g }).then(() => { ui.picks = {}; ui.goalDraft = null; go("home"); tick(); });
+        })} style="${PRIMARY}">목표로 추가</button></div>`;
   }
 
-  let last = "";
+  // ------------------------------------------------------------------ 3. 제안 카드
+  function proposalCard(s, i) {
+    const pick = ui.picks[i];
+    const tag = { 해지: ["#9A3412", "#FFEDD5"], 줄이기: ["#1E40AF", "#DBEAFE"], "상한 정하기": ["#1E40AF", "#DBEAFE"], "저축 늘리기": ["#157A4E", "#DCF5E8"], 바꾸기: ["#4B2FC9", "#EDE9FE"] }[s.action] || ["#4B2FC9", "#EDE9FE"];
+    const btn = (d, label, primary) => `<button ${act("pk-" + i + d, () => { ui.picks[i] = d; render(); })} aria-pressed="${pick === d}" style="flex:${primary ? 1.4 : 1};height:50px;border-radius:16px;border:0;background:${pick === d ? (primary ? "#6C4CF1" : "#17131F") : primary ? "#EDE9FE" : "#F3F1F7"};color:${pick === d ? "#fff" : primary ? "#4B2FC9" : "#17131F"};font-size:14px;font-weight:${primary || pick === d ? 700 : 500};cursor:pointer">${label}</button>`;
+    return `<section style="background:#fff;border-radius:24px;padding:20px;display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:12px;font-weight:700;color:${tag[0]};background:${tag[1]};border-radius:8px;padding:4px 8px">${E(s.action)}</span><span style="font-size:12px;color:#6A6478">제안 ${i + 1}</span></div>
+      <div style="font-size:18px;font-weight:900;line-height:1.4;letter-spacing:-0.02em">${E(s.target)}</div>
+      <div style="font-size:14px;color:#4A4458;line-height:1.6">${E(s.text)}</div>
+      ${s.per_week != null || s.amount != null || s.to ? `<div style="background:#F6F5F9;border-radius:16px;padding:12px 14px;display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:13px;color:#6A6478">강도</span><span style="font-size:16px;font-weight:900;color:#4B2FC9">${s.per_week != null ? "주 " + s.per_week + "회" : s.amount != null ? won(s.amount) : "→ " + E(s.to)}</span></div>` : ""}
+      <div style="display:flex;gap:8px">${btn("거절", "필요해요")}${btn("보류", "나중에")}${btn("수락", s.action === "해지" ? "해지할게요" : "해볼게요", true)}</div></section>`;
+  }
+  function proposal() {
+    const rv = S.review; const sugg = (rv && rv.suggestions) || []; const fb = lastFb();
+    return `<header style="padding:16px 20px 4px;display:flex;justify-content:space-between;align-items:center;flex-shrink:0">
+        <button ${act("pr-back", () => go("weekly"))} aria-label="뒤로" style="width:44px;height:44px;margin-left:-10px;border:0;background:transparent;cursor:pointer;display:grid;place-items:center">${BACK}</button>${liveBadge()}</header>
+      <main style="flex:1;min-height:0;padding:4px 20px 16px;display:flex;flex-direction:column;gap:14px;overflow:auto">
+        <div style="padding:0 4px"><div style="font-size:13px;font-weight:700;color:#6C4CF1">${E(rv ? rv.date.slice(5).replace("-", "/") : "")} 점검 제안</div>
+          <h1 style="margin:6px 0 0;font-size:26px;font-weight:900;line-height:1.35;letter-spacing:-0.03em">${sugg.length ? "해볼 만한 것<br>" + sugg.length + "개를 골랐어요" : "이번 주는<br>새 제안이 없어요"}</h1></div>
+        ${sugg.map(proposalCard).join("")}
+        ${fb ? memo(`관리 에이전트가 쟁점을 보고 제안을 골라요. 절감액은 계산 코드 값만 쓰고, 보호 지출·쿨다운·결제 임박은 코드가 검사해요. 이번 점검: LLM ${fb.behind.llm_calls || 0}회, 숫자 검증 ${fb.behind.numbers_ok ? "통과" : "실패"}.`) : ""}
+      </main>
+      <div style="padding:8px 20px 28px;flex-shrink:0">
+        <button ${rv ? act("pr-send", () => { const decisions = sugg.map((_, i) => ({ index: i, decision: ui.picks[i] || "보류" })); api("/api/react", { decisions, goal: null }).then(() => { ui.picks = {}; go("weekly"); tick(); }); }) : "disabled"} style="${rv ? PRIMARY : DISABLED}">${sugg.length ? "선택 보내기" : "확인"}</button></div>`;
+  }
+
+  // ------------------------------------------------------------------ 5. 주간 점검 (리포트)
+  function weekly() {
+    const fb = lastFb();
+    if (!fb) return `<header style="padding:22px 20px 8px;flex-shrink:0"><h1 style="margin:0;font-size:22px;font-weight:900">리포트</h1></header><main style="flex:1;display:grid;place-items:center;color:#6A6478;font-size:14px;padding:20px;text-align:center">첫 상담이 끝나면 리포트가 생겨요.</main>${tabs("weekly")}`;
+    const g = S.goal || fb.goal_proposal;
+    const pct = g ? Math.min(100, Math.round((g.current_saved || 0) / g.amount * 100)) : 0;
+    const reacts = S.history.filter((h) => h.type === "reactions").flatMap((h) => h.items.map((x) => ({ ...x, date: h.date })));
+    const tone = { 수락: ["#4B2FC9", "#EDE9FE", "다음 결제로 확인"], 보류: ["#4A4458", "#F3F1F7", "나중에 다시"], 거절: ["#9A3412", "#FFEDD5", "지킬 소비"] };
+    const hot = (fb.issues || []).filter((i) => ["악화", "새로 생김"].includes(i.status)).slice(0, 2);
+    const wk = code(fb, "주간 지출 목표");
+    const plan = code(fb, "compare_plans");
+    return `<header style="padding:22px 20px 8px;display:flex;justify-content:space-between;align-items:center;flex-shrink:0">
+        <div><div style="font-size:13px;color:#6A6478">${E(fb.date)} · ${E(fb.kind)}</div><h1 style="margin:2px 0 0;font-size:22px;font-weight:900;letter-spacing:-0.02em">이번 주 리포트</h1></div>${liveBadge()}</header>
+      <main style="flex:1;min-height:0;padding:8px 20px 16px;display:flex;flex-direction:column;gap:14px;overflow:auto">
+        ${g ? `<section style="background:#6C4CF1;color:#fff;border-radius:24px;padding:22px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;justify-content:space-between;font-size:13px;color:#DDD6FE"><span>${E(g.name || "목표")} · ${won(g.amount)}</span><span>${E(g.deadline || "")}</span></div>
+          <div style="font-size:40px;font-weight:900;letter-spacing:-0.03em;line-height:1">${pct}%</div>
+          <div style="height:8px;border-radius:999px;background:rgba(255,255,255,0.25);overflow:hidden"><div style="width:${pct}%;height:100%;border-radius:999px;background:#fff"></div></div>
+          <div style="font-size:13px;color:#EDE9FE;line-height:1.5">${E((fb.goal && fb.goal.summary) || "")}</div></section>` : ""}
+        ${wk ? `<section style="background:#fff;border-radius:24px;padding:20px;display:flex;flex-direction:column;gap:6px"><div style="font-size:12px;font-weight:700;color:#6C4CF1">이번 주 쓸 수 있는 돈</div><div class="calc">${E(wk.calc[0])}</div></section>` : ""}
+        <section style="background:#fff;border-radius:24px;padding:20px;font-size:14px;line-height:1.7" class="msgtext">${rich(fb.message)}</section>
+        ${S.state === "review" && S.review && S.review.kind !== "onboarding" ? `<button ${act("wk-pr", () => go("proposal"))} style="${PRIMARY}">제안 ${(S.review.suggestions || []).length}개 확인하기</button>` : ""}
+        ${plan ? `<button ${act("wk-plan", () => go("search"))} style="text-align:left;border:1.5px solid #BFDBFE;background:#fff;border-radius:24px;padding:18px 20px;cursor:pointer;display:flex;flex-direction:column;gap:4px;color:#17131F"><span style="font-size:12px;font-weight:700;color:#1D4ED8">요금제 비교 결과</span><span style="font-size:15px;font-weight:700">통신비 점검 결과 보기 ›</span></button>` : ""}
+        <section style="background:#fff;border-radius:24px;padding:20px;display:flex;flex-direction:column;gap:4px">
+          <div style="font-size:16px;font-weight:700;margin-bottom:6px">지난 선택, 실제로 됐을까?</div>
+          ${reacts.length ? reacts.map((o) => { const t = tone[o.decision] || tone["보류"]; return `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #ECEAF1;font-size:14px"><span>${E(o.target)}</span><span style="font-size:12px;font-weight:700;color:${t[0]};background:${t[1]};border-radius:8px;padding:4px 8px;white-space:nowrap">${t[2]}</span></div>`; }).join("") : `<div style="font-size:13px;color:#6A6478">아직 고른 제안이 없어요.</div>`}</section>
+        ${hot.map((i) => `<section style="background:#fff;border-radius:24px;padding:20px;display:flex;flex-direction:column;gap:10px;border:1.5px solid #FED7AA">
+          <div style="display:flex;gap:10px;align-items:center"><span style="width:32px;height:32px;border-radius:10px;background:#FFEDD5;display:grid;place-items:center;flex-shrink:0"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9A3412" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 8v5M12 17h.01M10.3 3.9L2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path></svg></span>
+          <span style="font-size:16px;font-weight:700">${E(i.type)} · ${E(i.target)}</span></div><div style="font-size:14px;color:#4A4458;line-height:1.6">${E(i.summary)}</div></section>`).join("")}
+        <details style="font-size:12px;color:#6A6478;padding:0 4px"><summary>에이전트가 하는 일</summary><div style="padding-top:6px;line-height:1.6">주간 트리거는 관리 에이전트 한 명이 맡아요. 규칙 전처리 → 쟁점 갱신 → 필요한 질문 → 제안 → 코드 게이트(검산·보호 지출·쿨다운·결제 임박) 순서예요. 이번 점검: LLM ${fb.behind.llm_calls || 0}회, 입력 ${(fb.behind.input_tokens || 0).toLocaleString("ko-KR")} 토큰, 숫자 검증 ${fb.behind.numbers_ok ? "통과" : "실패"}.</div>
+          ${(fb.behind.code || []).map((c) => `<div style="margin-top:6px">${E(c.name)}</div>${c.calc.map((x) => `<div class="calc">${E(x)}</div>`).join("")}`).join("")}
+          <div style="margin-top:6px">쟁점 ${(fb.issues || []).length}개: ${(fb.issues || []).map((i) => E((i.status || "") + " " + (i.target || ""))).join(" · ")}</div></details>
+      </main>${tabs("weekly")}`;
+  }
+
+  // ------------------------------------------------------------------ 4. 검색 창 (요금제 비교)
+  function search() {
+    const fb = [...fbs()].reverse().find((f) => code(f, "compare_plans")); const c = fb && code(fb, "compare_plans");
+    return `<header style="padding:16px 20px 4px;display:flex;justify-content:space-between;align-items:center;flex-shrink:0">
+        <button ${act("se-back", () => go("weekly"))} aria-label="뒤로" style="width:44px;height:44px;margin-left:-10px;border:0;background:transparent;cursor:pointer;display:grid;place-items:center">${BACK}</button>${liveBadge()}</header>
+      <main style="flex:1;min-height:0;padding:4px 20px 16px;display:flex;flex-direction:column;gap:14px;overflow:auto">
+        <div style="padding:0 4px"><div style="font-size:13px;font-weight:700;color:#6C4CF1">통신비 → 요금제 점검</div><h1 style="margin:6px 0 0;font-size:26px;font-weight:900;line-height:1.35;letter-spacing:-0.03em">내 몫 통신비와<br>3사 요금제를 비교했어요</h1></div>
+        <section aria-label="비교 결과" style="background:#fff;border-radius:24px;padding:18px;border:1.5px solid #BFDBFE;display:flex;flex-direction:column;gap:8px;font-size:14px">
+          ${c ? c.calc.map((x) => `<div class="calc">${E(x)}</div>`).join("") : "비교 결과가 없어요."}
+          <div style="font-size:11px;color:#6A6478">[자료 출처: 스마트초이스(http://www.smartchoice.or.kr)] · 데모는 가상 요금제 표일 수 있어요. 알뜰폰은 검색 창 링크로 확인하세요.</div></section>
+        ${memo("plan_spec이 사용 패턴으로 필요한 데이터·속도를 계산하고, 3사 요금제를 그 조건으로 다시 걸러 본인 몫(대표결제면 돌려받는 돈을 뺀 금액)과 비교해요. 절감액은 코드가 계산해요.")}
+      </main>`;
+  }
+
+  // ------------------------------------------------------------------ 6. 목표
+  function goal() {
+    const onb = fbs().find((h) => h.kind === "가입");
+    const g = S.goal || (onb && onb.goal_proposal);
+    const fb = lastFb();
+    if (!g) return `<header style="padding:22px 20px 8px;flex-shrink:0"><h1 style="margin:0;font-size:22px;font-weight:900">목표</h1></header><main style="flex:1;display:grid;place-items:center;color:#6A6478;font-size:14px;padding:20px;text-align:center">첫 상담에서 목표를 정하면 여기에 보여요.</main>${tabs("goal")}`;
+    const pct = Math.min(100, Math.round((g.current_saved || 0) / g.amount * 100));
+    const today = new Date(S.today), dd = new Date(g.deadline);
+    const months = Math.max(1, (dd.getFullYear() - today.getFullYear()) * 12 + (dd.getMonth() - today.getMonth()) + 1);
+    return `<header style="padding:22px 20px 8px;display:flex;justify-content:space-between;align-items:center;flex-shrink:0">
+        <div><div style="font-size:13px;color:#6A6478">${S.goal ? "진행 중" : "목표안"}</div><h1 style="margin:2px 0 0;font-size:22px;font-weight:900;letter-spacing:-0.02em">목표</h1></div>${liveBadge()}</header>
+      <main style="flex:1;min-height:0;padding:8px 20px 16px;display:flex;flex-direction:column;gap:14px;overflow:auto">
+        <section style="background:#6C4CF1;color:#fff;border-radius:24px;padding:20px;display:flex;flex-direction:column;gap:10px">
+          <div style="font-size:15px;font-weight:700">${E(g.name || "목표")}</div>
+          <div style="display:flex;align-items:baseline;gap:6px"><span style="font-size:34px;font-weight:900;letter-spacing:-0.03em">${pct}%</span><span style="font-size:13px;color:#E9E5FF">${(g.current_saved || 0).toLocaleString("ko-KR")} / ${won(g.amount)}</span></div>
+          <div style="height:8px;border-radius:999px;background:rgba(255,255,255,0.25);overflow:hidden"><div style="width:${pct}%;height:100%;border-radius:999px;background:#fff"></div></div></section>
+        <section style="background:#fff;border-radius:24px;padding:20px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px">
+          <div><div style="font-size:12px;color:#6A6478">목표일</div><div style="font-size:18px;font-weight:900">${E(g.deadline)}</div></div>
+          <div><div style="font-size:12px;color:#6A6478">남은 기간</div><div style="font-size:18px;font-weight:900">${months}개월</div></div>
+          <div><div style="font-size:12px;color:#6A6478">남은 금액</div><div style="font-size:18px;font-weight:900">${won(Math.max(0, g.amount - (g.current_saved || 0)))}</div></div>
+          <div><div style="font-size:12px;color:#6A6478">매달 모을 돈</div><div style="font-size:18px;font-weight:900;color:#4B2FC9">${won(Math.ceil(Math.max(0, g.amount - (g.current_saved || 0)) / months))}</div></div></section>
+        ${fb && fb.goal && fb.goal.summary ? `<section style="background:#fff;border-radius:24px;padding:20px;display:flex;flex-direction:column;gap:6px"><div style="font-size:12px;font-weight:700;color:#6C4CF1">모아의 판단 · ${E(fb.date)}</div><div style="font-size:14px;line-height:1.6">${E(fb.goal.summary)}</div></section>` : ""}
+        <section style="background:#fff;border-radius:24px;padding:20px;display:flex;flex-direction:column;gap:10px">
+          <div style="font-size:16px;font-weight:700">목표를 바꾸고 싶나요?</div>
+          <div style="font-size:13px;color:#6A6478;line-height:1.6">모아에게 기록으로 알려 주면 다음 점검에서 목표 조정을 같이 봐요.</div>
+          <div style="display:flex;gap:8px">${["목표일을 미루고 싶어요", "목표 금액을 낮추고 싶어요"].map((t, i) => `<button ${act("gm-" + i, () => api("/api/record", { text: t }).then(() => { go("record"); tick(); }))} ${S.state === "idle" ? "" : "disabled"} style="flex:1;height:50px;border-radius:16px;border:0;background:#F3F1F7;color:#17131F;font-size:13px;font-weight:500;cursor:pointer">${t}</button>`).join("")}</div></section>
+        ${memo("매달 모을 돈은 (목표 금액 − 모아 둔 돈) ÷ 남은 개월(이번 달 포함)이에요. 목표 진척의 끝난 달 판단은 관리 에이전트가 goal_progress 결과로 해요.")}
+      </main>${tabs("goal")}`;
+  }
+
+  // ------------------------------------------------------------------ 라우팅·그리기
+  function go(v) { ui.view = v; render(); }
+  function render() {
+    if (!S) return;
+    handlers = {};
+    const phone = document.getElementById("phone");
+    const firstTime = S.step === 0 && S.state === "idle" && !S.history.length;
+    let html;
+    if (firstTime && !["home", "record", "goal", "weekly"].includes(ui.view)) html = onboarding();
+    else if (S.state === "review" && S.review && S.review.kind === "onboarding" && ui.view !== "record") html = goalset();
+    else html = ({ home, record, auto, proposal, weekly, goal, search, goalset }[ui.view] || home)();
+    const keep = document.activeElement && document.activeElement.id ? { id: document.activeElement.id, v: document.activeElement.value, s: document.activeElement.selectionStart } : null;
+    phone.innerHTML = `<div class="scr" style="background:#F6F5F9">${html}</div>`;
+    if (keep) { const el = document.getElementById(keep.id); if (el) { el.value = keep.v; el.focus(); try { el.setSelectionRange(keep.s, keep.s); } catch (e) {} } }
+    const chat = document.getElementById("chat"); if (chat) chat.scrollTop = chat.scrollHeight;
+    const qi = document.getElementById("q-in"); if (qi) qi.oninput = () => { ui.answers[qi.dataset.key] = qi.value; };
+    const sf = document.getElementById("sendform"); if (sf) sf.onsubmit = onSend;
+  }
+  document.addEventListener("click", (e) => { const b = e.target.closest("[data-act]"); if (b && b.tagName !== "FORM" && handlers[b.dataset.act]) { e.preventDefault(); handlers[b.dataset.act](); } });
+
+  let timer = null;
   async function tick() {
     clearTimeout(timer);
     try {
+      const prev = S;
       S = await api("/api/state");
-      document.getElementById("who").textContent = S.persona + " · " + (S.agent === "duo" ? "상담·관리 2명 + 코드" : S.agent) + (S.model ? " · " + S.model : "");
-      document.getElementById("when").textContent = S.next ? "다음: " + S.next.date + " " + S.next.kind : "끝";
-      document.getElementById("bar").style.width = Math.round(S.step / Math.max(1, S.total) * 100) + "%";
-      renderFeed();
-      const key = S.state + "|" + S.history.length;
-      if (key !== last || S.state === "running") { last = key; renderAct(); }
-    } catch (e) { document.getElementById("act").replaceChildren(el("div", "small", "서버에 연결하지 못했어요. 터미널에서 서버가 켜져 있는지 확인하세요.")); }
+      if (S.state === "asking" && (!prev || prev.state !== "asking")) ui.view = "record";
+      if (S.state === "review" && (!prev || prev.state !== "review") && S.review && S.review.kind !== "onboarding") ui.view = "proposal";
+      const key = S.state + "|" + S.history.length + "|" + S.step;
+      const typing = document.activeElement && document.activeElement.tagName === "INPUT" && key === ui.lastState;
+      if (!typing) { ui.lastState = key; render(); }
+    } catch (e) { document.getElementById("phone").innerHTML = `<div class="scr"><div style="margin:auto;padding:24px;text-align:center;color:#6A6478">서버에 연결하지 못했어요.<br>터미널에서 서버가 켜져 있는지 확인하세요.</div></div>`; }
     timer = setTimeout(tick, S && (S.state === "running" || S.state === "asking") ? 1000 : 3000);
   }
   tick();
