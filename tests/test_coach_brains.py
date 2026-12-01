@@ -1191,12 +1191,30 @@ def test_fixed_order_gives_another_review_after_the_gate():
     assert r["message"] == "고쳤어요" and [p["strength"] for p in r["proposals"]] == [{"per_week": 0.5}] and not r["meta"].get("trimmed")
 
 
+def test_fixed_order_reviews_once_and_sends_nothing_empty():
+    half = prop(strength={"per_week": 0.5})
+    roles, sv = fixed_run([judge(), judge()], [coach(prop()), coach(half), coach(half)])
+    r = sv.weekly(SUN)                                                               # 새로 낸 제안을 다시 승인받으러 가지 않는다
+    assert r["meta"]["by_role"]["judge"] == 2 and r["proposals"] == [] and path(r)[-1] == ("coach", "user")
+    assert any("빼고 낸다" in n for n in roles.asked[3][1]["notes"])
+    _, sv = fixed_run([judge(), judge(approve=[1])], [coach(prop(), message=" "), coach(prop())])
+    r = sv.weekly(SUN)
+    assert r["message"] == "이번 주예요." and r["meta"]["gate"] == [] and r["meta"]["by_role"]["coach"] == 2
+    _, sv = fixed_run([judge(), judge(reject=[{"n": 1, "reason": "세다"}])], [coach(prop()), coach(prop(), message="핑계예요"), coach(prop(), message="핑계예요"),
+                                                                           stub.move("user", {"message": "고쳤어요"})])
+    r = sv.weekly(SUN)                                                               # 반려된 것은 작업판에서도 빠져 되돌림 때 다시 걸리지 않는다
+    assert r["message"] == "고쳤어요" and r["meta"]["blocked"] == 2 and not r["meta"].get("trimmed")
+
+
 def test_fixed_order_starts_with_the_reader_and_ends_at_the_limit():
-    sv = start(MultiBrain(stub.stub_llm(), RuleEngine(), fixed=True), text="귀찮아서")
+    llm = stub.stub_llm()
+    sv = start(MultiBrain(llm, RuleEngine(), fixed=True), text="귀찮아서")
     assert path(sv.store.reports()[0]) == [("reader", "judge"), ("judge", "coach"), ("coach", "user")]
+    mine = [x for x in llm.inputs if "submit" in x["tools"]]
+    assert len(mine) == 3 and all(prompts.FIXED_RULE_7 in x["system"] and "handoff_to_" not in x["system"] + x["transcript"][0]["text"] for x in mine)
     roles, sv = fixed_run([judge(), judge()], [coach(prop()), coach(prop())], max_turns=4)
     r = sv.weekly(SUN)
-    assert r["meta"]["forced"] and r["proposals"] == [] and prompts.FINAL_FIXED in roles.llm.inputs[-1]["transcript"][0]["text"]
+    assert r["meta"]["forced"] and r["proposals"] == [] and r["meta"]["blocked"] == 0 and prompts.FINAL_FIXED in roles.llm.inputs[-1]["transcript"][0]["text"]
 
 
 def test_fixed_order_is_told_the_same_except_for_choosing():

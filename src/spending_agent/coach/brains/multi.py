@@ -436,7 +436,7 @@ class MultiBrain:
         reason = self._why(got)
         if self.fixed:
             desk.coached["proposals"] = [p for p in _dicts(desk.coached.get("proposals")) if _key(p) not in desk.rejected]
-            if not desk.forced and not onboard and desk.waiting() and not desk.reviewed:
+            if not onboard and desk.waiting() and not desk.reviewed:
                 desk.reviewed, desk.send = True, bool(str(desk.coached.get("message") or "").strip())
                 return sight.JUDGE, "제안 승인 요청", CODE, reason
             return None, "마무리", CODE, ""
