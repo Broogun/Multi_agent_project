@@ -97,3 +97,48 @@ def test_missing_key_is_error_not_exception(monkeypatch):
     monkeypatch.delenv("SMART_CHOICE_API_KEY", raising=False)
     monkeypatch.setattr(sc.config, "get", lambda *a, **k: None)
     assert "SMART_CHOICE_API_KEY" in sc.search({})["error"]
+
+
+# ---------------------------------------------------------------- 누락값은 요구량을 채운다고 보지 않는다 (코덱스 점검 D1a)
+MISSING = ('<?xml version="1.0" encoding="UTF-8"?><root><result_code>100</result_code>'
+           "<result_date>2026-12-01 12:00:00</result_date><result_count>4</result_count><items>"
+           + _item("가사", 47000, "가짜플랜 15", "15GB + 400kbps 속도제어", 1)
+           + _item("나사", 30000, "가짜 빈값", "", 2)
+           + _item("다사", 31000, "가짜 별도문의", "별도 문의", 2)
+           + _item("라사", 69000, "가짜 무제한", "무제한", 3)
+           + "</items></root>")
+
+
+def test_data_kind_separates_limited_unlimited_and_unknown():
+    kinds = {p["name"]: p["data_kind"] for p in sc.parse(MISSING)["plans"]}
+    assert kinds == {"가짜플랜 15": "제한", "가짜 빈값": "모름", "가짜 별도문의": "모름", "가짜 무제한": "무제한"}
+    assert sc.parse_data("") == (None, None) and sc.parse_data("무제한") == (None, None)      # 읽는 값은 그대로, 뜻은 data_kind 로 가른다
+
+
+def test_unknown_data_never_meets_a_data_requirement():
+    r = sc.parse(MISSING)
+    names = [p["name"] for p in sc.matching(r, {"data_gb_min": 10, "throttle_mbps_min": None})]
+    assert names == ["가짜플랜 15", "가짜 무제한"]                       # 값이 싼 빈값·별도문의 요금제가 앞서 나오면 안 된다
+    assert sc.matching(r, {"data_gb_min": None, "throttle_mbps_min": 1}) == [p for p in r["plans"] if p["name"] == "가짜 무제한"]
+
+
+def test_unknown_data_is_reported_as_a_caveat():
+    assert any("읽지 못한" in c for c in sc.parse(MISSING)["caveats"])
+    assert not any("읽지 못한" in c for c in sc.parse(FAKE)["caveats"])
+
+
+def test_plans_without_data_kind_keep_the_old_meaning():
+    old = {"data_gb": None, "throttle_kbps": None}
+    assert sc.data_ok(old, 100) is True                                     # 옛 방식으로 만든 값: None = 무제한
+
+
+# ---------------------------------------------------------------- 인증키는 HTTPS 로만 보낸다 (D1b)
+def test_key_goes_out_only_over_https(monkeypatch):
+    sent = []
+    sc.search({}, key="가짜키", fetch=lambda url, timeout: (sent.append(url), FAKE.encode())[1])
+    assert sent and sent[0].startswith("https://")
+    sent.clear()
+    monkeypatch.setattr(sc, "URL", "http://api.example.invalid/api/openAPI.xml")
+    out = sc.search({}, key="가짜키", fetch=lambda url, timeout: (sent.append(url), FAKE.encode())[1])
+    assert out["status"] == "error" and sent == []                         # 네트워크 호출 자체가 일어나지 않는다
+    assert "가짜키" not in str(out)
