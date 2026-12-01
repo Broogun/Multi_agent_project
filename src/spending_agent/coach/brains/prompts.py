@@ -15,6 +15,8 @@ COMMON = f"""너는 목표를 향해 소비를 돌보는 서비스의 일부다.
 6. 쟁점의 유지·해결, 제안을 지켰는지, 예상, 말투 단계는 계산 코드가 정했다. 바꾸지 않는다.
 7. 답은 JSON 하나만 낸다."""
 RULE_6 = next(ln for ln in COMMON.splitlines() if ln.startswith("6."))
+RULE_7 = next(ln for ln in COMMON.splitlines() if ln.startswith("7."))
+TURN_RULE_7 = "7. 차례는 handoff_to_* 나 respond_to_user 도구로 끝낸다. 다음에 누가 할지는 네가 정한다. 낼 것은 그 도구의 인자에 적는다."
 OWN_RULE_6 = "6. 값과 예상은 계산 코드가 정했다. 쟁점의 유지·해결, 제안을 지켰는지, 말투 단계는 네가 정한다."
 
 ROLES = {
@@ -115,28 +117,38 @@ OWN_JSON = """ "states": [{"issue_id": "I1", "status": "유지 | 해결", "direc
  "kept": [{"proposal_id": "S1", "state": "지킴 | 일부 지킴 | 안 지킴 | 아직 모름"}], "tone_level": 1"""
 SINGLE_OWN = f"{OWN_STATES}\n{REVIEW_JUDGE}\n{PROPOSE}\n- contexts: 유저의 새 답에서 앞으로 쓸 사정만. 없으면 빈 목록.\nJSON: {{{OWN_JSON},\n{JUDGE_JSON},\n{CONTEXT_JSON},\n{COACH_JSON}}}"
 
-# ---------------------------------------------------------------- 멀티의 바통
-JUDGE_BATON = """- 누구에게 넘길지 next 로 정한다. 이유 이름이 행동과 안 맞아 원문을 다시 봐야 하면 "reader" 로 넘기고 reread 에 용도를 적는다 (rereadable 에 있는 것만). 아니면 "coach".
+# ---------------------------------------------------------------- 멀티의 바통 (차례는 도구로 끝낸다)
+READ_TURN = f"""{READ.replace("JSON: {", "도구의 인자: {")}
+- 다 읽었으면 handoff_to_judge 로 넘긴다. 코치가 부탁한 다시 읽기인데 고칠 이유 이름이 없으면 handoff_to_coach 로 돌려준다 (그 도구가 있을 때)."""
+JUDGE_BATON = """- 다음에 누가 할지 네가 고른다.
+  handoff_to_reader: 이유 이름이 행동과 안 맞아 원문을 다시 봐야 할 때. use 는 rereadable 에 있는 것만. 이미 정한 것이 있으면 함께 적는다.
+  handoff_to_coach: 판정을 냈을 때. 유저에게는 코치만 말한다.
 - proposed 가 있으면 코치의 제안이다. 하나씩 approve(번호) 또는 reject(번호와 이유)로 정한다. 쟁점과 이유에 안 맞거나, 이미 지키기 어려웠던 것을
   더 세게 하거나, 효과가 거의 없으면 반려한다.
 - objection 이 있으면 코치의 이의다. 새 근거를 보고 판정을 고치거나 그대로 둔다.
 - 판단을 고칠 때는 고친 전체를 다시 낸다."""
-JUDGE_TURN = ' "approve": [1], "reject": [{"n": 2, "reason": "왜"}], "reread": {"use": "용도"}, "next": "reader | coach"'
-COACH_BATON = """- 판단(judged)을 바꿀 수 없다. 판정이 원문과 다르면 objection 으로 한 번만 이의를 낸다. 판정의 근거에 없던 코멘트나 답의 ID 가 있어야 한다.
-- 제안은 판단이 승인해야 나간다. notes 에 반려된 이유가 있으면 고치거나 뺀다.
-- changed 가 있으면 이번 달에 다시 판정했더니 지난번과 달라진 것이다. 유저에게 질문으로 확인한다.
-- 더 볼 것이 없으면 next 를 "user" 로 해서 마무리한다."""
-COACH_TURN = ' "objection": {"issue_id": "I1", "reason": "이유 이름", "evidence": ["C9"]}, "next": "judge | user"'
+JUDGE_TURN = ' "approve": [1], "reject": [{"n": 2, "reason": "왜"}]'
+COACH_BATON = """- 판단(judged)을 바꿀 수 없다. 다음에 누가 할지 네가 고른다.
+  handoff_to_judge: 제안을 승인받을 때(승인되지 않은 제안은 나가지 않는다)와 판정이 원문과 달라 이의를 낼 때. 이의는 objection 으로 한 번만 내고,
+  판정의 근거에 없던 코멘트나 답의 ID 가 있어야 한다. 승인되면 더 고칠 것이 없을 때는 메시지까지 적고 send_if_approved 를 true 로 한다.
+  handoff_to_reader: 이유 이름이 원문과 다를 때. use 는 rereadable 에 있는 것만.
+  respond_to_user: 더 볼 것이 없을 때. 보내면 끝난다.
+- notes 에 반려된 이유가 있으면 고치거나 뺀다.
+- changed 가 있으면 이번 달에 다시 판정했더니 지난번과 달라진 것이다. 유저에게 질문으로 확인한다."""
+COACH_TURN = ' "objection": {"issue_id": "I1", "reason": "이유 이름", "evidence": ["C9"]}'
 
-JUDGE_REVIEW = f"{REVIEW_JUDGE}\n{JUDGE_BATON}\nJSON: {{{JUDGE_JSON},\n{JUDGE_TURN}}}"
-JUDGE_ONBOARD = f"{ONBOARD_JUDGE}\n{JUDGE_BATON}\nJSON: {{{ADOPT},\n{JUDGE_TURN}}}"
-COACH_REVIEW = f"{REVIEW_COACH}\n{COACH_BATON}\nJSON: {{{COACH_JSON},\n{COACH_TURN}}}"
-COACH_ONBOARD = f"{ONBOARD_COACH}\n{COACH_BATON}\nJSON: {{{ONBOARD_JSON},\n{COACH_TURN}}}"
-FINAL = "마지막 차례다. 지금 판정과 승인된 제안만으로 마무리한다. 다른 사람에게 넘기지 않는다."
+JUDGE_REVIEW = f"{REVIEW_JUDGE}\n{JUDGE_BATON}\n도구의 인자: {{{JUDGE_JSON},\n{JUDGE_TURN}}}"
+JUDGE_ONBOARD = f"{ONBOARD_JUDGE}\n{JUDGE_BATON}\n도구의 인자: {{{ADOPT}}}"
+COACH_REVIEW = f"{REVIEW_COACH}\n{COACH_BATON}\n도구의 인자: {{{COACH_JSON},\n{COACH_TURN}}}"
+COACH_ONBOARD = f"{ONBOARD_COACH}\n- 다 썼으면 respond_to_user 로 보낸다.\n도구의 인자: {{{ONBOARD_JSON}}}"
+FINAL = "마지막 차례다. 지금 판정과 승인된 제안만으로 respond_to_user 를 불러 마무리한다."
+ALL_ARGS = "도구의 인자 전체를"
 
 
-def system(role: str, own_states: bool = False) -> str:
-    return f"{ROLES[role]}\n{COMMON.replace(RULE_6, OWN_RULE_6) if own_states else COMMON}"
+def system(role: str, own_states: bool = False, baton: bool = False) -> str:
+    """baton: 차례를 도구로 끝내는 멀티의 세 에이전트."""
+    rules = COMMON.replace(RULE_6, OWN_RULE_6) if own_states else COMMON
+    return f"{ROLES[role]}\n{rules.replace(RULE_7, TURN_RULE_7) if baton else rules}"
 
 
 def task(name: str, how: str, data: dict) -> str:
@@ -144,5 +156,5 @@ def task(name: str, how: str, data: dict) -> str:
     return f"[일] {name}\n{how}\n[자료]\n{json.dumps(data, ensure_ascii=False, default=str)}"
 
 
-def fix(problems: list[str]) -> str:
-    return "[되돌림] 아래 문제를 고쳐 같은 형식의 JSON 전체를 다시 낸다.\n- " + "\n- ".join(problems)
+def fix(problems: list[str], what: str = "같은 형식의 JSON 전체를") -> str:
+    return f"[되돌림] 아래 문제를 고쳐 {what} 다시 낸다.\n- " + "\n- ".join(problems)

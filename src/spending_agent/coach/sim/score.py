@@ -431,7 +431,7 @@ class Scorer:
         roles: Counter = Counter()
         for x in m:
             roles.update(x.get("by_role") or {})
-        batons = {k: sum(x.get(k) or 0 for x in m) for k in ("turns", "objections", "rereads", "forced")}
+        batons = {k: sum(x.get(k) or 0 for x in m) for k in ("turns", "objections", "rereads", "forced", "handoffs", "chosen", "blocked")}
         return {**out, "seconds": round(out["seconds"], 1), "by_role": dict(roles), **(batons if any("turns" in x for x in m) else {})}
 
     # ============================================================ 조건 ①: 스스로 정한 상태

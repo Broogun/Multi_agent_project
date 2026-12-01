@@ -147,7 +147,7 @@ def main(argv: list[str] | None = None) -> None:
         if r["achievement"]:
             print(f"      달성 {r['achievement']['calc']}")
         if r["meta"].get("batons"):
-            print("      바통 " + " → ".join(f"{b['who']}({b['why']})" for b in r["meta"]["batons"]))
+            print("      바통 " + " → ".join(f"{b['who']}({b['why']}{'' if b['by'] == 'agent' else ', 코드'})" for b in r["meta"]["batons"]))
         if r["meta"].get("calls"):
             print(f"      호출 {r['meta']['calls']}번 {r['meta']['by_role']}, 되돌림 {r['meta'].get('gate')}")
 

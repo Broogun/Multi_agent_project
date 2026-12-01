@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from spending_agent.baseline.llm import OpenAIResponses, ToolCall
-from spending_agent.coach.brains.loop import MAX_STEPS, NO_MORE, ONLY_JSON, Meter, Tool, talk
+from spending_agent.coach.brains.loop import MAX_STEPS, NO_MORE, ONLY_JSON, Meter, Move, Tool, talk, turn
 from spending_agent.coach.claude import AnthropicMessages
 from spending_agent.coach.gpt import GPT
 from spending_agent.coach.provider import Guard, ProviderStop
@@ -235,7 +235,9 @@ class Puppet(Client):
         if kw.get("tools") and not asked and not kw.get("tool_choice"):
             return reply(thinking(f"s{self.n}"), use(self.n, "goal_plan", amount=1_000_000, deadline="2027-06-30"), stop="tool_use", cache_creation_input_tokens=90)
         t = [{"role": "user", "text": b["text"]} for m in kw["messages"] for b in m["content"] if m["role"] == "user" and b["type"] == "text"]
-        return reply(thinking(f"s{self.n}"), text(stub.policy(system, t, []).text), cache_read_input_tokens=90)
+        got = stub.policy(system, t, [])                              # 멀티는 차례를 도구로 끝낸다
+        said = [use(self.n, got.calls[0].name, **got.calls[0].args)] if got.calls else [text(got.text)]
+        return reply(thinking(f"s{self.n}"), *said, stop="tool_use" if got.calls else "end_turn", cache_read_input_tokens=90)
 
 
 @pytest.mark.parametrize("cond", list(compare.CONDITIONS))
@@ -414,3 +416,26 @@ def test_real_openai_sdk_reads_the_shape():
     s = GPT("gpt-x", "high", client=client).step("규칙", [{"role": "user", "text": "일"}], [])
     assert s.text == "{}" and s.usage == {"input_tokens": 100, "output_tokens": 10, "cache_read": 60, "reasoning": 8} and got[0]["reasoning"] == {"effort": "high"}
 
+
+
+def test_handoff_tool_goes_out_without_strict_and_comes_back():
+    """이동 도구는 빈 칸이 있는 인자라 형식 강제(strict)를 끄고 보낸다. 켜지면 안이 비어 온다."""
+    openai, httpx = pytest.importorskip("openai"), pytest.importorskip("httpx")
+    got = []
+
+    def handler(request):
+        got.append(json.loads(request.content))
+        return httpx.Response(200, json={
+            "id": "resp_1", "object": "response", "created_at": 1, "model": "gpt-x", "status": "completed", "parallel_tool_calls": True, "tool_choice": "auto",
+            "tools": [], "error": None, "incomplete_details": None, "instructions": None, "metadata": {},
+            "output": [{"type": "reasoning", "id": "rs_1", "summary": []},
+                       {"type": "function_call", "id": "f_1", "call_id": "c_1", "name": "handoff_to_coach", "status": "completed",
+                        "arguments": json.dumps({"reason": "판정했다", "confirm": ["I1"], "verdicts": [{"issue_id": "I1"}]}, ensure_ascii=False)}],
+            "usage": {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2, "input_tokens_details": {"cached_tokens": 0},
+                      "output_tokens_details": {"reasoning_tokens": 0}}})
+    client = openai.OpenAI(api_key="test", max_retries=0, http_client=httpx.Client(transport=httpx.MockTransport(handler)))
+    go = Move("handoff_to_coach", "d", {"type": "object", "properties": {"reason": {"type": "string"}}, "required": ["reason"]}, lambda a: None)
+    look = Tool("use_detail", "d", {"type": "object"}, lambda a: {})
+    assert turn(GPT("gpt-x", "high", client=client), "judge", "규칙", [{"role": "user", "text": "일"}], [look], [go], Meter(), []) == (
+        "handoff_to_coach", {"reason": "판정했다", "confirm": ["I1"], "verdicts": [{"issue_id": "I1"}]})
+    assert [(t["type"], t["name"], t.get("strict")) for t in got[0]["tools"]] == [("function", "use_detail", None), ("function", "handoff_to_coach", False)]

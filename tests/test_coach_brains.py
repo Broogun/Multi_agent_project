@@ -11,7 +11,7 @@ import pytest
 
 from spending_agent.baseline.llm import ScriptedLLM, Step, ToolCall
 from spending_agent.coach.brains import Draft, EmptyBrain, gates, prompts, sight, toolbox
-from spending_agent.coach.brains.loop import MAX_STEPS, Meter, Tool, parse_json, talk
+from spending_agent.coach.brains.loop import MAX_BLOCKED, MAX_STEPS, Meter, Move, Tool, parse_json, talk, turn
 from spending_agent.coach.brains.multi import MultiBrain
 from spending_agent.coach.brains.single import SingleBrain
 from spending_agent.coach.engine import NullEngine
@@ -509,9 +509,15 @@ def texts_of(llm, role):
     return "\n".join(out)
 
 
+def looks(tools):
+    """자료 도구만 (차례를 끝내는 도구는 빼고)."""
+    return [t for t in tools if not t["name"].startswith(("handoff_to_", "respond_to_"))]
+
+
 def nosy(system, transcript, tools):
-    """쓸 수 있는 도구를 모두 한 번씩 부른 뒤 stub 처럼 답한다. 유저 이해는 원문을 옮기지 않고 이름으로 다듬는다."""
+    """쓸 수 있는 자료 도구를 모두 한 번씩 부른 뒤 stub 처럼 답한다. 유저 이해는 원문을 옮기지 않고 이름으로 다듬는다."""
     name, d, _ = stub.read_task(transcript)
+    tools = looks(tools)
     if tools and not any(t["role"] == "tool" for t in transcript):
         args = {"use": "배달", "issue_id": "I1", "target": "배달", "action": "줄이기", "per_week": 1, "amount": 1_000_000,
                 "deadline": "2027-04-30", "weeks": 8}
@@ -520,8 +526,7 @@ def nosy(system, transcript, tools):
         return Step(text=json.dumps({"groups": [{"use": u["use"], "n": 1 if u["intents"] else None, "name": "귀찮음",
                                                  "comment_ids": [c["comment_id"] for c in u["comments"]]} for u in d["uses"]], "contexts": []}))
     if stub.role_of(system) == "reader" and "new_answers" in d:
-        return Step(text=json.dumps({"contexts": [{"text": "배달: 귀찮음", "start": d["today"], "end": None, "ref": a["question_id"]}
-                                                  for a in d["new_answers"]]}, ensure_ascii=False))
+        return stub.move("judge", {"contexts": [{"text": "배달: 귀찮음", "start": d["today"], "end": None, "ref": a["question_id"]} for a in d["new_answers"]]})
     return stub.policy(system, transcript, tools)
 
 
@@ -752,10 +757,11 @@ class Roles:
         role = stub.role_of(system)
         name, d, fixes = stub.read_task(transcript)
         if name in ("코멘트 읽기", "질문 만들기", "확인 문장 만들기") or d.get("kind") == "onboarding":
+            got = stub.policy(system, transcript, tools)
             if d.get("kind") == "onboarding" and role in ("single", "judge"):
-                out = json.loads(stub.policy(system, transcript, tools).text)
-                return say(**{**out, "adopt": [{"candidate_id": "K1"}, {"candidate_id": "K2"}]})
-            return stub.policy(system, transcript, tools)
+                two = {"adopt": [{"candidate_id": "K1"}, {"candidate_id": "K2"}]}
+                return stub.move("coach", two) if role == "judge" else say(**{**json.loads(got.text), **two})
+            return got
         self.asked.append((role, d, fixes))
         x = self.q.get(role, [])
         return (x.pop(0) if len(x) else stub.policy(system, transcript, tools))
@@ -793,14 +799,14 @@ def test_one_bad_proposal_does_not_throw_away_the_verdicts():
     """되돌려도 제안 하나가 틀리면 그것만 빼고 판정과 나머지를 낸다 (N1 점검에서 나온 문제)."""
     good, bad = prop(), prop(target="배달 · 없는 이유", text="없는 이유를 줄여요")
     for message, kept in (("이번 주예요.", True), ("배달 · 없는 이유를 줄여 보세요.", False)):
-        roles = Roles(single=[coach(good, bad, message=message, verdicts=[V1], confirm=["I1"])] * 2)
+        roles = Roles(single=[whole(proposals=[good, bad], message=message, verdicts=[V1], confirm=["I1"])] * 2)
         r = with_roles(roles, SingleBrain).weekly(SUN)
         assert not r["meta"].get("safe") and r["verdicts"] and [p["target"] for p in r["proposals"]] == ["배달"]
         assert r["meta"]["trimmed"][0] == "배달 · 없는 이유 줄이기" and (r["message"] == message) == kept               # 뺀 제안을 말하는 글은 바꾼다
-    roles = Roles(single=[coach(good, message="한 달 87,654원 줄어요", verdicts=[V1], confirm=["I1"])] * 2)
+    roles = Roles(single=[whole(proposals=[good], message="한 달 87,654원 줄어요", verdicts=[V1], confirm=["I1"])] * 2)
     r = with_roles(roles, SingleBrain).weekly(SUN)
     assert r["message"] == gates.SAFE_MESSAGE and r["verdicts"] and r["meta"]["trimmed"] == ["메시지"] and r["proposals"]
-    roles = Roles(single=[coach(good, message="m", verdicts=[V1], confirm=["I1", "I99"])] * 2)                      # 쟁점까지 틀리면 모두 버린다
+    roles = Roles(single=[whole(proposals=[good], message="m", verdicts=[V1], confirm=["I1", "I99"])] * 2)                      # 쟁점까지 틀리면 모두 버린다
     r = with_roles(roles, SingleBrain).weekly(SUN)
     assert r["meta"]["safe"] and not r["verdicts"] and not r["proposals"]
 
@@ -847,12 +853,24 @@ def test_label_batches_share_reason_names():
 V1 = {"issue_id": "I1", "reason": "귀찮아서", "verdict": "인정 안 함", "evidence": ["C1"]}
 
 
-def judge(**kw):
-    return say(**{"adopt": [], "confirm": ["I1"], "close": [], "verdicts": [V1], "approve": [], "reject": [], "next": "coach", **kw})
+def judge(to="coach", **kw):
+    return stub.move(to, {"adopt": [], "confirm": ["I1"], "close": [], "verdicts": [V1], "approve": [], "reject": [], **kw})
 
 
-def coach(*props, **kw):
-    return say(**{"proposals": list(props), "questions": [], "addressed": [], "message": "이번 주예요.", "next": "user", **kw})
+def coach(*props, to=None, **kw):
+    """제안이 있으면 판단에게, 없으면 유저에게 (따로 적지 않으면). 승인되면 그대로 보내라고 맡긴다."""
+    to = to or ("judge" if props else "user")
+    more = {"send_if_approved": True} if to == "judge" else {}
+    return stub.move(to, {"proposals": list(props), "questions": [], "addressed": [], "message": "이번 주예요.", **more, **kw})
+
+
+def read(to="judge", **kw):
+    return stub.move(to, {"contexts": [], "labels": [], **kw})
+
+
+def whole(**kw):
+    """싱글: 판정·제안·글을 한 번에."""
+    return say(**{"proposals": [], "questions": [], "addressed": [], "message": "이번 주예요.", **kw})
 
 
 def path(r):
@@ -862,7 +880,9 @@ def path(r):
 def test_approved_proposal_goes_out_without_another_turn():
     roles = Roles(judge=[judge(), judge(approve=[1])], coach=[coach(prop())])
     r = with_roles(roles).weekly(SUN)
-    assert path(r) == [("judge", "coach"), ("coach", "judge"), ("judge", "user")]
+    assert path(r) == [("judge", "coach"), ("coach", "judge"), ("judge", "coach"), ("coach", "user")]
+    assert [b["by"] for b in r["meta"]["batons"]] == ["agent"] * 4 and r["meta"]["turns"] == 3             # 맡긴 글이라 코치를 다시 부르지 않는다
+    assert r["meta"]["by_role"] == {"reader": 1, "judge": 2, "coach": 1} and (r["meta"]["handoffs"], r["meta"]["chosen"]) == (4, 4)
     assert [p["target"] for p in r["proposals"]] == ["배달"] and r["verdicts"][0]["verdict"] == "인정 안 함"
     proposed = roles.asked[2][1]["proposed"][0]
     assert proposed["n"] == 1 and proposed["effect"]["monthly"] and "text" not in proposed        # 문장은 판단에게 가지 않는다
@@ -872,7 +892,7 @@ def test_rejected_proposal_is_fixed_by_the_coach():
     half = prop(strength={"per_week": 0.5})
     roles = Roles(judge=[judge(), judge(reject=[{"n": 1, "reason": "너무 세다"}]), judge(approve=[1])], coach=[coach(prop()), coach(half)])
     r = with_roles(roles).weekly(SUN)
-    assert path(r) == [("judge", "coach"), ("coach", "judge"), ("judge", "coach"), ("coach", "judge"), ("judge", "user")]
+    assert path(r) == [("judge", "coach"), ("coach", "judge")] * 2 + [("judge", "coach"), ("coach", "user")]
     assert [p["strength"] for p in r["proposals"]] == [{"per_week": 0.5}]
     assert any("너무 세다" in n for n in roles.asked[3][1]["notes"])
 
@@ -887,14 +907,209 @@ def test_silence_is_not_approval_and_unapproved_never_goes_out():
 
 
 def test_coach_cannot_skip_the_judge():
-    """코치가 바로 끝내려 해도 제안이 있으면 판단을 거친다."""
-    roles = Roles(judge=[judge(), judge(approve=[1])], coach=[coach(prop(), next="user")])
-    assert ("coach", "judge") in path(with_roles(roles).weekly(SUN))
+    """코치가 바로 끝내려 해도 승인 안 된 제안이 있으면 막히고, 이유를 보고 코치가 다시 고른다."""
+    roles = Roles(judge=[judge(), judge(approve=[1])], coach=[coach(prop(), to="user"), coach(prop())])
+    r = with_roles(roles).weekly(SUN)
+    assert path(r) == [("judge", "coach"), ("coach", "judge"), ("judge", "coach"), ("coach", "user")] and [p["target"] for p in r["proposals"]] == ["배달"]
+    assert r["meta"]["blocked"] == 1 and r["meta"]["chosen"] == 4
+    told = [t["output"] for x in roles.llm.inputs for t in x["transcript"] if t["role"] == "tool"]
+    assert "승인되지 않은 제안이 있다: 배달" in told[0]
+    dropped = Roles(judge=[judge()], coach=[coach(prop(), to="user"), coach()])                             # 빼는 쪽을 골라도 된다
+    r = with_roles(dropped).weekly(SUN)
+    assert path(r) == [("judge", "coach"), ("coach", "user")] and r["proposals"] == []
+    stubborn = Roles(judge=[judge(), judge(approve=[1])], coach=[coach(prop(), to="user")] * 2)              # 끝내 못 고르면 코드가 판단에게 보낸다
+    r = with_roles(stubborn).weekly(SUN)
+    assert path(r)[:2] == [("judge", "coach"), ("coach", "judge")] and r["meta"]["batons"][1]["by"] == "code"
+
+
+def test_who_is_next_is_what_the_agent_picked():
+    """같은 처지에서 다른 것을 고르면 다른 데로 간다 (코드가 순서를 정하지 않는다)."""
+    ways = {"coach": [("judge", "coach"), ("coach", "user")], "reader": [("judge", "reader"), ("reader", "judge"), ("judge", "coach"), ("coach", "user")]}
+    for to, want in ways.items():
+        r = with_roles(Roles(judge=[judge(to, use="배달"), judge()], coach=[coach()], reader=[read()])).weekly(SUN)
+        assert path(r) == want and r["meta"]["chosen"] == r["meta"]["handoffs"] == len(want)
+    r = with_roles(Roles(judge=[judge(), judge()], coach=[coach(to="reader", use="배달"), coach()], reader=[read("coach")])).weekly(SUN)
+    assert path(r) == [("judge", "coach"), ("coach", "reader"), ("reader", "coach"), ("coach", "user")]      # 고칠 것이 없으면 코치에게 돌려준다
+    fix = {"labels": [{"comment_id": "C1", "reason": "야근"}]}
+    roles = Roles(judge=[judge(), judge()], coach=[coach(to="reader", use="배달"), coach()], reader=[read("coach", **fix), read(**fix)])
+    r = with_roles(roles).weekly(SUN)                                               # 이유를 고쳤으면 판단을 건너뛸 수 없다
+    assert path(r) == [("judge", "coach"), ("coach", "reader"), ("reader", "judge"), ("judge", "coach"), ("coach", "user")] and r["meta"]["blocked"] == 1
+    assert roles.asked[-1][1]["reread_done"][0]["use"] == "배달"
+
+
+def test_each_agent_has_its_own_moves():
+    tools: dict = {}
+    roles = Roles(judge=[judge(), judge(approve=[1])], coach=[coach(prop())], reader=[])
+    with_roles(roles).weekly(SUN)
+    for x in roles.llm.inputs:
+        if "[일] weekly" in x["transcript"][0]["text"]:
+            tools.setdefault(stub.role_of(x["system"]), {t for t in x["tools"] if not looks([{"name": t}])})
+    assert tools["judge"] == {"handoff_to_coach", "handoff_to_reader"}                                       # 유저에게 말하는 도구가 없다
+    assert tools["coach"] == {"handoff_to_judge", "handoff_to_reader", "respond_to_user"}
+    for x in roles.llm.inputs:
+        if "[일] weekly" in x["transcript"][0]["text"]:
+            assert prompts.TURN_RULE_7 in x["system"] and "답은 JSON 하나만" not in x["system"]
+    single = Roles()
+    with_roles(single, SingleBrain).weekly(SUN)
+    assert all(looks([{"name": t}]) for x in single.llm.inputs for t in x["tools"])                # 싱글은 넘길 상대가 없다
+
+
+def test_the_note_on_the_baton_does_not_cross_the_wall():
+    """넘기며 적은 글은 코치만 받는다. 판단이나 유저 이해가 받으면 유저의 말·금액이 돌아서 들어간다."""
+    for blind in (True, False):
+        roles = Roles(judge=[judge("reader", use="배달", reason="금액 20,000원이 이상하다"), judge(reason="판정했다")],
+                      coach=[coach(prop(), reason=f"{SECRET} 불쌍하다")], reader=[read()])
+        r = with_roles(roles, blind=blind).weekly(SUN)
+        got = [(role, d["handoff"]) for role, d, _ in roles.asked if "handoff" in d][:4]
+        assert [(role, h["from"]) for role, h in got] == [("reader", "judge"), ("judge", "reader"), ("coach", "judge"), ("judge", "coach")]
+        assert got[2][1]["reason"] == "판정했다"
+        assert ["reason" in h for _, h in got] == ([False, False, True, False] if blind else [True] * 4)
+        assert [b.get("reason") for b in r["meta"]["batons"]][:2] == ["금액 20,000원이 이상하다", "정해진 순서"]     # 기록에는 남는다
+
+
+def test_agent_that_does_not_move_is_moved_by_code():
+    """도구로 끝내지 않으면 한 번 다시 시키고, 그래도 안 되면 글로 낸 것을 살려 코드가 넘긴다."""
+    plain = say(adopt=[], confirm=["I1"], close=[], verdicts=[V1])
+    r = with_roles(Roles(judge=[plain, plain], coach=[say(message="글만 냈어요")] * 2)).weekly(SUN)
+    assert path(r) == [("judge", "coach"), ("coach", "user")] and [b["by"] for b in r["meta"]["batons"]] == ["code", "code"]
+    assert r["message"] == "글만 냈어요" and r["verdicts"][0]["verdict"] == "인정 안 함" and r["meta"]["chosen"] == 0
+    r = with_roles(Roles(judge=[plain, judge()], coach=[coach()])).weekly(SUN)
+    assert r["meta"]["chosen"] == 2
+    idle = Roles(judge=[judge()], coach=[coach(to="judge"), coach()])                                        # 물을 것도 없이 판단에게 넘기지 못한다
+    r = with_roles(idle).weekly(SUN)
+    assert path(r) == [("judge", "coach"), ("coach", "user")] and r["meta"]["blocked"] == 1
+
+
+def test_rejected_proposal_cannot_be_handed_in_again():
+    """반려된 것을 그대로 내면 막히고, 빼거나 바꿔야 한다."""
+    no = judge(reject=[{"n": 1, "reason": "너무 세다"}])
+    for to in ("user", "judge"):
+        roles = Roles(judge=[judge(), no], coach=[coach(prop()), coach(prop(), to=to), coach()])
+        r = with_roles(roles).weekly(SUN)
+        assert r["proposals"] == [] and r["meta"]["blocked"] == 1 and path(r)[-1] == ("coach", "user") and r["meta"]["turns"] == 4
+        told = [t["output"] for x in roles.llm.inputs for t in x["transcript"] if t["role"] == "tool"]
+        assert "반려된 제안을 그대로 냈다: 배달 줄이기" in told[0]
+    new = prop(strength={"per_week": 0.5})                                          # 끝내 못 빼면 코드가 빼고, 새 제안은 판단에게 간다
+    roles = Roles(judge=[judge(), no, judge(approve=[1])], coach=[coach(prop()), coach(prop(), new, to="user"), coach(prop(), new, to="user"),
+                                                                stub.move("user", {"message": "다시 썼어요"})])
+    r = with_roles(roles).weekly(SUN)
+    assert [p["strength"] for p in r["proposals"]] == [{"per_week": 0.5}] and r["message"] == "다시 썼어요" and r["meta"]["blocked"] == 2
+
+
+def test_judge_may_change_its_mind_while_choosing_where_to_go():
+    """막혀서 다시 고르는 사이에 승인을 뒤집으면 나중 것이 맞다."""
+    wrong = {"use": "없는 용도"}
+    back = judge("reader", approve=[1], **wrong)
+    r = with_roles(Roles(judge=[judge(), back, judge(reject=[{"n": 1, "reason": "다시 보니 세다"}])], coach=[coach(prop()), coach()])).weekly(SUN)
+    assert r["proposals"] == [] and path(r)[-1] == ("coach", "user")
+    last = Roles(judge=[judge(), judge("reader", approve=[1], **wrong), judge(reject=[{"n": 1, "reason": "세다"}])], coach=[coach(prop()), coach(prop(), to="user")])
+    r = with_roles(last, max_turns=4).weekly(SUN)                                   # 한도라 코치가 그대로 내도 나가지 않는다
+    assert r["meta"]["forced"] and r["proposals"] == []
+    back = judge("reader", reject=[{"n": 1, "reason": "세다"}], **wrong)
+    r = with_roles(Roles(judge=[judge(), back, judge(approve=[1])], coach=[coach(prop())])).weekly(SUN)
+    assert [p["target"] for p in r["proposals"]] == ["배달"] and r["meta"]["by_role"]["coach"] == 1
+
+
+def test_reader_answers_the_one_who_asked():
+    """판단이 부탁한 다시 읽기는 판단에게만 돌아간다 (판단을 건너뛰지 않게)."""
+    roles = Roles(judge=[judge("reader", use="배달"), judge()], coach=[coach()], reader=[read("coach"), read()])
+    r = with_roles(roles).weekly(SUN)
+    assert path(r)[1] == ("reader", "judge") and r["meta"]["blocked"] == 1
+    asked = [x["tools"] for x in roles.llm.inputs if "[일] 말 다시 읽기" in x["transcript"][0]["text"]]
+    assert asked[0] == ["comments", "handoff_to_judge"]
+
+
+def test_entrusted_message_is_not_sent_again_after_the_gate():
+    """맡긴 글이 게이트에 걸리면 그대로 다시 보내지 않고 코치가 고친다."""
+    roles = Roles(judge=[judge(), judge(approve=[1])], coach=[coach(prop(), message="핑계예요"), coach(prop(), to="user", message="고쳤어요")])
+    r = with_roles(roles).weekly(SUN)
+    assert r["message"] == "고쳤어요" and [p["target"] for p in r["proposals"]] == ["배달"] and not r["meta"].get("trimmed")
+
+
+def test_a_new_draft_is_entrusted_anew():
+    """판정이 바뀐 뒤 코치가 다시 써서 맡겼으면, 그 뒤로 안 바뀐 한 그대로 나간다."""
+    softer = {**V1, "verdict": "보류"}
+    half = prop(strength={"per_week": 0.5})
+    roles = Roles(judge=[judge(), judge(verdicts=[softer], reject=[{"n": 1, "reason": "세다"}]), judge(verdicts=[softer], approve=[1])],
+                  coach=[coach(prop()), coach(half)])
+    r = with_roles(roles).weekly(SUN)
+    assert [p["strength"] for p in r["proposals"]] == [{"per_week": 0.5}] and r["meta"]["by_role"]["coach"] == 2
+
+
+def test_handing_over_without_a_message_does_not_send_an_empty_one():
+    roles = Roles(judge=[judge(), judge(approve=[1])], coach=[coach(prop(), message=" "), coach(prop(), to="user")])
+    r = with_roles(roles).weekly(SUN)
+    assert r["message"] == "이번 주예요." and r["meta"]["by_role"]["coach"] == 2 and r["meta"]["gate"] == []
+
+
+def test_verdict_changed_after_the_draft_goes_back_to_the_coach():
+    """승인됐어도 그 사이 판정이 바뀌었으면 코치가 다시 본다."""
+    roles = Roles(judge=[judge(), judge(approve=[1], verdicts=[{**V1, "verdict": "보류"}])], coach=[coach(prop()), coach(prop(), to="user", message="다시 썼어요")])
+    r = with_roles(roles).weekly(SUN)
+    assert r["message"] == "다시 썼어요" and "판단이 판정을 고쳤다" in roles.asked[-1][1]["notes"]
+
+
+def test_the_graph_is_the_swarm():
+    """LangGraph 그래프에 고정 순서가 없다: 세 에이전트가 서로 넘길 수 있고 유저에게 가는 길은 코치에만 있다."""
+    g = MultiBrain(stub.stub_llm(), RuleEngine()).graph.get_graph()
+    edges = {(e.source, e.target) for e in g.edges}
+    agents = {"reader", "judge", "coach"}
+    assert {(a, b) for a in agents for b in agents if a != b} <= edges and {a for a, b in edges if b == "__end__"} == {"coach"}
+
+
+def test_the_graph_does_not_trace_to_langsmith(monkeypatch):
+    """LANGSMITH_TRACING 이 켜져 있어도 그래프 안에서는 꺼진다 (유저 자료가 밖으로 나가지 않게)."""
+    from langsmith.utils import get_env_var, tracing_is_enabled
+    monkeypatch.setenv("LANGSMITH_TRACING", "true")
+    get_env_var.cache_clear()
+    assert tracing_is_enabled()
+    on: list = []
+
+    def policy(system, transcript, tools):
+        if "[일] weekly" in transcript[0]["text"]:
+            on.append(bool(tracing_is_enabled()))
+        return stub.policy(system, transcript, tools)
+    sv = start(MultiBrain(ScriptedLLM(policy), RuleEngine()))
+    live_week(sv)
+    sv.weekly(SUN)
+    get_env_var.cache_clear()
+    assert on and not any(on)
+
+
+def test_a_stop_inside_the_graph_comes_out_as_it_is():
+    """예산이 끝나면 그래프 안에서 난 오류가 그대로 올라와 실행이 멈춘다."""
+    from spending_agent.coach.sim import llms
+
+    def broke(system, transcript, tools):
+        if stub.role_of(system) == "judge" and "[일] weekly" in transcript[0]["text"]:
+            raise llms.BudgetExceeded("예산")
+        return stub.policy(system, transcript, tools)
+    sv = start(MultiBrain(ScriptedLLM(broke), RuleEngine()))
+    live_week(sv)
+    with pytest.raises(llms.BudgetExceeded):
+        sv.weekly(SUN)
+
+
+def test_turn_ends_with_a_move():
+    took, calls = [], lambda *names: Step(calls=[ToolCall(str(n), x, {"x": n}) for n, x in enumerate(names)])
+    go = Move("handoff_to_b", "", {}, lambda a: took.append(a) or ("막힘" if len(took) < 2 else None))
+    m, seen = Meter(), []
+    assert go.spec()["strict"] is False and "strict" not in ECHO.spec()              # 빈 칸이 있는 인자라 형식을 강제하지 않는다
+    assert turn(scripted(calls("echo", "handoff_to_b"), calls("handoff_to_b")), "r", "s", [], [ECHO], [go], m, seen) == ("handoff_to_b", {"x": 0})
+    assert seen == ['{"got": 1}'] and m.blocked == 1 and m.tools == 1 and len(took) == 2
+    never = Move("handoff_to_b", "", {}, lambda a: "막힘")
+    llm = scripted(*[calls("handoff_to_b")] * 9)
+    assert turn(llm, "r", "s", [], [], [never], Meter(), []) == (None, {}) and len(llm.inputs) == MAX_BLOCKED
+    llm = ScriptedLLM(lambda s, t, tools: calls("echo"))                             # 자료 도구만 부르면 한도에서 끝난다
+    t: list = []
+    assert turn(llm, "r", "s", t, [ECHO], [go], Meter(), []) == (None, {}) and len(llm.inputs) == MAX_STEPS + 1
+    assert all(x["tools"] == ["echo", "handoff_to_b"] for x in llm.inputs) and "더 쓸 수 없다" in t[-1]["output"]
+    assert turn(scripted(Step(text='{"a": 1}'), Step(text="음")), "r", "s", [], [], [go], Meter(), []) == (None, {"a": 1})
 
 
 def test_rewording_keeps_the_approval_but_a_new_strength_does_not():
     roles = Roles(judge=[judge(), judge(approve=[1], reject=[{"n": 2, "reason": "겹친다"}])],
-                  coach=[coach(prop(), prop(action="끊기", strength={})), coach(prop(text="한 번만 줄여 봐요"))])
+                  coach=[coach(prop(), prop(action="끊기", strength={})), coach(prop(text="한 번만 줄여 봐요"), to="user")])
     r = with_roles(roles).weekly(SUN)
     assert [p["text"] for p in r["proposals"]] == ["한 번만 줄여 봐요"] and path(r)[-1] == ("coach", "user")
     roles = Roles(judge=[judge(), judge(approve=[1], reject=[{"n": 2, "reason": "겹친다"}]), judge()],
@@ -925,7 +1140,7 @@ def test_coach_may_say_numbers_it_looked_up():
 def test_coach_may_say_the_effect_of_an_approved_proposal():
     roles = Roles(judge=[judge(), judge(approve=[1], reject=[{"n": 2, "reason": "겹친다"}])],
                   coach=[coach(prop(strength={"per_week": 0.9}), prop(action="끊기", strength={})),
-                         coach(prop(strength={"per_week": 0.9}), message="한 달 77,143원 줄어요")])
+                         coach(prop(strength={"per_week": 0.9}), to="user", message="한 달 77,143원 줄어요")])
     r = with_roles(roles).weekly(SUN)
     assert r["message"] == "한 달 77,143원 줄어요" and r["meta"]["gate"] == []
 
@@ -936,6 +1151,7 @@ def test_made_up_numbers_do_not_come_back_as_grounds(kind):
     talk_ = "한 달 87,654원 줄어요"
 
     def policy(system, transcript, tools):
+        tools = looks(tools)
         if tools and not any(t["role"] == "tool" for t in transcript) and stub.read_task(transcript)[1]["kind"] != "onboarding":
             return Step(calls=[ToolCall("1", t["name"], {"use": talk_, "issue_id": talk_, "target": talk_, "action": talk_, "amount": 87654,
                                                          "per_week": 87654, "deadline": "2027-04-30"}) for t in tools]
@@ -945,7 +1161,7 @@ def test_made_up_numbers_do_not_come_back_as_grounds(kind):
         return roles.policy(system, transcript, tools)
 
     roles = Roles(judge=[judge(close=[{"issue_id": "I2", "reason": "끝남"}], verdicts=[{**V1, "reason": talk_}])] * 4, coach=[coach(message=talk_)] * 4,
-                  single=[coach(message=talk_)] * 4)
+                  single=[whole(message=talk_)] * 4)
     roles.llm = ScriptedLLM(policy)
     sv = with_roles(roles, kind)
     r = sv.weekly(SUN)
@@ -979,7 +1195,7 @@ def objection(*ids, issue="I1", text="억울하대요"):
 
 def test_objection_with_new_evidence_is_heard_once():
     roles = Roles(judge=[judge(), judge(verdicts=[{**V1, "verdict": "보류", "evidence": ["C1", "C2"]}]), judge()],
-                  coach=[coach(objection=objection("C2")), coach(objection=objection("C3"))])
+                  coach=[coach(to="judge", objection=objection("C2")), coach(to="judge", objection=objection("C3")), coach()])
     r = with_roles(roles).weekly(SUN)
     assert path(r) == [("judge", "coach"), ("coach", "judge"), ("judge", "coach"), ("coach", "user")] and r["meta"]["objections"] == 1
     got = roles.asked[2][1]["objection"]
@@ -991,14 +1207,14 @@ def test_objection_with_new_evidence_is_heard_once():
 
 @pytest.mark.parametrize("ids", [["C1"], [], ["H0"], ["C99"], "C2"])
 def test_objection_without_new_words_is_refused(ids):
-    roles = Roles(judge=[judge()], coach=[coach(objection={"issue_id": "I1", "reason": "그래도", "evidence": ids})])
+    roles = Roles(judge=[judge()], coach=[coach(to="judge", objection={"issue_id": "I1", "reason": "그래도", "evidence": ids}), coach()])
     r = with_roles(roles).weekly(SUN)
     assert path(r) == [("judge", "coach"), ("coach", "user")] and r["meta"]["objections"] == 0
 
 
 def test_judge_sends_the_reader_back_to_the_comments():
-    relabel = say(contexts=[], labels=[{"comment_id": "C1", "reason": "야근"}, {"comment_id": "C99", "reason": "x"}])
-    roles = Roles(judge=[judge(next="reader", reread={"use": "배달"}), judge()], reader=[relabel], coach=[coach()])
+    relabel = read(labels=[{"comment_id": "C1", "reason": "야근"}, {"comment_id": "C99", "reason": "x"}])
+    roles = Roles(judge=[judge("reader", use="배달"), judge()], reader=[relabel], coach=[coach()])
     sv = with_roles(roles)
     r = sv.weekly(SUN)
     assert path(r) == [("judge", "reader"), ("reader", "judge"), ("judge", "coach"), ("coach", "user")] and r["meta"]["rereads"] == 1
@@ -1017,29 +1233,30 @@ def talkative(roles):
 
 
 def test_rereading_has_a_limit():
-    roles = Roles(judge=[judge(next="reader", reread={"use": u}) for u in ("배달", "카페", "식사")] + [judge()], coach=[coach()])
+    roles = Roles(judge=[judge("reader", use=u) for u in ("배달", "카페", "식사")] + [judge()], coach=[coach()])
     r = talkative(roles).weekly(SUN)
     assert r["meta"]["rereads"] == 2 and path(r)[-2:] == [("judge", "coach"), ("coach", "user")]
-    assert [x[1]["rereadable"] for x in roles.asked if x[0] == "judge"] == [["배달", "식사", "카페"], ["식사", "카페"], ["식사"]]
+    assert [x[1]["rereadable"] for x in roles.asked if x[0] == "judge"] == [["배달", "식사", "카페"], ["식사", "카페"], ["식사"], ["식사"]]
+    assert r["meta"]["blocked"] == 1 and "handoff_to_reader" not in roles.llm.inputs[-2]["tools"]                # 한도를 넘으면 그 길이 없다
 
 
 @pytest.mark.parametrize("use", ["택시", "없는 용도", None, ["배달"]])
 def test_there_is_nothing_to_reread_without_comments(use):
-    r = with_roles(Roles(judge=[judge(next="reader", reread={"use": use})], coach=[coach()])).weekly(SUN)
+    r = with_roles(Roles(judge=[judge("reader", use=use), judge()], coach=[coach()])).weekly(SUN)
     assert r["meta"]["rereads"] == 0 and path(r) == [("judge", "coach"), ("coach", "user")]
 
 
 def test_the_same_use_is_reread_once():
-    again = judge(next="reader", reread={"use": "배달"})
-    r = with_roles(Roles(judge=[again, again], coach=[coach()])).weekly(SUN)
+    again = judge("reader", use="배달")
+    r = with_roles(Roles(judge=[again, again, judge()], coach=[coach()])).weekly(SUN)
     assert r["meta"]["rereads"] == 1 and path(r)[-2:] == [("judge", "coach"), ("coach", "user")]
 
 
 def test_one_context_per_word_of_the_user():
     """같은 말을 두 번 다듬으면 나중 것만 남는다."""
     c = lambda text, ref: {"text": text, "start": "2026-12-01", "end": None, "ref": ref}
-    roles = Roles(judge=[judge(next="reader", reread={"use": "배달"}), judge(next="reader", reread={"use": "카페"}), judge()],
-                  reader=[say(contexts=[c("배달: 야근", "C1"), c("배달: 귀찮음", "C2")], labels=[]), say(contexts=[c("배달: 잦은 야근", "C1")], labels=[])],
+    roles = Roles(judge=[judge("reader", use="배달"), judge("reader", use="카페"), judge()],
+                  reader=[read(contexts=[c("배달: 야근", "C1"), c("배달: 귀찮음", "C2")]), read(contexts=[c("배달: 잦은 야근", "C1")])],
                   coach=[coach()])
     sv = talkative(roles)
     sv.weekly(SUN)
@@ -1053,7 +1270,7 @@ def test_turn_limit_forces_the_coach_to_finish():
     assert r["meta"]["forced"] and r["meta"]["turns"] == 5 and r["meta"]["batons"][-1]["why"] == "한도"
     assert r["proposals"] == [] and r["meta"]["dropped"] == ["배달 줄이기"]
     last = roles.llm.inputs[-1]
-    assert last["tools"] == [] and prompts.FINAL in last["transcript"][0]["text"]
+    assert last["tools"] == ["respond_to_user"] and prompts.FINAL in last["transcript"][0]["text"]
 
 
 def test_gate_sends_ledger_problems_to_the_judge_and_text_problems_to_the_coach():
@@ -1081,15 +1298,13 @@ def test_multi_falls_back_to_the_safe_message():
 
 def test_new_answer_starts_with_the_reader():
     q = {"target": "택시", "text": "택시는 왜 타셨어요?", "options": []}
-    read = say(contexts=[{"text": "택시: 피곤함", "start": "2026-12-06", "end": None, "ref": "Q12"},
-                         {"text": "근거 없음", "start": "2026-12-06", "end": None, "ref": "Q99"}], labels=[])
-    roles = Roles(judge=[judge(), judge()], coach=[coach(questions=[q]), coach()], reader=[read])
+    neat = read(contexts=[{"text": "택시: 피곤함", "start": "2026-12-06", "end": None, "ref": "Q12"},
+                          {"text": "근거 없음", "start": "2026-12-06", "end": None, "ref": "Q99"}])
+    roles = Roles(judge=[judge(), judge()], coach=[coach(questions=[q]), coach()], reader=[neat])
     sv = with_roles(roles)
     asked = sv.weekly(SUN)["questions"][0]
     sv.answer(asked["question_id"], f"{SUN}T22:00:00", text=f"{SECRET} 너무 피곤해서")
-    read_back = json.loads(roles.q["reader"][0].text)
-    read_back["contexts"][0]["ref"] = asked["question_id"]
-    roles.q["reader"][0] = say(**read_back)
+    roles.q["reader"][0].calls[0].args["contexts"][0]["ref"] = asked["question_id"]
     r = sv.weekly(SUN2)
     assert path(r)[0] == ("reader", "judge")
     seen = next(d for role, d, _ in roles.asked[2:] if role == "judge")
