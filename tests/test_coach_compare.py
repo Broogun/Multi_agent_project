@@ -832,9 +832,27 @@ def test_jobs_spread_over_conditions_and_condition_4_is_n1_only():
 
 def test_conditions_are_what_the_plan_says():
     made = {c: f(stub.stub_llm()) for c, (_, f) in compare.CONDITIONS.items()}
-    assert [made[c].name for c in "1234"] == ["single-own", "single", "multi", "multi-open"]
+    assert [made[c].name for c in "12345"] == ["single-own", "single", "multi", "multi-open", "multi-fixed"]
     assert [getattr(made[c], "own_states", False) for c in "1234"] == [True, False, False, False]
     assert (made["3"].blind, made["4"].blind) == (True, False)
+
+
+def test_swarm_columns_and_routes_in_the_table():
+    """표에 바통을 보는 칸과 지나간 길이 나온다. 싱글은 빈칸이다."""
+    got = {c: compare.score(compare.one(c, "N1", stub.stub_llm(), until=dt.date(2026, 12, 13))) for c in "235"}
+    assert "baton" not in got["2"]
+    for c, by in (("3", True), ("5", False)):
+        b = got[c]["baton"]
+        assert b["chosen"] == {"n": 8 if by else 0, "of": 11} and b["handoffs"] == 11 and b["ways"] == len({p["path"] for p in b["paths"]}) == 2
+        assert [p["kind"] for p in b["paths"]] == ["onboarding", "weekly", "weekly"] and ("*" in b["paths"][1]["path"]) != by
+    assert got["3"]["baton"]["paths"][1]["path"] == "judge → coach → judge → coach → user"
+    scores = [{"cond": c, "persona": "N1", "n": 1, "score": s} for c, s in got.items()]
+    text = "\n".join(compare.table(scores))
+    row = lambda name: next(x for x in text.splitlines() if x.startswith(f"| {name} "))
+    assert [x.strip() for x in row("에이전트가 고른 바통").split("|")[3:6]] == ["-", "73% (8/11)", "0% (0/11)"]
+    lines = compare.routes(scores)
+    assert [x for x in lines if "번째**" in x] == ["\n**3 멀티 스웜 (정보 차단) · N1 1번째**\n", "\n**5 멀티 (순서 고정) · N1 1번째**\n"]
+    assert lines[1] == "- 2026-12-01 onboarding: reader → judge* → coach* → user*"                # 온보딩은 갈 길이 하나뿐이다
 
 
 @pytest.mark.parametrize("cond", list(compare.CONDITIONS))
@@ -845,6 +863,7 @@ def test_every_condition_runs_and_every_row_has_a_path(cond):
     json.dumps(s, ensure_ascii=False)
     have = {path for _, path, _ in compare.ROWS if S.pick(s, path)}
     maybe = {"impressions.weeks_to_fix", "planted_beliefs.weeks_to_fix"} | (set() if cond == "1" else {p for _, p, _ in compare.ROWS if p.startswith("own.")})
+    maybe |= {p for _, p, _ in compare.ROWS if p.startswith("baton.")} if cond in "12" else set()
     assert {path for _, path, _ in compare.ROWS} - maybe <= have
 
 

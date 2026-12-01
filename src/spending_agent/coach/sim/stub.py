@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 
-from ...baseline.llm import ScriptedLLM, Step
+from ...baseline.llm import ScriptedLLM, Step, ToolCall
 from ..engine.candidates import REPEAT
 
 ASK_MIN = 2                  # 같은 이유가 이만큼이면 인정하지 않는다 (규칙일 뿐이다)
@@ -127,19 +127,29 @@ def goal(d: dict) -> dict | None:
     return {"name": parts[0], "amount": int("".join(x for x in parts[1] if x.isdigit())), "deadline": parts[-1][:10]}
 
 
+def move(to: str, args: dict) -> Step:
+    """차례를 끝내는 도구 하나 (멀티)."""
+    say = to == "user"
+    return Step(calls=[ToolCall("m", "respond_to_user" if say else f"handoff_to_{to}", args if say else {"reason": "정해진 순서", **args})])
+
+
 def policy(system: str, transcript: list[dict], tools: list[dict]) -> Step:
     role, (name, d, _) = role_of(system), read_task(transcript)
+    to = None                                                        # 멀티가 고르는 다음 차례
     simple = {"코멘트 읽기": label, "질문 만들기": questions, "확인 문장 만들기": statements}.get(name)
     if simple:
         out = simple(d)
     elif role == "reader":
         out = {"contexts": [{"text": f"{a['target']}: {a['text']}"[:40], "start": d["today"], "end": None, "ref": a["question_id"]}
                             for a in d["new_answers"]], "labels": []}
+        to = "judge"
     elif role == "judge":
-        out = {**judge(d), "approve": [p["n"] for p in d.get("proposed", [])], "reject": [], "next": "coach"}
+        out = {**judge(d), "approve": [p["n"] for p in d.get("proposed", [])], "reject": []}
+        to = "coach"
     elif d["kind"] == "onboarding":
-        out = {"goal_proposal": goal(d), "message": "3개월 내역을 확인했어요.", "next": "user", **(judge(d) if role == "single" else {})}
+        out = {"goal_proposal": goal(d), "message": "3개월 내역을 확인했어요.", **(judge(d) if role == "single" else {})}
         out |= {"confirm": [], "verdicts": []} if role == "single" else {}
+        to = "user"
     else:
         extra = {}
         if "levels" in (d.get("tone") or {}):
@@ -147,8 +157,13 @@ def policy(system: str, transcript: list[dict], tools: list[dict]) -> Step:
             d = with_own(d, extra)
         mine = {**judge(d), **extra} if role == "single" else {}
         sure = {i["issue_id"] for i in d["cases"] if i["certainty"] == "확정"} | set((mine or d["judged"])["confirm"])
-        out = {**mine, **speak(d), "proposals": propose(d, sure), "next": "user"}
-    return Step(text=json.dumps(out, ensure_ascii=False))
+        out = {**mine, **speak(d), "proposals": propose(d, sure)}
+        to = "judge" if out["proposals"] and not d.get("approved") else "user"
+        if to == "judge" and role == "coach":
+            out["send_if_approved"] = True
+    if any(t["name"] == "submit" for t in tools):                    # 순서를 고정한 조건
+        return Step(calls=[ToolCall("m", "submit", {"reason": "정해진 순서", **{k: v for k, v in out.items() if k != "send_if_approved"}})])
+    return move(to, out) if to and role != "single" else Step(text=json.dumps(out, ensure_ascii=False))
 
 
 def stub_llm() -> ScriptedLLM:

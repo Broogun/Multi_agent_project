@@ -121,6 +121,8 @@ def cooling(board: Board, target: str, action: str) -> str | None:
         if decision != "거절" and p["action"] != action:
             continue
         if p["proposal_id"] in kept or (today - dt.date.fromisoformat(on[:10])).days < COOLDOWN_DAYS[decision]:
+            if decision == "거절":                                   # 대상 전체를 막으므로 그렇게 말한다 (행동만 바꿔 다시 내지 않게)
+                return f"{on[:10]}에 거절한 제안이라 '{target}'에는 다른 행동으로도 아직 제안하지 않는다: {target} {p['action']}"
             return f"{on[:10]}에 {decision}한 제안이라 아직 다시 하지 않는다: {target} {p['action']}"
     return None
 
@@ -308,6 +310,12 @@ def reason_targets(view: View) -> set[str]:
     return {f"{u}{SEP}{n}" for u, n in names if u and n}
 
 
+def targets_of(issue: Issue, view: View) -> list[str]:
+    """그 쟁점의 제안이 가리킬 수 있는 것: 쟁점의 대상과, 코멘트에서 나온 그 용도의 의도. 답으로만 말한 이유는 거래에서 가를 수 없어 안 된다."""
+    use, _, reason = issue["target"].partition(SEP)
+    return [issue["target"], *([] if reason else sorted(t for t in reason_targets(view) if t.startswith(use + SEP)))]
+
+
 def proposal_problems(d: Draft, board: Board) -> list[str]:
     view, bad = board.view, []
     known = {i["issue_id"]: i for i in view.issues}
@@ -332,7 +340,8 @@ def proposal_problems(d: Draft, board: Board) -> list[str]:
         if action == "해지" and target not in shops:
             bad.append(f"해지 대상은 내역에 있는 이름이어야 한다: {target}")
         elif action in (*CUTS, "경비 청구") and target and target not in real and target != known.get(x.get("issue_id"), {}).get("target"):   # type: ignore[union-attr,call-overload]
-            bad.append(f"제안 대상은 쟁점의 대상이거나 실제로 있는 용도·가맹점·이유여야 한다: {target}")
+            can = targets_of(known[x["issue_id"]], view) if x.get("issue_id") in known else []
+            bad.append(f"제안 대상은 쟁점의 대상이거나 실제로 있는 용도·가맹점·이유여야 한다: {target}" + (f" (고를 수 있는 것: {', '.join(can)})" if can else ""))
         if action in CUTS and is_protected(target, keep):
             bad.append(f"지키고 싶은 지출이라 제안하지 않는다: {target}")
         if (why := cooling(board, target, action)):

@@ -114,6 +114,7 @@ BRAINS: dict[str, Callable[[W.World], Brain]] = {
     "single": lambda w: SingleBrain(stub_llm(), RuleEngine()),
     "multi": lambda w: MultiBrain(stub_llm(), RuleEngine()),
     "multi-open": lambda w: MultiBrain(stub_llm(), RuleEngine(), blind=False),
+    "multi-fixed": lambda w: MultiBrain(stub_llm(), RuleEngine(), fixed=True),
 }
 
 
@@ -147,7 +148,7 @@ def main(argv: list[str] | None = None) -> None:
         if r["achievement"]:
             print(f"      달성 {r['achievement']['calc']}")
         if r["meta"].get("batons"):
-            print("      바통 " + " → ".join(f"{b['who']}({b['why']})" for b in r["meta"]["batons"]))
+            print("      바통 " + " → ".join(f"{b['who']}({b['why']}{ {'agent': '', 'only': ', 길이 하나'}.get(b['by'], ', 코드') })" for b in r["meta"]["batons"]))
         if r["meta"].get("calls"):
             print(f"      호출 {r['meta']['calls']}번 {r['meta']['by_role']}, 되돌림 {r['meta'].get('gate')}")
 

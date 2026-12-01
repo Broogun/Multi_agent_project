@@ -219,7 +219,8 @@ def cases(board: Board, shown: list[dict], said: list[dict], ctx: list[dict], *,
                                for x in p["reasons"] if not reason or x["reason"] == reason]
         if isinstance(judged, list):
             case["verdicts"] = [{"reason": x.get("reason"), "verdict": x.get("verdict")} for x in judged if isinstance(x, dict) and x.get("issue_id") == i["issue_id"]]
-        if words is not None:
+        if words is not None:                                        # 제안하는 쪽(코치·싱글)에게만: 무엇을 대상으로 적을 수 있나
+            case["targets"] = sorted(keys) if i["type"] in (DUPLICATE, NEW, PRICE) else gates.targets_of(i, v)
             case["comments"] = [c for c in new if c["use"] in keys or c["shop"] in keys]
             used["word"] |= {c["comment_id"] for c in case["comments"]}
         out.append(case)

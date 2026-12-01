@@ -1,7 +1,11 @@
-"""LLM 을 한 번의 차례 동안 돌린다: 도구 호출 → 결과 → … → JSON 하나. 싱글과 멀티가 같은 루프를 쓴다 (비교 조건).
+"""LLM 을 한 번의 차례 동안 돌린다.
 
-- 도구 호출은 한 차례에 MAX_STEPS 번까지다. 마지막 번에는 도구를 빼고 답을 받는다.
-- JSON 이 아니면 한 번만 다시 시킨다. 그래도 아니면 빈 사전이고, 게이트가 막는다.
+talk   도구 호출 → 결과 → … → JSON 하나. 싱글, 그리고 멀티의 코멘트 읽기·질문·확인 문장.
+turn   도구 호출 → 결과 → … → 차례를 끝내는 도구 하나 (handoff_to_*, respond_to_user). 멀티의 세 에이전트.
+
+- 도구 호출은 한 차례에 MAX_STEPS 번까지다 (둘이 같다, 비교 조건).
+- talk 는 JSON 이 아니면 한 번만 다시 시킨다. 그래도 아니면 빈 사전이고, 게이트가 막는다.
+- turn 은 막힌 이동이면 이유를 알려 주고 다시 고르게 한다 (MAX_BLOCKED 번까지). 그래도 못 고르면 부른 쪽이 정한다.
 """
 from __future__ import annotations
 
@@ -16,6 +20,10 @@ MAX_STEPS = 6
 OUTPUT_LIMIT = 12_000        # 도구 결과를 LLM 에 넣을 때 자르는 길이 (글자)
 ONLY_JSON = "설명 없이 JSON 하나만 다시 답한다."
 NO_MORE = "도구는 여기까지 쓴다. 지금까지 본 것으로 JSON 하나만 답한다."
+MAX_BLOCKED = 2              # 한 차례에서 이동이 막혀도 다시 고를 수 있는 횟수
+MOVES = ("handoff_to_", "respond_to_")
+ONLY_MOVE = "차례는 도구로 끝낸다. 낼 것을 인자에 적어 다음 중 하나를 부른다: "
+NO_MORE_MOVE = "자료 도구는 여기까지 쓴다. 지금까지 본 것으로 차례를 끝낸다: "
 
 
 @dataclass
@@ -30,6 +38,18 @@ class Tool:
 
 
 @dataclass
+class Move:
+    """차례를 끝내는 도구. take 가 글을 돌려주면 막힌 이유이고 차례가 이어진다."""
+    name: str
+    description: str
+    parameters: dict
+    take: Callable[[dict], str | None]
+
+    def spec(self) -> dict:
+        return {"name": self.name, "description": self.description, "parameters": self.parameters, "strict": False}    # 빈 칸이 있는 인자라 형식을 강제하지 않는다
+
+
+@dataclass
 class Meter:
     """호출 수와 토큰 (B8 에서 비교한다). 한 번의 피드백 동안 모은다."""
     calls: int = 0
@@ -41,6 +61,7 @@ class Meter:
     reasoning_tokens: int = 0                                       # 출력 토큰 중 생각에 쓴 것 (GPT 만 알려 준다)
     by_role: dict = field(default_factory=dict)
     stops: dict = field(default_factory=dict)                       # 거절·길이 한도로 끝난 호출
+    blocked: int = 0                                                # 막힌 이동
 
     def add(self, role: str, step) -> None:
         self.calls += 1
@@ -56,7 +77,7 @@ class Meter:
     def meta(self) -> dict:
         return {"calls": self.calls, "input_tokens": self.input_tokens, "output_tokens": self.output_tokens,
                 "seconds": round(self.seconds, 1), "tool_calls": self.tools, "cached_tokens": self.cached_tokens, "reasoning_tokens": self.reasoning_tokens, "by_role": dict(self.by_role),
-                "stops": dict(self.stops)}
+                "stops": dict(self.stops), "blocked": self.blocked}
 
 
 def parse_json(text: str) -> dict | None:
@@ -111,3 +132,43 @@ def talk(llm: LLM, role: str, system: str, transcript: list[dict], tools: list[T
         retried = True
         transcript.append({"role": "user", "text": ONLY_JSON})
     return {}
+
+
+def turn(llm: LLM, role: str, system: str, transcript: list[dict], tools: list[Tool], moves: list[Move], meter: Meter,
+         seen: list) -> tuple[str | None, dict]:
+    """차례를 끝내는 도구를 부를 때까지. (고른 이동, 인자). 못 고르면 (None, 글로 낸 JSON)."""
+    by, ends = {t.name: t for t in tools}, {m.name: m for m in moves}
+    specs, names = [t.spec() for t in tools] + [m.spec() for m in moves], ", ".join(ends)
+    said: dict = {}
+    nudged, blocked = False, 0
+    for n in range(MAX_STEPS + 1):
+        last = n >= MAX_STEPS
+        if last:
+            transcript.append({"role": "user", "text": NO_MORE_MOVE + names})
+        step = llm.step(system, transcript, specs)
+        meter.add(role, step)
+        transcript.append({"role": "assistant", "text": step.text, "calls": step.calls, "native": step.native})
+        for c in step.calls:
+            if c.name in ends or c.name.startswith(MOVES):
+                args = c.args if isinstance(c.args, dict) else {}
+                why = ends[c.name].take(args) if c.name in ends else f"지금은 갈 수 없다. 고를 수 있는 것: {names}"
+                if why is None:
+                    return c.name, args
+                blocked, out = blocked + 1, {"error": why}
+                meter.blocked += 1
+            else:
+                out = {"error": "자료 도구를 더 쓸 수 없다"} if last else _run(by, c.name, c.args)
+                meter.tools += 1
+                if "error" not in out:
+                    seen.append(gates.grounds(out, c.args))
+            transcript.append({"role": "tool", "call_id": c.id, "name": c.name,
+                               "output": json.dumps(out, ensure_ascii=False, default=str)[:OUTPUT_LIMIT]})
+        if blocked >= MAX_BLOCKED:
+            break
+        if not step.calls:
+            said = parse_json(step.text) or said
+            if nudged:
+                break
+            nudged = True
+            transcript.append({"role": "user", "text": ONLY_MOVE + names})
+    return None, said
