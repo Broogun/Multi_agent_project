@@ -1549,7 +1549,7 @@ def test_brains_do_not_read_the_truth_or_call_the_network():
 
 
 def test_real_llm_is_not_wired_into_the_runner():
-    """실제 LLM 은 sim/llms.py 한 곳에서만 만들고, 부르는 곳은 예산을 거는 compare 뿐이다."""
+    """실제 LLM 은 sim/llms.py 한 곳에서만 만들고, 부르는 곳은 예산을 거는 compare 와 evaluate 뿐이다."""
     from spending_agent.coach.sim import run
     assert set(run.BRAINS) == {"oracle", "single-own", "single", "multi", "multi-open", "multi-fixed", "dynamic"}
     root = pathlib.Path(run.__file__).parents[1]
@@ -1557,4 +1557,6 @@ def test_real_llm_is_not_wired_into_the_runner():
     assert [n for n, t in texts.items() if "OpenAIResponses" in t] == ["gpt.py"]
     assert [n for n, t in texts.items() if "GPT(" in t and n != "gpt.py"] == ["llms.py"]
     assert sorted(n for n, t in texts.items() if "AnthropicMessages" in t) == ["claude.py", "llms.py"]      # 만드는 곳은 llms.real 하나
-    assert [n for n, t in texts.items() if "llms.real(" in t] == ["compare.py"] and texts["compare.py"].count("llms.Budget(llms.real(") == 1
+    callers = sorted(n for n, t in texts.items() if "llms.real(" in t)
+    assert callers == ["compare.py", "evaluate.py"]
+    assert all(texts[n].count("llms.real(") == texts[n].count("llms.Budget(llms.real(") == 1 for n in callers)     # 둘 다 예산을 건다
