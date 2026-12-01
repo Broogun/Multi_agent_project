@@ -2,17 +2,24 @@
 import pytest
 
 from spending_agent.coach.app.session import AppSession
+from spending_agent.coach.sim import world as W
+from spending_agent.coach.sim.oracle import Oracle
 from spending_agent.coach.sim.user import User
+
+
+def AppSessionN1():
+    w = W.build(W.load("N1"))
+    return AppSession(w, Oracle(w))
 
 
 @pytest.fixture(scope="module")
 def live():
-    s = AppSession("N1")
+    s = AppSessionN1()
     u = User(s.world)
     assert s.connect(["거래", "가맹점", "적요"]), s.error
     while (qs := s.snapshot().get("questions")):
         for q in qs:
-            a = u.answer(q, s.p["d0"])
+            a = u.answer(q, s.d0)
             assert s.answer(q["question_id"], a.get("choices", []), a.get("text", "")), s.error
     assert s.snapshot()["ready_for_report"] and s.onboarding(), s.error
     gp = s.snapshot()["onboarding"]["goal_proposal"]
@@ -21,13 +28,13 @@ def live():
 
 
 def test_cannot_connect_without_required_consent():
-    s = AppSession("N1")
+    s = AppSessionN1()
     assert not s.connect(["가맹점"]) and "동의" in s.error
     assert s.snapshot()["phase"] == "new"
 
 
 def test_cannot_advance_or_comment_before_goal():
-    s = AppSession("N1")
+    s = AppSessionN1()
     assert not s.advance() and s.error
     assert not s.comment("T1", "그냥") and s.error
 

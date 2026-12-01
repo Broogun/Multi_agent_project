@@ -14,8 +14,6 @@ from .. import schedule
 from ..brains import Brain
 from ..engine.rules import RuleEngine
 from ..service import CoachService, FlowError
-from ..sim import world as W
-from ..sim.oracle import Oracle
 from ..store import Store
 from ..types import COMMENT_MAX
 
@@ -33,12 +31,15 @@ def _tx(r: dict) -> dict:
 
 
 class AppSession:
-    def __init__(self, pid: str, make_brain: Callable[[W.World], Brain] = Oracle):
-        self.pid = pid
-        self.p = W.load(pid)
-        self.world = W.build(self.p)
-        self.service = CoachService(Store(), self.p["user_id"], RuleEngine(), make_brain(self.world))
-        self.clock = dt.datetime.combine(self.p["d0"], dt.time(0, 1))
+    """world 는 화면이 보여 줄 거래를 주는 쪽이다 (코멘트·정답은 쓰지 않는다):
+    persona{user_id}, d0, end, accounts, history, days. 가상 데이터를 어디서 만드는지는 이 층이 모른다 (sim/live.py)."""
+
+    def __init__(self, world, brain: Brain):
+        self.world = world
+        self.pid = str(world.persona.get("id") or world.persona["user_id"])
+        self.d0 = world.d0
+        self.service = CoachService(Store(), world.persona["user_id"], RuleEngine(), brain)
+        self.clock = dt.datetime.combine(self.d0, dt.time(0, 1))
         self.day: dt.date | None = None                  # 지금 화면의 날짜 (목표를 만들기 전에는 None)
         self.report0: dict | None = None                 # 온보딩 보고서
         self.reports: list[dict] = []                    # 주간·월간
@@ -86,7 +87,7 @@ class AppSession:
     def set_goal(self, name: str, amount: int, deadline: str, current_saved: int) -> bool:
         def go() -> None:
             self.service.set_goal(name, int(amount), deadline, int(current_saved), self._tick())
-            self.day = self.p["d0"] - DAY
+            self.day = self.d0 - DAY
         return self._run(go)
 
     # ------------------------------------------------------------------ 매일
