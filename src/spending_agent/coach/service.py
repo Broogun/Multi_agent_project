@@ -16,6 +16,7 @@ from collections.abc import Callable, Iterable
 
 from . import schedule
 from .brains import Brain, Draft, gates
+from .brains.loop import RunLimitExceeded
 from .engine import Engine
 from .engine.candidates import REPEAT_MIN
 from .store import Store
@@ -113,7 +114,7 @@ class CoachService:
     def _reason_questions(self, at: str) -> list[dict]:
         view = self.store.view(at)
         items = self.engine.pick_questions(view, MAX_REASON)[:MAX_REASON]
-        return gates.clean_questions(items, self.brain.question_options(view, items)) if items else []
+        return gates.clean_questions(items, self._options(view, items)) if items else []
 
     def _spare_question(self, at: str) -> list[dict]:
         """예비 질문 1개: 이유 질문 중 '모르겠어요'가 있으면 그다음으로 큰 용도를 하나 더 묻는다."""
@@ -123,12 +124,24 @@ class CoachService:
             return []
         asked = {q["target"] for q, _ in reasons}
         items = [i for i in self.engine.pick_questions(view, MAX_REASON + 1) if i["target"] not in asked][:1]
-        return gates.clean_questions(items, self.brain.question_options(view, items)) if items else []
+        return gates.clean_questions(items, self._options(view, items)) if items else []
+
+    def _options(self, view: View, items: list[dict]) -> list[dict]:
+        try:
+            return self.brain.question_options(view, items)
+        except RunLimitExceeded:                                           # 보기를 못 만들면 기본 문장으로 묻는다
+            return []
+
+    def _statements(self, view: View) -> list[dict]:
+        try:
+            return self.brain.confirm_statements(view)
+        except RunLimitExceeded:                                           # 확인 문장을 못 만들면 확인 단계를 건너뛴다
+            return []
 
     def _confirm_statements(self, at: str) -> list[dict]:
         """"이렇게 이해했어요" 문장. 숫자가 사실표에 없거나 추세를 말하는 문장은 뺀다."""
         view = self.store.view(at)
-        return gates.clean_statements(self.brain.confirm_statements(view), view)[:MAX_CONFIRM]
+        return gates.clean_statements(self._statements(view), view)[:MAX_CONFIRM]
 
     def _add_question(self, kind: str, d: dict, at: str) -> Question:
         q: Question = {"question_id": self.store.next_id("questions", "Q"), "kind": kind,       # type: ignore[typeddict-item]
@@ -240,7 +253,11 @@ class CoachService:
         # 1~2. 그 시점까지로 고정하고, 지난 피드백 뒤에 쓴 코멘트에 이유를 붙인다
         view = self.store.view(at)
         new = self.store.comments(at, after=reports[-1]["feedback_at"] if reports else None)
-        labels = self._label(view, new)
+        over: RunLimitExceeded | None = None
+        try:
+            labels = self._label(view, new)
+        except RunLimitExceeded as e:
+            labels, over = [], e
         view = dataclasses.replace(view, labels={**view.labels, **{x["comment_id"]: x for x in labels}})
         # 3~4. 계산: 집계, 장부 상태, 예상. 이번 주 코멘트에서 나온 맥락은 맨 끝에 저장하므로 view 에는 지난주까지만 있다
         patterns = self.engine.patterns(view)
@@ -257,7 +274,7 @@ class CoachService:
             board.trajectory = self.engine.trajectory(view if board.own_states else
                                                       dataclasses.replace(view, ledger=(*view.ledger, *board.ledger)))
         # 5~7. 판단 → 게이트 → 저장
-        return self._save(board, self._judge(self.brain.review, board), labels)
+        return self._save(board, self._over(over) if over else self._judge(self.brain.review, board), labels)
 
     def _label(self, view: View, new: list[Comment]) -> list[ReasonLabel]:
         """코멘트마다 이유 하나. 판단 구간이 빠뜨리거나 모르는 코멘트를 내면 여기서 맞춘다."""
@@ -281,13 +298,21 @@ class CoachService:
         return entries
 
     # ================================================================ 판단·저장
+    @staticmethod
+    def _over(e: RunLimitExceeded) -> Draft:
+        """쓸 수 있는 만큼 다 썼을 때: 판단을 버리고 고정 문구만 낸다. 어느 한도를 얼마나 썼는지는 meta['limit'] 에 남긴다."""
+        return gates.safe(Draft(meta={**e.meta, "limit": e.info()}))
+
     def _judge(self, call: Callable[[Board, list[str]], Draft], board: Board) -> Draft:
         """게이트를 통과하지 못하면 이유를 알려 한 번 되돌린다. 그래도 안 되면 문제 있는 것만 빼고, 쟁점·판정까지 틀렸으면 고정 문구로 낸다."""
         problems: list[str] = []
         tried: list[list[str]] = []
         draft = Draft()
         for _ in range(2):
-            draft = call(board, problems)
+            try:
+                draft = call(board, problems)
+            except RunLimitExceeded as e:                                   # 쓸 수 있는 만큼 다 썼다: 확인된 계산 결과만으로 마무리한다
+                return self._over(e)
             problems = gates.check(draft, board)
             if not problems:
                 draft.meta = {**draft.meta, "gate": tried}

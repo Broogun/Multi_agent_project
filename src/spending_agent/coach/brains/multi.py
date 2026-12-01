@@ -32,7 +32,7 @@ from ..engine import Engine
 from ..engine.flows import use_of
 from ..types import Board
 from . import Draft, gates, prompts, sight, toolbox
-from .loop import Move, turn
+from .loop import Move, RunLimits, turn
 from .single import Reader, to_draft
 
 MAX_TURNS = 8                # 한 번의 피드백에서 차례 수 (되돌림은 따로)
@@ -127,11 +127,13 @@ Went = tuple[str | None, str, str, str]
 class MultiBrain:
     name = "multi"
 
-    def __init__(self, llm: LLM, engine: Engine, blind: bool = True, max_turns: int = MAX_TURNS, fixed: bool = False):
+    def __init__(self, llm: LLM, engine: Engine, blind: bool = True, max_turns: int = MAX_TURNS, fixed: bool = False,
+                 limits: RunLimits | None = None):
         self.llm, self.engine, self.blind, self.max_turns, self.fixed = llm, engine, blind, max_turns, fixed
         if not blind or fixed:
             self.name = "multi-fixed" if fixed else "multi-open"    # 비교 조건 (docs/14 케이스 4·5)
-        self.reader = Reader(llm, sight.READER)
+        self.reader = Reader(llm, sight.READER, limits)
+        self.set_limits = self.reader.set_limits
         self.question_options, self.confirm_statements, self.label = self.reader.question_options, self.reader.confirm_statements, self.reader.label
         self._desk: Desk | None = None
         self.graph = self._build()

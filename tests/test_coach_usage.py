@@ -158,3 +158,134 @@ def test_gpt_rejects_a_non_positive_output_limit_and_keeps_its_model_name():
     with pytest.raises(ValueError):
         GPT("m", max_output_tokens=0, client=FakeClient())
     assert GPT("m", effort="low", store=False, max_output_tokens=10, client=FakeClient()).model == "m@low"   # 기록 지문이 바뀌지 않는다
+
+
+# ---------------------------------------------------------------- 전체 실행 예산 (D4 나머지): 호출 직전에 보고 멈춘다
+import datetime as dt
+
+from spending_agent.baseline.llm import ToolCall
+from spending_agent.coach.brains.loop import RunLimitExceeded, RunLimits, Tool, talk
+from spending_agent.coach.brains.multi import MultiBrain
+from spending_agent.coach.brains.single import SingleBrain
+from spending_agent.coach.engine.rules import RuleEngine
+from spending_agent.coach.sim.run import simulate
+from spending_agent.coach.sim.stub import stub_llm
+
+
+def test_no_limits_never_stops_anything():
+    m = Meter()
+    for _ in range(50):
+        m.add("r", step(1000, 100, write=0, seconds=30))
+    m.check()                                                                  # 오류 없이 지나간다
+
+
+@pytest.mark.parametrize("limits,spent,what", [
+    (RunLimits(max_calls=2), {"calls": 2}, "calls"),
+    (RunLimits(max_seconds=5.0), {"calls": 1, "seconds": 5.0}, "seconds"),
+    (RunLimits(max_tokens=300), {"calls": 1, "inp": 200, "out": 100}, "tokens"),
+])
+def test_check_raises_exactly_when_the_limit_is_used_up(limits, spent, what):
+    m = Meter(limits=limits)
+    n = spent.get("calls", 1)
+    for _ in range(n):
+        m.add("r", step(spent.get("inp", 10) // n, spent.get("out", 1) // n, write=0, seconds=spent.get("seconds", 1.0) / n))
+    with pytest.raises(RunLimitExceeded) as e:
+        m.check()
+    assert e.value.what == what and e.value.info()["limit"] in (limits.max_calls, limits.max_seconds, limits.max_tokens)
+    assert e.value.meta["calls"] == m.calls                                    # 그때까지 쓴 것이 함께 간다 (리포트에 남긴다)
+
+
+def test_one_call_below_the_limit_is_allowed():
+    m = Meter(limits=RunLimits(max_calls=3, max_seconds=10.0, max_tokens=1000))
+    m.add("r", step(100, 10, write=0, seconds=1.0))
+    m.add("r", step(100, 10, write=0, seconds=1.0))
+    m.check()                                                                  # 2 < 3 번, 2초 < 10초, 220 < 1000 토큰
+
+
+class CountingLLM:
+    model = "fake"
+
+    def __init__(self, seconds=1.0):
+        self.calls, self.seconds = 0, seconds
+
+    def step(self, system, transcript, tools):
+        self.calls += 1
+        return Step(text="", calls=[ToolCall(f"c{self.calls}", "echo", {})], usage={"input_tokens": 10, "output_tokens": 1, "cache_read": 0},
+                    seconds=self.seconds)
+
+
+ECHO = Tool("echo", "d", {"type": "object", "properties": {}}, lambda a: {"ok": 1})
+
+
+def test_talk_stops_before_the_call_that_would_exceed_the_limit():
+    llm, meter = CountingLLM(), Meter(limits=RunLimits(max_calls=2))
+    with pytest.raises(RunLimitExceeded):
+        talk(llm, "r", "s", [{"role": "user", "text": "q"}], [ECHO], meter, [])
+    assert llm.calls == 2                                                       # 세 번째 호출은 일어나지 않았다
+
+
+def test_seconds_limit_counts_llm_time_not_the_wall_clock():
+    llm, meter = CountingLLM(seconds=3.0), Meter(limits=RunLimits(max_seconds=5.0))
+    with pytest.raises(RunLimitExceeded) as e:
+        talk(llm, "r", "s", [{"role": "user", "text": "q"}], [ECHO], meter, [])
+    assert llm.calls == 2 and e.value.what == "seconds"                         # 3초 + 3초 = 6초 ≥ 5초 (마지막 호출은 한도를 조금 넘을 수 있다)
+
+
+def test_brains_take_limits_and_can_change_them():
+    s = SingleBrain(stub_llm(), RuleEngine(), limits=RunLimits(max_calls=7))
+    assert s.reader.limits.max_calls == 7 and s.reader.meter.limits.max_calls == 7
+    s.set_limits(RunLimits(max_calls=1))
+    assert s.reader.meter.limits.max_calls == 1
+    s.set_limits(None)
+    assert s.reader.meter.limits is None
+    m = MultiBrain(stub_llm(), RuleEngine(), limits=RunLimits(max_seconds=9.0))
+    assert m.reader.meter.limits.max_seconds == 9.0
+    m.set_limits(RunLimits(max_calls=2))
+    assert m.reader.meter.limits.max_calls == 2
+
+
+def _run(limits, brain="single"):
+    cls = SingleBrain if brain == "single" else MultiBrain
+    return simulate("N1", lambda w: cls(stub_llm(), RuleEngine(), limits=limits), until=dt.date(2026, 12, 8))
+
+
+def _run_limited_after_onboarding(limits, brain="single"):
+    """온보딩은 한도 없이 정상으로 하고, 그 뒤 피드백부터 한도를 건다 (이미 채택한 쟁점이 장부에 있는 상태)."""
+    base = SingleBrain if brain == "single" else MultiBrain
+
+    class Later(base):
+        def onboarding(self, board, problems):
+            out = super().onboarding(board, problems)
+            self.set_limits(limits)
+            return out
+
+    return simulate("N1", lambda w: Later(stub_llm(), RuleEngine()), until=dt.date(2026, 12, 8))
+
+
+def test_a_report_without_limits_is_unchanged_and_not_safe():
+    for r in _run(None).reports:
+        assert not r["meta"].get("safe") and "limit" not in r["meta"]
+
+
+@pytest.mark.parametrize("brain", ["single", "multi"])
+def test_a_used_up_limit_finishes_safely_and_says_which_limit(brain):
+    run = _run_limited_after_onboarding(RunLimits(max_calls=1), brain)
+    onboarding, weekly = run.reports[0], run.reports[-1]
+    assert not onboarding["meta"].get("safe")                                   # 온보딩은 한도 없이 정상으로 끝났다
+    assert weekly["kind"] == "weekly" and weekly["meta"]["safe"] is True
+    assert weekly["meta"]["limit"] == {"what": "calls", "used": 1, "limit": 1}
+    assert weekly["message"].startswith("이번 점검은 확인된 내용만")                # 고정 문구
+    assert weekly["meta"]["calls"] == 1                                         # 한도 안에서만 불렀다
+    assert weekly["issues"], "이미 채택한 쟁점은 계산 코드의 상태로 장부에 남는다"
+    assert all(x["status"] in ("추가", "유지", "해결", "종료") and x["value"] is not None for x in weekly["issues"])     # 상태·값은 계산 코드가 낸 것
+
+
+def test_a_limit_from_the_start_also_finishes_onboarding_without_crashing():
+    run = _run(RunLimits(max_calls=1))
+    assert run.reports and all(r["meta"]["safe"] for r in run.reports)         # 보기·확인 문장을 못 만들어도 기본 문장으로 이어 간다
+
+
+def test_a_limit_hit_while_reading_comments_still_finishes_the_feedback():
+    run = _run(RunLimits(max_calls=0))                                          # 코멘트 읽기(이유 붙이기)의 첫 호출부터 막힌다
+    assert all(r["meta"]["safe"] for r in run.reports)
+    assert run.reports[-1]["meta"]["limit"]["what"] == "calls"

@@ -8,7 +8,7 @@ from ...baseline.llm import LLM
 from ..engine import Engine
 from ..types import Board, Comment, ReasonLabel, View
 from . import Draft, gates, prompts, sight, toolbox
-from .loop import Meter, talk
+from .loop import Meter, RunLimits, talk
 
 LABEL_BATCH = 40
 DRAFT_KEYS = ("adopt", "confirm", "close", "verdicts", "proposals", "questions", "contexts", "relabels", "addressed", "states", "kept", "tone_level")
@@ -26,15 +26,19 @@ def to_draft(data: dict, **more) -> Draft:
 class Reader:
     """유저의 말을 읽는 일: 싱글은 싱글이, 멀티는 유저 이해가 한다. 프롬프트와 자료는 같다."""
 
-    def __init__(self, llm: LLM, role: str):
-        self.llm, self.role = llm, role
-        self.meter, self._key = Meter(), ""
+    def __init__(self, llm: LLM, role: str, limits: RunLimits | None = None):
+        self.llm, self.role, self.limits = llm, role, limits
+        self.meter, self._key = Meter(limits=limits), ""
         self._at, self._contexts = "", []                           # 이번 피드백에서 코멘트를 읽으며 알게 된 맥락
 
     def start(self, key: str) -> None:
         """호출 수를 피드백마다 새로 센다 (코멘트 읽기부터 되돌림까지가 한 번)."""
         if key != self._key:
-            self.meter, self._key = Meter(), key
+            self.meter, self._key = Meter(limits=self.limits), key
+
+    def set_limits(self, limits: RunLimits | None) -> None:
+        """이번 피드백부터 한도를 바꾼다 (None 이면 한도 없음). 이미 센 호출은 그대로 이어서 센다."""
+        self.limits, self.meter.limits = limits, limits
 
     def _ask(self, name: str, how: str, data: dict) -> dict:
         talk_ = [{"role": "user", "text": prompts.task(name, how, data)}]
@@ -70,11 +74,12 @@ class Reader:
 class SingleBrain:
     name = "single"
 
-    def __init__(self, llm: LLM, engine: Engine, own_states: bool = False):
+    def __init__(self, llm: LLM, engine: Engine, own_states: bool = False, limits: RunLimits | None = None):
         self.llm, self.engine, self.own_states = llm, engine, own_states
         if own_states:
             self.name = "single-own"                                # 상태·이행·말투도 스스로 정하는 조건 (docs/12 §4.2 ①)
-        self.reader = Reader(llm, sight.SINGLE)
+        self.reader = Reader(llm, sight.SINGLE, limits)
+        self.set_limits = self.reader.set_limits
         self.question_options, self.confirm_statements, self.label = self.reader.question_options, self.reader.confirm_statements, self.reader.label
         self._talk: list[dict] = []
         self._seen: list = []

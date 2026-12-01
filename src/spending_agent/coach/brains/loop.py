@@ -49,6 +49,30 @@ class Move:
         return {"name": self.name, "description": self.description, "parameters": self.parameters, "strict": False}    # 빈 칸이 있는 인자라 형식을 강제하지 않는다
 
 
+@dataclass(frozen=True)
+class RunLimits:
+    """한 번의 피드백(또는 온보딩)에서 LLM 에 쓸 수 있는 것. None 이면 그 한도는 없다 (기본은 모두 없다).
+
+    호출 **직전에** 보고 멈춘다. 그래서 마지막 호출 하나는 한도를 조금 넘을 수 있다 (시간·토큰).
+    한 번의 호출이 낼 수 있는 출력은 GPT 연결부의 max_output_tokens 로 따로 막는다.
+    시간은 LLM 호출에 쓴 시간의 합이다. 유저가 답하는 시간이나 도구 계산은 들어가지 않는다.
+    """
+    max_calls: int | None = None
+    max_seconds: float | None = None
+    max_tokens: int | None = None                                   # 입력 + 출력
+
+
+class RunLimitExceeded(RuntimeError):
+    """한도를 다 썼다. 서비스가 받아서 확인된 계산 결과만으로 마무리한다 (안전 문구)."""
+
+    def __init__(self, what: str, used: float, cap: float, meta: dict):
+        super().__init__(f"{what} 한도 {cap} 를 다 썼다 ({used})")
+        self.what, self.used, self.cap, self.meta = what, used, cap, meta
+
+    def info(self) -> dict:
+        return {"what": self.what, "used": self.used, "limit": self.cap}
+
+
 @dataclass
 class Meter:
     """호출 수와 토큰 (B8 에서 비교한다). 한 번의 피드백 동안 모은다."""
@@ -67,6 +91,17 @@ class Meter:
     call_seconds: list = field(default_factory=list)                # 호출마다 걸린 시간 (p50·p95 를 낸다)
     role_detail: dict = field(default_factory=dict)                 # 역할마다 호출·시간·토큰. by_role 은 호출 수만 있어서 따로 둔다
     stop_reasons: dict = field(default_factory=dict)                # 끝까지 못 쓴 이유 (길이 한도 등). 제공자가 알려 줄 때만
+    limits: RunLimits | None = None
+
+    def check(self) -> None:
+        """다음 호출을 해도 되는지. 한도를 다 썼으면 RunLimitExceeded."""
+        if self.limits is None:
+            return
+        lim = self.limits
+        for what, used, cap in (("calls", self.calls, lim.max_calls), ("seconds", round(self.seconds, 1), lim.max_seconds),
+                                ("tokens", self.input_tokens + self.output_tokens, lim.max_tokens)):
+            if cap is not None and used >= cap:
+                raise RunLimitExceeded(what, used, cap, self.meta())
 
     def add(self, role: str, step) -> None:
         u = step.usage
@@ -152,6 +187,7 @@ def talk(llm: LLM, role: str, system: str, transcript: list[dict], tools: list[T
         last = n >= MAX_STEPS
         if last and tools:
             transcript.append({"role": "user", "text": NO_MORE, "closed": [t.spec() for t in tools]})   # 연결부가 닫힌 목록을 알아야 할 때가 있다
+        meter.check()
         step = llm.step(system, transcript, [] if last else [t.spec() for t in tools])
         meter.add(role, step)
         transcript.append({"role": "assistant", "text": step.text, "calls": step.calls, "native": step.native})
@@ -185,6 +221,7 @@ def turn(llm: LLM, role: str, system: str, transcript: list[dict], tools: list[T
         last = n >= MAX_STEPS
         if last:
             transcript.append({"role": "user", "text": NO_MORE_MOVE + names})
+        meter.check()
         step = llm.step(system, transcript, specs)
         meter.add(role, step)
         transcript.append({"role": "assistant", "text": step.text, "calls": step.calls, "native": step.native})
