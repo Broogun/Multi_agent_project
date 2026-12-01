@@ -80,8 +80,17 @@ def test_state_has_security_headers(running):
     _, port = running
     status, headers, raw = call(port, "GET", "/api/state")
     assert status == 200 and json.loads(raw)["phase"] == "new"
-    assert headers["X-Content-Type-Options"] == "nosniff" and headers["X-Frame-Options"] == "DENY"
-    assert "frame-ancestors 'none'" in headers["Content-Security-Policy"] and headers["Cache-Control"] == "no-store"
+    assert headers["X-Content-Type-Options"] == "nosniff" and headers["Cache-Control"] == "no-store"
+    assert "X-Frame-Options" not in headers                      # DENY 를 쓰면 VS Code 웹뷰(MobileView)에서 화면이 비어 보인다
+
+
+def test_only_local_pages_and_vscode_webviews_may_embed_the_app(running):
+    """다른 화면 안에 넣어 보여 주는 도구(MobileView 등)는 되고, 인터넷의 사이트가 품는 것은 안 된다."""
+    _, port = running
+    csp = call(port, "GET", "/api/state")[1]["Content-Security-Policy"]
+    ancestors = next(x for x in csp.split("; ") if x.startswith("frame-ancestors")).split()[1:]
+    assert set(ancestors) == {"'self'", "vscode-webview:", "http://127.0.0.1:*", "http://localhost:*"}
+    assert not any(a.startswith("https:") or a == "*" or "evil" in a for a in ancestors)
 
 
 def test_page_is_served_with_the_same_headers(running):
