@@ -1,0 +1,67 @@
+"""coach 화면 세션: 사람이 한 단계씩 누르는 순서가 서비스 규칙대로 돌고, 받을 수 없는 입력은 오류 문구로 돌려준다."""
+import pytest
+
+from spending_agent.coach.app.session import AppSession
+from spending_agent.coach.sim import world as W
+from spending_agent.coach.sim.oracle import Oracle
+from spending_agent.coach.sim.user import User
+
+
+def AppSessionN1():
+    w = W.build(W.load("N1"))
+    return AppSession(w, Oracle(w))
+
+
+@pytest.fixture(scope="module")
+def live():
+    s = AppSessionN1()
+    u = User(s.world)
+    assert s.connect(["거래", "가맹점", "적요"]), s.error
+    while (qs := s.snapshot().get("questions")):
+        for q in qs:
+            a = u.answer(q, s.d0)
+            assert s.answer(q["question_id"], a.get("choices", []), a.get("text", "")), s.error
+    assert s.snapshot()["ready_for_report"] and s.onboarding(), s.error
+    gp = s.snapshot()["onboarding"]["goal_proposal"]
+    assert s.set_goal(gp["name"], gp["amount"], gp["deadline"], 800000), s.error
+    return s
+
+
+def test_cannot_connect_without_required_consent():
+    s = AppSessionN1()
+    assert not s.connect(["가맹점"]) and "동의" in s.error
+    assert s.snapshot()["phase"] == "new"
+
+
+def test_cannot_advance_or_comment_before_goal():
+    s = AppSessionN1()
+    assert not s.advance() and s.error
+    assert not s.comment("T1", "그냥") and s.error
+
+
+def test_onboarding_report_and_goal(live):
+    snap = live.snapshot()
+    assert snap["phase"] == "live" and snap["goal"]["monthly_target"] > 0
+    assert snap["onboarding"]["facts"]["cashflow"]["monthly_leftover"] > 0
+
+
+def test_advance_brings_rows_and_first_weekly_report(live):
+    while live.snapshot()["next_kind"] != "weekly":
+        assert live.advance(), live.error
+    assert live.advance(), live.error
+    snap = live.snapshot()
+    assert snap["reports"][0]["kind"] == "weekly" and snap["reports"][0]["tone"]["level"] == 1
+    assert snap["rows"], "최근 거래가 보여야 한다"
+
+
+def test_comment_is_saved_trimmed_and_limited(live):
+    tx = next(r for r in live.snapshot()["rows"] if r["타입"] == "지출")
+    assert not live.comment(tx["거래ID"], "x" * 101) and "100" in live.error
+    assert not live.comment("T-없음", "그냥")
+    assert live.comment(tx["거래ID"], "  늦잠   자서 택시  ")
+    assert next(r for r in live.snapshot()["rows"] if r["거래ID"] == tx["거래ID"])["comment"] == "늦잠 자서 택시"
+
+
+def test_react_only_to_real_proposal(live):
+    assert not live.react("P-없음", "수락")
+    assert not live.react("P-없음", "아무거나")

@@ -20,7 +20,8 @@ def test_goal_issue_flow_and_new_spike_and_memo():
     g = out["목표 쟁점 흐름"][0]
     assert g["이번 주"] == 50000 and g["평소 주 평균"] == 20000 and g["흐름"] == "늘어남"
     assert [x["대상"] for x in out["새 주간 쟁점"]] == ["선물", "꽃집"]     # 급증 + 처음 보는 곳
-    assert out["유저 메모"] == [{"날짜": "2026-12-03", "내용": "꽃집", "금액": -60000, "메모": "어머니 생신 선물"}]
+    assert out["유저 메모"] == [{"날짜": "2026-12-03", "내용": "꽃집", "금액": -60000, "메모": "어머니 생신 선물",
+                              "분류": "한 번뿐인 일", "설명된 지출": True}]
 
 
 def test_goal_issue_is_not_repeated_as_new_and_small_changes_are_quiet():
@@ -34,3 +35,20 @@ def test_memo_is_trimmed_and_fixed_merchants_ignored():
     out = weekly_review(rows, "2026-12-06", [], fixed={"넷플릭스"})
     assert all(x["대상"] != "넷플릭스" for x in out["새 주간 쟁점"])
     assert len(out["유저 메모"][0]["메모"]) == MEMO_MAX
+
+
+def test_memo_kinds():
+    from spending_agent.agent.weekly_review import memo_kind
+    assert memo_kind("어머니 생신 선물") == "한 번뿐인 일"
+    assert memo_kind("제주 여행 예약") == "계획된 지출"
+    assert memo_kind("스트레스 받아서 선물 삼") == "충동 인정"
+    assert memo_kind("그냥") == "충동 인정"
+    assert memo_kind("ㅋㅋ") == "판단 불가" and memo_kind("") == "판단 불가"
+
+
+def test_review_marks_memo_kind_and_excused():
+    rows = _base() + [_r("2026-12-03", "꽃집", "선물", 60000, "어머니 생신 선물"),
+                      _r("2026-12-04", "배달앱", "식비", 30000, "그냥")]
+    memos = {m["내용"]: m for m in weekly_review(rows, "2026-12-06", [])["유저 메모"]}
+    assert memos["꽃집"]["분류"] == "한 번뿐인 일" and memos["꽃집"]["설명된 지출"] is True
+    assert memos["배달앱"]["분류"] == "충동 인정" and memos["배달앱"]["설명된 지출"] is False

@@ -1,14 +1,14 @@
 """말투 단계: 충동소비 신호가 쌓이면 말투를 단계적으로 단단하게 한다. 단계는 코드가 정하고 LLM은 따르기만 한다.
 
 1 부드럽게 (기본) → 2 분명하게 (최근 4주 중 2주 신호) → 3 현실적으로 (3주 이상, 또는 목표 진행이 늦어짐).
-2주 연속 신호가 없으면 한 단계 내려간다. 메모로 이유가 적힌 지출은 신호에서 뺀다.
+2주 연속 신호가 없으면 한 단계 내려간다. 메모로 설명된 지출(한 번뿐인 일·계획된 지출)만 신호에서 뺀다.
 기준값은 실험용 초기값이다.
 """
 from __future__ import annotations
 
 import datetime as dt
 
-from .weekly_review import WEEK, _matches, _spend
+from .weekly_review import WEEK, _matches, _spend, excused
 
 WINDOW, LEVEL2, LEVEL3, CALM_WEEKS = 4, 2, 3, 2
 NAMES = {1: "부드럽게", 2: "분명하게", 3: "현실적으로"}
@@ -21,9 +21,9 @@ NO_BLAME = "어느 단계든 비난하지 않는다 ('또', '왜' 금지). 사�
 
 
 def _memo_spend(rows: list[dict], today: str, pred=lambda r: True) -> int:
-    """이번 주 지출 중 유저가 메모로 이유를 적은 금액."""
+    """이번 주 지출 중 메모로 설명된 금액 (한 번뿐인 일·계획된 지출만, 반복 제한 적용). '그냥'·'스트레스'는 빼지 않는다."""
     w0 = (dt.date.fromisoformat(today) - dt.timedelta(days=WEEK)).isoformat()
-    return sum(_spend(r) for r in rows if w0 <= r["날짜"] < today and str(r.get("메모") or "").strip() and pred(r))
+    return sum(_spend(r) for r in rows if w0 <= r["날짜"] < today and pred(r) and excused(rows, r))
 
 
 def week_signal(rows: list[dict], today: str, budget: dict | None, review: dict | None) -> list[str]:

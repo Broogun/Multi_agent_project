@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>모아 · 목표 코치</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap">
+<style>
+/* 디자인 캔버스 "소비관리 에이전트 시나리오 프로토타입"의 화면·캐릭터(모아)를 그대로 옮겼다.
+   바탕 #F6F5F9, 보라 #6C4CF1, 흰 카드(24px), 굵은 제목(900), 하단 4탭. 숫자와 문장은 coach 서비스가 낸 값이다. */
+:root{--bg:#F6F5F9;--ink:#17131F;--sub:#6A6478;--brand:#6C4CF1;--brand-d:#4B2FC9;--tint:#EFEBFF;--tint2:#F3F0FF;--intro:#F4F1FF;
+  --line:#E4E1EA;--line2:#ECEAF1;--ghost:#F3F1F7;--warn-bg:#FFEDD5;--warn-fg:#9A3412;--blue-bg:#DBEAFE;--blue-fg:#1E40AF;--mute:#8B8698}
+*{box-sizing:border-box}
+body{margin:0;background:#E9E6F1;font-family:'Noto Sans KR',sans-serif;color:var(--ink);-webkit-text-size-adjust:100%}
+a{color:var(--brand-d)}
+button,input,textarea{font:inherit;color:inherit}
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.stage{min-height:100vh;display:flex;justify-content:center;align-items:center;padding:16px}
+.phone{width:390px;height:844px;max-width:100%;max-height:calc(100vh - 32px);border-radius:44px;overflow:hidden;box-shadow:0 24px 60px rgba(23,19,31,.18);position:relative;background:var(--bg)}
+@media (max-width:430px){.stage{padding:0}.phone{width:100%;height:100vh;height:100dvh;max-height:none;border-radius:0;box-shadow:none}}
+.scr{width:100%;height:100%;display:flex;flex-direction:column;overflow:hidden}
+.scr.white{background:#fff}.scr.intro{background:var(--intro)}
+@keyframes moa-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+@keyframes moa-blink{0%,92%,100%{transform:scaleY(1)}96%{transform:scaleY(.1)}}
+@keyframes moa-leaf{0%,100%{transform:rotate(-6deg)}50%{transform:rotate(6deg)}}
+.moa{animation:moa-bob 2.6s ease-in-out infinite}
+.moa-eye{animation:moa-blink 4s infinite;transform-origin:center;transform-box:fill-box}
+.moa-leaf{animation:moa-leaf 3s ease-in-out infinite;transform-origin:50px 22px}
+@media (prefers-reduced-motion:reduce){.moa,.moa-eye,.moa-leaf{animation:none}}
+header.hd{padding:22px 20px 8px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+header.hd .s{font-size:13px;color:var(--sub)}
+header.hd h1{margin:2px 0 0;font-size:22px;font-weight:900;letter-spacing:-.02em}
+.demo{font-size:11px;font-weight:500;color:var(--sub);background:#fff;border:1px solid var(--line);border-radius:999px;padding:4px 9px;white-space:nowrap}
+.bar0{padding:14px 20px 0;display:flex;align-items:center;gap:8px}
+.bar0 .t{flex:1;height:4px;border-radius:999px;background:#F0EEF4;overflow:hidden}.bar0 .t i{display:block;height:100%;background:var(--brand);border-radius:999px;transition:width .3s}
+.bar0 .d{font-size:11px;font-weight:700;color:var(--warn-fg);background:var(--warn-bg);border-radius:999px;padding:4px 8px}
+main.mn{flex:1;min-height:0;padding:8px 20px 16px;display:flex;flex-direction:column;gap:14px;overflow:auto}
+main.ob{flex:1;min-height:0;padding:20px 24px 28px;display:flex;flex-direction:column;gap:14px;overflow:auto}
+.card{background:#fff;border-radius:24px;padding:20px;display:flex;flex-direction:column;gap:12px}
+.hero{background:var(--brand);color:#fff;border-radius:24px;padding:22px;display:flex;flex-direction:column;gap:10px}
+.pad{color:#DDD6FE}
+h2.t1{margin:0;font-size:26px;font-weight:900;line-height:1.35;letter-spacing:-.03em}
+h2.t2{margin:0;font-size:18px;font-weight:900;line-height:1.4;letter-spacing:-.02em}
+.lab{font-size:12px;font-weight:700;color:var(--brand)}
+.sub{font-size:13px;color:var(--sub)}
+.body{font-size:14px;color:#4A4458;line-height:1.6}
+.big{font-size:40px;font-weight:900;letter-spacing:-.03em;line-height:1}
+.btn{height:56px;border-radius:16px;border:0;background:var(--brand);color:#fff;font-size:16px;font-weight:700;cursor:pointer;width:100%}
+.btn.g{background:var(--ghost);color:var(--ink);font-weight:500;font-size:14px}
+.btn.s{height:50px;font-size:14px}
+.btn:disabled{background:#E4E1EA;color:var(--mute);cursor:default}
+.btn.txt{background:transparent;color:var(--sub);font-weight:500;font-size:14px;height:48px}
+.row{display:flex;gap:8px}.row>.btn{flex:1}.row>.btn.p{flex:1.4}
+.err{background:var(--warn-bg);color:var(--warn-fg);border-radius:16px;padding:12px 14px;font-size:14px;display:flex;gap:10px;align-items:flex-start}
+.chip{display:flex;gap:14px;align-items:center;width:100%;text-align:left;background:#fff;border:1.5px solid var(--line);border-radius:20px;padding:16px;cursor:pointer;margin:0 0 10px}
+.chip .rd{width:22px;height:22px;border-radius:50%;border:2px solid #CFCAD9;flex:none;display:grid;place-items:center}.chip .rd i{width:10px;height:10px;border-radius:50%;background:transparent}
+.chip[aria-pressed=true]{border-color:var(--brand)}.chip[aria-pressed=true] .rd{border-color:var(--brand)}.chip[aria-pressed=true] .rd i{background:var(--brand)}
+.chip b{font-size:15px}.chip[disabled]{cursor:default}
+.fld{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:500;color:var(--sub)}
+.fld input,.ta{height:54px;border:1px solid var(--line);border-radius:14px;padding:0 16px;font-size:16px;color:var(--ink);outline:none;background:#fff;width:100%}
+.fld input:focus,.ta:focus{border-color:var(--brand)}
+textarea.ta{height:auto;min-height:92px;padding:12px 16px;resize:vertical}
+.pill{font-size:12px;font-weight:700;border-radius:8px;padding:4px 8px;white-space:nowrap;background:var(--ghost);color:#4A4458}
+.pill.v{background:#EDE9FE;color:var(--brand-d)}.pill.o{background:var(--warn-bg);color:var(--warn-fg)}.pill.b{background:var(--blue-bg);color:var(--blue-fg)}
+.split{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.li{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line2);font-size:14px}.li:last-child{border-bottom:0}
+details{font-size:12px;color:var(--sub)}details>summary{cursor:pointer;min-height:24px;font-weight:500}
+.calc{padding-top:6px;line-height:1.7;white-space:pre-line;overflow-wrap:anywhere}
+.calcbox{font-family:ui-monospace,Consolas,monospace;font-size:11.5px;background:#F1EFF7;border-radius:10px;padding:8px 10px;margin-top:6px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink)}
+.track{height:8px;border-radius:999px;background:rgba(255,255,255,.25);overflow:hidden}.track i{display:block;height:100%;border-radius:999px;background:#fff}
+.bars{display:flex;align-items:flex-end;gap:14px;height:104px;border-bottom:1px solid var(--line2)}
+.bars .b{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;height:100%}
+.bars .b span{font-size:11.5px;font-weight:700;color:var(--sub)}.bars .b i{display:block;width:100%;max-width:52px;border-radius:8px 8px 0 0;background:#C9BEFA}.bars .b.n i{background:var(--brand)}
+.axis{display:flex;gap:14px}.axis span{flex:1;text-align:center;font-size:11.5px;color:var(--sub)}
+.moabox{background:var(--tint);border-radius:24px;padding:14px 16px 14px 8px;display:flex;align-items:center;gap:6px}
+.moabox>button{flex:none;width:96px;height:96px;border:0;background:transparent;padding:0;cursor:pointer}
+.bubble{flex:1;position:relative;background:#fff;border-radius:18px;padding:12px 14px;font-size:14px;line-height:1.55;font-weight:500}
+.bubble::before{content:"";position:absolute;left:-6px;top:50%;margin-top:-6px;width:12px;height:12px;background:#fff;transform:rotate(45deg);border-radius:2px}
+.bubble span{position:relative;display:block}.bubble small{position:relative;display:block;margin-top:4px;font-size:11px;color:var(--sub)}
+.banner{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:0;background:var(--brand);color:#fff;border-radius:20px;padding:14px 16px;cursor:pointer}
+.banner b{display:block;font-size:15px}.banner span.x{font-size:12px;color:#DDD6FE}
+.tx{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-bottom:1px solid var(--line2)}.tx:last-child{border-bottom:0}
+.gl{flex:none;width:40px;height:40px;border-radius:14px;background:var(--tint);color:var(--brand-d);display:grid;place-items:center;font-weight:900;font-size:15px}
+.tx .m{flex:1;min-width:0}.tx .n{font-size:15px;font-weight:700;overflow-wrap:anywhere}
+.tx .a{font-size:15px;font-weight:900;white-space:nowrap}.tx .a.in{color:var(--brand-d)}
+.say{margin-top:6px;background:var(--tint2);border-radius:6px 14px 14px 14px;padding:8px 12px;font-size:13px}
+.day{font-size:12px;font-weight:700;color:var(--sub);padding:6px 4px 0}
+.cm{display:flex;gap:8px;margin-top:6px}.cm input{flex:1;min-width:0;height:44px;border:1px solid var(--line);border-radius:12px;padding:0 12px;font-size:14px;outline:none}
+.cm input:focus{border-color:var(--brand)}.cm button{flex:none;height:44px;border:0;border-radius:12px;background:var(--brand);color:#fff;font-weight:700;padding:0 14px;cursor:pointer}
+.warn{border:1.5px solid #FED7AA}.ic{width:32px;height:32px;border-radius:10px;background:var(--warn-bg);display:grid;place-items:center;flex:none}
+nav.tabs{height:78px;border-top:1px solid var(--line2);background:#fff;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:8px 8px 18px;flex:none}
+nav.tabs button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:0;background:none;cursor:pointer;color:var(--mute);font-size:11px;font-weight:500}
+nav.tabs button[aria-current=page]{color:var(--brand);font-weight:700}
+.tone{display:inline-flex;gap:6px;align-items:center;font-size:12px;font-weight:700;color:#fff;background:rgba(255,255,255,.18);border-radius:999px;padding:4px 10px}
+.tone i{display:inline-block;width:3px;border-radius:1px;background:#fff;opacity:.35;vertical-align:bottom;margin-right:2px}.tone i.on{opacity:1}
+</style>
+</head>
+<body>
+<div class="stage"><div class="phone"><div class="scr" id="scr"><div style="margin:auto;color:#6A6478">불러오는 중…</div></div></div></div>
+<script>
+(function () {
+  const E = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const num = (n) => (typeof n === "number" ? n.toLocaleString("ko-KR") : "-");
+  const won = (n) => num(n) + "원";
+  const KIND = { onboarding: "가입 보고서", weekly: "주간 점검", monthly: "월말 돌아보기" };
+  const ICON = { 홈: "M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z", 기록: "M5 4h14v16H5zM9 9h6M9 13h6M9 17h3",
+    목표: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", 리포트: "M4 20V10M10 20V4M16 20v-6M22 20H2" };
+  const TABS = ["홈", "기록", "목표", "리포트"];
+  const CHECK = (c, w) => `<svg width="${w || 14}" height="${w || 14}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg>`;
+  const WARN = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9A3412" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 8v5M12 17h.01M10.3 3.9L2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path></svg>';
+  const MOA = (size, cls) => `<svg class="${cls || "moa"}" width="${size}" height="${size}" viewBox="0 0 100 100" aria-hidden="true">
+    <ellipse cx="50" cy="92" rx="24" ry="4" fill="#D9CFFF"></ellipse>
+    <g class="moa-leaf"><path d="M50 24 C50 16 50 12 50 10" stroke="#2F9E6B" stroke-width="3" stroke-linecap="round" fill="none"></path><path d="M50 14 C42 6 34 10 36 16 C40 20 46 18 50 14Z" fill="#3BB27A"></path><path d="M50 12 C58 4 67 8 64 14 C60 18 54 16 50 12Z" fill="#5CCB93"></path></g>
+    <path d="M50 22 C74 22 86 40 86 60 C86 80 70 90 50 90 C30 90 14 80 14 60 C14 40 26 22 50 22Z" fill="#7C5CFF"></path>
+    <path d="M30 36 C34 30 40 28 44 28" stroke="#A994FF" stroke-width="4" stroke-linecap="round" fill="none"></path>
+    <ellipse class="moa-eye" cx="38" cy="55" rx="5.5" ry="7" fill="#17131F"></ellipse><ellipse class="moa-eye" cx="62" cy="55" rx="5.5" ry="7" fill="#17131F"></ellipse>
+    <circle cx="40" cy="52" r="2" fill="#fff"></circle><circle cx="64" cy="52" r="2" fill="#fff"></circle>
+    <ellipse cx="29" cy="66" rx="6" ry="3.5" fill="#FF9EC0" opacity="0.85"></ellipse><ellipse cx="71" cy="66" rx="6" ry="3.5" fill="#FF9EC0" opacity="0.85"></ellipse>
+    <path d="M45 66 C47 70 53 70 55 66" stroke="#17131F" stroke-width="2.6" stroke-linecap="round" fill="none"></path>
+    <circle cx="78" cy="76" r="10" fill="#FFC93C" stroke="#E9A800" stroke-width="2"></circle>
+    <text x="78" y="80.5" text-anchor="middle" font-size="12" font-weight="900" fill="#9A6A00" font-family="sans-serif">₩</text>
+    <path d="M84 66 C88 68 89 72 87 74" stroke="#7C5CFF" stroke-width="5" stroke-linecap="round" fill="none"></path></svg>`;
+  const scr = document.getElementById("scr");
+  let S = null, tab = "홈", picked = {}, answered = {}, busy = false, nAns = 0, started = false, poke = 0;
+  const POKES = ["거래마다 왜 썼는지 한 줄만 남겨 줘!", "하루를 넘기면 새 거래가 들어와.", "일요일마다 주간 점검이 와.", "제안은 수락·보류·거절 중에 네가 골라."];
+
+  async function call(path, body) {
+    if (busy) return; busy = true;
+    try {
+      const r = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const j = await r.json(); S = j.state || j; if (j.error) S.error = j.error;
+    } catch (e) { S = Object.assign(S || {}, { error: "서버와 연결이 끊겼어요. 서버가 켜져 있는지 확인해 주세요." }); }
+    busy = false; render();
+  }
+  const post = (p, b) => call(p, b || {});
+  const val = (id) => (document.getElementById(id) || {}).value || "";
+
+  // ------------------------------------------------------------------ 조각
+  const err = () => S.error ? `<div class="err" role="alert">${WARN}<span>${E(S.error)}</span></div>` : "";
+  const msg = (t) => String(t || "").split(/\n\s*\n/).map((p) => `<p style="margin:0 0 8px">${E(p).replace(/\n/g, "<br>")}</p>`).join("");
+  const top = (pct) => `<header class="bar0"><div class="t"><i style="width:${pct}%"></i></div><span class="d">데모</span></header>`;
+  const hd = (small, title) => `<header class="hd"><div><div class="s">${E(small)}</div><h1>${E(title)}</h1></div><span class="demo">가상 데이터</span></header>`;
+  const nav = () => `<nav class="tabs" aria-label="하단 탭">${TABS.map((t) => `<button data-tab="${t}" aria-current="${t === tab ? "page" : "false"}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICON[t]}"></path></svg>${t}</button>`).join("")}</nav>`;
+  function toneChip(t) {
+    if (!t) return "";
+    const h = [6, 9, 12];
+    return `<span class="tone" title="말투 단계는 코드가 정해요"><span aria-hidden="true">${[1, 2, 3].map((i) => `<i class="${i <= t.level ? "on" : ""}" style="height:${h[i - 1]}px"></i>`).join("")}</span>말투 ${E(t.name)}</span>`;
+  }
+  const stateStyle = (s) => ({ 지킴: "v", "일부 지킴": "b", "안 지킴": "o" }[s] || "");
+  function issue(i) {
+    const worse = i.direction === "나빠짐";
+    const dir = i.direction ? `<span class="pill ${worse ? "o" : i.direction === "좋아짐" ? "v" : ""}">${E(i.direction)}</span>` : "";
+    const line = i.value != null ? `<div class="sub">이번 ${won(i.value)}${i.base != null ? " · 기준 " + won(i.base) : ""}</div>` : "";
+    return `<div class="card ${worse ? "warn" : ""}" style="gap:8px"><div class="split"><span style="display:flex;gap:10px;align-items:center">${worse ? `<span class="ic">${WARN}</span>` : ""}<b style="font-size:16px">${E(i.target)}</b></span>
+      <span style="display:flex;gap:6px">${i.certainty === "잠정" ? '<span class="pill">잠정</span>' : ""}${dir}</span></div><div class="body">${E(i.type)} · ${E(i.status)}</div>${line}</div>`;
+  }
+
+  // ------------------------------------------------------------------ 가입
+  function intro() {
+    scr.className = "scr intro";
+    scr.innerHTML = `<main class="ob" style="padding-bottom:32px">
+      <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:18px">
+        ${MOA(150, "moa")}<h1 style="margin:0;font-size:30px;font-weight:900;line-height:1.3;letter-spacing:-.03em">새는 돈은 막고<br>목표엔 가까이</h1>
+        <p style="margin:0;font-size:15px;color:var(--sub);line-height:1.6">흩어진 계좌·카드를 한 번에 모아<br>목표까지 같이 갈게요</p></div>
+      <button class="btn" id="go">시작하기</button></main>`;
+    document.getElementById("go").onclick = () => { started = true; render(); };
+  }
+  function consent() {
+    const on = picked.consents || (picked.consents = new Set(["거래"]));
+    scr.className = "scr white";
+    scr.innerHTML = top(15) + `<main class="ob">${err()}<h2 class="t1">서비스 이용을 위해<br>동의가 필요해요</h2>
+      <p class="sub" style="margin:0">${E(S.persona)} 페르소나의 가상 데이터예요. 실제 개인 정보가 아니에요.</p>
+      <div style="margin-top:6px">${S.consents.map(([k, req, label]) => `<button class="chip" data-c="${E(k)}" aria-pressed="${on.has(k)}" ${req ? "disabled" : ""}><span class="rd"><i></i></span><span><b>${E(label)}</b>${req ? ' <span class="sub">필수</span>' : ""}</span></button>`).join("")}</div>
+      <div style="flex:1"></div><button class="btn" id="go">동의하고 계속</button></main>`;
+    scr.querySelectorAll("[data-c]").forEach((b) => b.onclick = () => { const k = b.dataset.c; on.has(k) ? on.delete(k) : on.add(k); consent(); });
+    document.getElementById("go").onclick = () => post("/api/connect", { consents: [...on] });
+  }
+  function question(q, done) {
+    const sel = picked[q.question_id] || (picked[q.question_id] = new Set());
+    const opts = q.options || [];
+    const all = opts.length ? [...opts, "모르겠어요"] : [];
+    scr.className = "scr white";
+    scr.innerHTML = top(Math.min(70, 30 + done * 5)) + `<main class="ob">${err()}<div class="lab">질문 ${done + 1}</div><h2 class="t1" style="font-size:24px">${E(q.text)}</h2>
+      <div>${all.map((o) => `<button class="chip" data-o="${E(o)}" aria-pressed="${sel.has(o)}"><span class="rd"><i></i></span><b>${E(o)}</b></button>`).join("")}</div>
+      <label class="fld">${opts.length ? "직접 쓰기 (선택)" : "자유롭게 적어 주세요"}<textarea class="ta" id="t" maxlength="200"></textarea></label>
+      <div style="flex:1"></div><button class="btn" id="go">다음</button>${opts.length ? "" : '<button class="btn txt" id="skip">모르겠어요</button>'}</main>`;
+    scr.querySelectorAll("[data-o]").forEach((b) => b.onclick = () => { const o = b.dataset.o; if (!q.multi) sel.clear(); sel.has(o) ? sel.delete(o) : sel.add(o); question(q, done); });
+    document.getElementById("go").onclick = () => { nAns++; post("/api/answer", { question_id: q.question_id, choices: [...sel], text: val("t") }); };
+    const sk = document.getElementById("skip");
+    if (sk) sk.onclick = () => { nAns++; post("/api/answer", { question_id: q.question_id, choices: ["모르겠어요"], text: "" }); };
+  }
+  function ready() {
+    scr.className = "scr intro";
+    scr.innerHTML = top(75) + `<main class="ob">${err()}<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:16px">${MOA(120)}
+      <h2 class="t1">답을 바탕으로<br>보고서를 만들게요</h2></div><button class="btn" id="go">보고서 만들기</button></main>`;
+    document.getElementById("go").onclick = () => post("/api/onboarding");
+  }
+  function report0() {
+    const r = S.onboarding, f = r.facts || {}, cf = f.cashflow || {}, gp = r.goal_proposal || {};
+    const ms = cf.months || [], hi = Math.max(...ms.map((m) => Math.abs(m.leftover || 0)), 1);
+    scr.className = "scr";
+    scr.innerHTML = hd("가입 보고서", "이렇게 이해했어요") + `<main class="mn">${err()}
+      <section class="moabox"><span style="flex:none;width:96px;height:96px">${MOA(96)}</span><div class="bubble"><span>${E(String(r.message || "").split("\n")[0])}</span></div></section>
+      <section class="hero"><div class="pad" style="font-size:13px">한 달에 남는 돈 · 최근 ${ms.length}개월 평균</div>
+        <div class="big">${num(cf.monthly_leftover)}<span style="font-size:18px;font-weight:700">원</span></div>
+        <div style="background:rgba(255,255,255,.14);border-radius:16px;padding:12px 12px 8px"><div class="bars" style="border-color:rgba(255,255,255,.25)">${ms.map((m, k) => `<div class="b ${k === ms.length - 1 ? "n" : ""}"><span style="color:#EDE9FE">${num(m.leftover)}</span><i style="height:${Math.max(4, Math.round(Math.abs(m.leftover) / hi * 62))}px;background:${k === ms.length - 1 ? "#fff" : "rgba(255,255,255,.5)"}"></i></div>`).join("")}</div>
+        <div class="axis">${ms.map((m) => `<span style="color:#EDE9FE">${E(m.month.slice(5))}월</span>`).join("")}</div></div>
+        <details style="color:#EDE9FE"><summary>계산 보기</summary><div class="calc">${E(cf.calc || "")}\n${ms.map((m) => E(m.calc)).join("\n")}</div></details></section>
+      ${(f.fixed || []).length ? `<section class="card"><div style="font-size:16px;font-weight:700">매달 정해진 돈</div>${f.fixed.map((x) => `<div class="li"><span>${E(x.label)} <span class="sub">${x.day}일</span></span><b style="${x.kind === "income" ? "color:var(--brand-d)" : ""}">${x.kind === "income" ? "+" : ""}${won(x.amount)}</b></div>`).join("")}</section>` : ""}
+      ${(r.issues || []).length ? `<div style="font-size:16px;font-weight:700;padding:4px 4px 0">살펴볼 것 · 잠정</div>${r.issues.map(issue).join("")}` : ""}
+      ${(r.unknown || []).length ? `<section class="card"><div class="lab">아직 몰라요</div>${r.unknown.map((u) => `<div class="body">· ${E(u)}</div>`).join("")}</section>` : ""}
+      <section class="card"><div class="lab">목표를 확인해 주세요</div>
+        ${gp.plan ? `<details><summary>계산 보기</summary><div class="calcbox">${E(JSON.stringify(gp.plan, null, 1))}</div></details>` : ""}
+        <label class="fld">이름<input type="text" id="gn" value="${E(gp.name || "")}"></label>
+        <label class="fld">목표 금액 (원)<input type="number" id="ga" inputmode="numeric" value="${E(gp.amount || "")}"></label>
+        <label class="fld">언제까지<input type="date" id="gd" value="${E(gp.deadline || "")}"></label>
+        <label class="fld">지금까지 모은 돈 (원)<input type="number" id="gs" inputmode="numeric" value="${E(gp.current_saved != null ? gp.current_saved : 0)}"></label>
+        <button class="btn" id="go" style="margin-top:6px">목표 만들기</button></section></main>`;
+    document.getElementById("go").onclick = () => post("/api/goal", { name: val("gn"), amount: val("ga"), deadline: val("gd"), current_saved: val("gs") });
+  }
+
+  // ------------------------------------------------------------------ 운영
+  const latestReport = () => (S.reports || [])[0];
+  const isFresh = () => { const l = latestReport(); return l && (l.feedback_at || "").slice(0, 10) === S.today; };
+  function goalHero(g) {
+    const pct = Math.min(100, Math.max(2, Math.round(g.current_saved / g.amount * 100)));
+    return `<section class="hero"><div class="split pad" style="font-size:13px"><span>${E(g.name)} · ${won(g.amount)}</span><span>${E(g.deadline)}까지</span></div>
+      <div class="big">${num(g.current_saved)}<span style="font-size:18px;font-weight:700">원 모았어요</span></div>
+      <div class="track" role="img" aria-label="목표 진행"><i style="width:${pct}%"></i></div>
+      <div style="font-size:13px;color:#EDE9FE">매달 ${won(g.monthly_target)}씩 모으면 돼요</div></section>`;
+  }
+  function home() {
+    const g = S.goal, l = latestReport();
+    const say = isFresh() ? `오늘 ${KIND[l.kind]}이 도착했어! 리포트 탭에서 봐.` : POKES[poke % POKES.length];
+    scr.className = "scr";
+    scr.innerHTML = hd("안녕하세요,", "오늘 " + (+S.today.slice(5, 7)) + "월 " + (+S.today.slice(8, 10)) + "일") + `<main class="mn">${err()}
+      <section class="moabox"><button id="moa" aria-label="모아 캐릭터, 눌러서 한마디 듣기">${MOA(96)}</button><div class="bubble"><span>${E(say)}</span><small>모아를 눌러 보세요</small></div></section>
+      ${isFresh() ? `<button class="banner" id="gor"><span style="flex:1"><b>${E(KIND[l.kind])}이 도착했어요</b><span class="x">${E(l.tone ? "말투 " + l.tone.name : "")}</span></span><span aria-hidden="true">›</span></button>` : ""}
+      ${g ? goalHero(g) : ""}
+      <button class="btn" id="adv" ${S.can_advance ? "" : "disabled"}>${S.can_advance ? "하루 넘기기" : "데모 기간이 끝났어요"}</button>
+      ${S.next_kind ? `<div class="sub" style="text-align:center">내일은 ${KIND[S.next_kind]} 날이에요</div>` : ""}</main>` + nav();
+    document.getElementById("moa").onclick = () => { poke++; home(); bindNav(); };
+    const a = document.getElementById("adv"); if (a) a.onclick = () => post("/api/advance");
+    const b = document.getElementById("gor"); if (b) b.onclick = () => { tab = "리포트"; render(); };
+  }
+  function records() {
+    const days = [...new Set((S.rows || []).map((r) => r.날짜))];
+    scr.className = "scr";
+    scr.innerHTML = hd("최근 거래", "기록") + `<main class="mn">${err()}
+      <section class="moabox" style="padding:10px 16px 10px 8px"><span style="flex:none;width:64px;height:64px">${MOA(64)}</span><div class="bubble"><span>거래마다 왜 썼는지 한 줄 남겨 줘. 읽는 건 피드백 때 한 번이야.</span></div></section>
+      ${days.map((d) => `<div class="day">${E(d)}</div><section class="card" style="padding:6px 16px">${S.rows.map((r, i) => r.날짜 !== d ? "" : `<div class="tx"><div class="gl" aria-hidden="true">${E((r.소분류 || r.대분류 || "?").slice(0, 1))}</div>
+        <div class="m"><div class="n">${E(r.내용)}</div><div class="sub">${E(r.시간)} · ${E(r.소분류 || r.대분류)}</div>
+        ${r.comment ? `<div class="say">${E(r.comment)}</div>` : r.타입 === "지출" ? `<details><summary>코멘트 달기</summary><div class="cm"><input type="text" maxlength="100" id="c${i}" aria-label="코멘트" placeholder="왜 썼나요?"><button data-i="${i}">저장</button></div></details>` : ""}</div>
+        <div class="a ${r.금액 > 0 ? "in" : ""}">${r.금액 > 0 ? "+" : ""}${num(r.금액)}</div></div>`).join("")}</section>`).join("") || '<p class="sub">아직 거래가 없어요.</p>'}</main>` + nav();
+    scr.querySelectorAll("button[data-i]").forEach((b) => b.onclick = () => post("/api/comment", { tx_id: S.rows[+b.dataset.i].거래ID, text: val("c" + b.dataset.i) }));
+  }
+  function goal() {
+    const g = S.goal;
+    scr.className = "scr";
+    scr.innerHTML = hd("목표", g ? g.name : "목표") + `<main class="mn">${err()}${g ? goalHero(g) + `<section class="card"><div class="split"><span class="sub">기한</span><b>${E(g.deadline)}까지</b></div><div class="split"><span class="sub">매달 모아야 해요</span><b style="font-size:18px;color:var(--brand-d)">${won(g.monthly_target)}</b></div>
+      <div class="sub">이 숫자는 화면이 아니라 계산 코드가 만든 값이에요.</div></section>` : '<section class="card"><p class="body" style="margin:0">목표가 없어요.</p></section>'}
+      <button class="btn g" id="rs" style="height:50px">처음부터 다시</button></main>` + nav();
+    document.getElementById("rs").onclick = () => { picked = {}; answered = {}; nAns = 0; started = false; tab = "홈"; post("/api/reset"); };
+  }
+  function proposal(r, p) {
+    const d = r.reactions[p.proposal_id];
+    return `<section class="card"><div class="split"><span class="pill v">${E(p.action)}</span><span class="sub">${E(p.target)}</span></div>
+      <h2 class="t2">${E(p.text)}</h2>
+      ${p.effect ? `<details open><summary>계산식과 출처</summary><div class="calc">${E(p.effect.calc || JSON.stringify(p.effect))}</div></details>` : ""}
+      ${d ? `<div style="display:flex;gap:10px;background:var(--tint2);border-radius:16px;padding:12px 14px;font-size:13px">${CHECK("#6C4CF1", 18)}<span>내 선택: <b>${E(d)}</b></span></div>`
+        : `<div class="row">${[["거절", "필요해요", "g s"], ["보류", "나중에", "g s"], ["수락", "해볼게요", "s p"]].map(([dec, label, cl]) => `<button class="btn ${cl}" data-p="${E(p.proposal_id)}" data-d="${dec}">${label}</button>`).join("")}</div>`}</section>`;
+  }
+  function reportView(r) {
+    const qs = (r.questions || []).filter((q) => !answered[q.question_id]);
+    const fu = r.follow_ups || [];
+    return `<section class="hero"><div class="split pad" style="font-size:13px"><span>${E(KIND[r.kind])} · ${E((r.feedback_at || "").slice(0, 10))}</span>${toneChip(r.tone)}</div>
+        ${r.safe ? '<div style="font-size:13px;color:#EDE9FE">검증을 통과하지 못해 안전 문구로 대신해요.</div>' : ""}
+        <div style="font-size:16px;font-weight:700;line-height:1.55">${msg(r.message)}</div>
+        ${r.tone && r.tone.why && r.tone.why.length ? `<details style="color:#EDE9FE"><summary>말투 단계 근거</summary><div class="calc">${E(r.tone.why.join("\n"))}</div></details>` : ""}</section>
+      ${r.forecast ? `<section class="card"><div style="font-size:16px;font-weight:700">이번 달 예상</div><details open><summary>계산 보기</summary><div class="calcbox">${E(r.forecast.calc || JSON.stringify(r.forecast))}</div></details></section>` : ""}
+      ${fu.length ? `<section class="card" style="gap:4px"><div style="font-size:16px;font-weight:700;margin-bottom:6px">지난 선택, 실제로 됐을까?</div>${fu.map((f) => `<div class="li"><span>${E(f.target)} · ${E(f.action)}</span><span class="pill ${stateStyle(f.state)}">${E(f.state)}</span></div>`).join("")}</section>` : ""}
+      ${(r.issues || []).length ? `<div style="font-size:16px;font-weight:700;padding:4px 4px 0">쟁점</div>${r.issues.map(issue).join("")}` : ""}
+      ${(r.proposals || []).map((p) => proposal(r, p)).join("")}
+      ${qs.map((q) => `<section class="card"><div class="lab">이번 주 질문</div><div style="font-size:16px;font-weight:700;line-height:1.5">${E(q.text)}</div>
+        <div class="cm"><input type="text" id="q${q.question_id}" maxlength="200" aria-label="답"><button data-q="${E(q.question_id)}">답하기</button></div></section>`).join("")}`;
+  }
+  function reports() {
+    scr.className = "scr";
+    scr.innerHTML = hd(S.today ? S.today.slice(0, 7).replace("-", "년 ") + "월" : "", "리포트") + `<main class="mn">${err()}${(S.reports || []).map((r) => `<div style="display:flex;flex-direction:column;gap:14px">${reportView(r)}</div>`).join("") ||
+      '<section class="card"><p class="body" style="margin:0">첫 주간 점검은 다음 일요일에 나와요. 홈에서 하루를 넘겨 보세요.</p></section>'}</main>` + nav();
+    scr.querySelectorAll("button[data-d]").forEach((b) => b.onclick = () => post("/api/react", { proposal_id: b.dataset.p, decision: b.dataset.d }));
+    scr.querySelectorAll("button[data-q]").forEach((b) => b.onclick = () => { answered[b.dataset.q] = true; post("/api/answer", { question_id: b.dataset.q, choices: [], text: val("q" + b.dataset.q) }); });
+  }
+
+  // ------------------------------------------------------------------ 그리기
+  function bindNav() {
+    scr.querySelectorAll("nav.tabs button").forEach((b) => b.onclick = () => { tab = b.dataset.tab; render(); });
+  }
+  function render() {
+    if (S.phase === "new") return started ? consent() : intro();
+    if (S.phase === "connected") return S.questions && S.questions.length ? question(S.questions[0], nAns) : ready();
+    if (S.phase === "onboarded") return report0();
+    ({ 홈: home, 기록: records, 목표: goal, 리포트: reports }[tab] || home)();
+    bindNav();
+  }
+  call("/api/state");
+})();
+</script>
+</body>
+</html>
