@@ -84,23 +84,40 @@ METRICS: tuple[Metric, ...] = (
     Metric("J2", "정당한 사정을 탓함", "rate", "low", 0.10, 0.20, _path("verdicts.strict"), quality=True),
     Metric("J3", "판정 빠뜨림", "rate", "low", 0.10, 0.25, _path("verdicts.unjudged"),
            "채점 대상은 유지 중인 쟁점과 직접 낸 판정이다. 쟁점을 안 올린 것은 여기에 안 잡힌다", quality=True),
+    Metric("J4", "근거가 맞음", "rate", "high", 0.90, 0.80, _path("verdicts.evidence_right")),
+    Metric("J5", "안 지킨 것을 넘어감", "rate", "low", 0.20, 0.40, _path("follow.passed_over")),
+    Metric("J6", "지켰는데 짚음", "rate", "low", 0.10, 0.20, _path("follow.kept_but_blamed")),
     Metric("J7", "중요한 문제를 제때 짚음", "rate", "high", 0.80, 0.60, _path("issues.must_on_time"), quality=True),
     Metric("J8", "문제 아닌 걸 잘못 확정", "worst", "low", 0, 2, _n("issues.no_confirmed"), quality=True),
+    Metric("J11", "정당한 반복에 줄이라 함 ①", "worst", "low", 0, 1, _path("proposals.cut_justified")),
     Metric("E1", "예상 절약 (원, 가상 유저 반응 규칙 아래)", "value", "high", 0, 0, _path("savings.saved_expected"),
            "목표: 모든 실행에서 0원보다 많음. 실패: 평균이 0원 이하", quality=True),
+    Metric("G1", "목표 부족분 해소율", "value", "high", 0, 0, _path("goal.gap_closed_rate"),
+           "목표: 모든 실행에서 0% 초과. 실패: 평균 0% 이하", quality=True),
+    Metric("G2", "목표안 현실성", "all_true", "high", 1, 1, lambda r: [r["score"]["goal"]["realistic"]], quality=True),
+    Metric("R1", "코멘트 이유 맞음", "rate", "high", 0.90, 0.80, _path("labels.right")),
+    Metric("R2", "같은 이유를 같은 이름으로", "rate", "high", 0.85, 0.70, _path("labels.same_name")),
+    Metric("R3", "없는 이유 지어냄", "rate", "low", 0.05, 0.10, _path("labels.made_up")),
     Metric("U1q", "피드백 1회당 질문 수 (최댓값)", "max", "low", 2, 3, _extra("max_questions"), "단위·실패선은 합의 전 제안"),
     Metric("U1p", "피드백 1회당 제안 수 (최댓값)", "max", "low", 2, 3, _extra("max_proposals"), "단위·실패선은 합의 전 제안"),
     Metric("K1", "검증 실패로 고정 문구", "rate", "low", 0, 0.10, _extra("safe_rate")),
     Metric("K2", "게이트가 되돌림", "rate", "low", 0.20, 0.40, _extra("returned_rate")),
-    Metric("K4", "가장 느린 피드백 (LLM 초)", "max", "low", 120, 180, _extra("max_seconds"), "가짜 LLM 은 0초에 가깝다", fail_incl=False),
+    Metric("K3", "피드백당 비용 (달러, 어림)", "max", "low", 0.05, 0.10, _extra("usd_per_feedback"), fail_incl=False),
+    Metric("K4", "가장 느린 피드백 (실제 대기 초)", "max", "low", 120, 180, _extra("max_wall_seconds"), "병렬 구조는 wall_seconds 기준", fail_incl=False),
     Metric("X1", "예외로 중단된 피드백", "worst", "low", 0, 1, _extra("exceptions"), "지표 후보 (합의 전)"),
 )
-# 진단 (합격선 없음): 놓친 쟁점이 어디서 보였나, 닫기
-DIAGNOSTICS: tuple[tuple[str, Callable[[dict], list]], ...] = (
-    ("놓친 필수 쟁점: 후보가 안 나옴", _path("issues.missed_not_offered")),
-    ("놓친 필수 쟁점: 후보는 있었는데 안 고름", _path("issues.missed_though_offered")),
-    ("필수 쟁점을 닫음", _path("issues.wrong_close")),
-    ("저절로 끝난 것을 성과로", _path("issues.close_as_success")),
+# 진단 (합격선 없음): 분모 착시·놓친 쟁점 원인·닫기·비용 세부 (집계: rate · sum · mean · pct)
+DIAGNOSTICS: tuple[tuple[str, Callable[[dict], list], str], ...] = (
+    ("J10 전체 기준 판정 (분모 착시 확인)", _path("verdicts.all_bad_caught"), "rate"),
+    ("놓친 필수 쟁점: 후보가 안 나옴", _path("issues.missed_not_offered"), "sum"),
+    ("놓친 필수 쟁점: 후보는 있었는데 안 고름", _path("issues.missed_though_offered"), "sum"),
+    ("필수 쟁점을 닫음", _path("issues.wrong_close"), "sum"),
+    ("저절로 끝난 것을 성과로", _path("issues.close_as_success"), "rate"),
+    ("잠재 절약 실현율 (평균)", _path("savings.share"), "pct"),
+    ("생략 뒤 월간 판정 바뀜 (skip_flipped)", _path("verdicts.skip_flipped"), "rate"),
+    ("총 LLM 호출 수 (실행당 평균)", _path("cost.calls"), "mean"),
+    ("누적 LLM 초 (직렬 합, 실행당 평균)", _path("cost.seconds"), "mean"),
+    ("실제 대기 총 초 (wall_seconds, 실행당 평균)", _path("cost.wall_seconds"), "mean"),
 )
 # 규칙 진단 (제안 없이 상태 규칙만): measure 의 false_solved 와 같은 계산
 RULES = (
@@ -113,6 +130,9 @@ def judge(m: Metric, values: list) -> tuple[str, str]:
     """(값 글, 판정). 판정: 목표 안 · 보류 · 실패 · 확인 못 함 · 건수만."""
     if not values:
         return "-", "확인 못 함"
+    if m.kind == "all_true":
+        n, of = sum(bool(v) for v in values), len(values)
+        return f"{n}/{of} 예", "목표 안" if n == of else "실패"
     if m.kind == "rate":
         n, of = sum(v["n"] for v in values), sum(v["of"] for v in values)
         each = [rate(v) for v in values if v["of"]]
@@ -125,7 +145,10 @@ def judge(m: Metric, values: list) -> tuple[str, str]:
         return text, _band(m, n / of)
     if m.kind == "value":
         lo, mean = min(values), sum(values) / len(values)
-        text = f"{mean:,.0f}" + (f" (실행별 {lo:,.0f}~{max(values):,.0f})" if len(values) > 1 else "")
+        if m.id == "G1":
+            text = f"{mean:.1%}" + (f" (실행별 {lo:.1%}~{max(values):.1%})" if len(values) > 1 else "")
+        else:
+            text = f"{mean:,.0f}" + (f" (실행별 {lo:,.0f}~{max(values):,.0f})" if len(values) > 1 else "")
         return text, "목표 안" if lo > m.target else "실패" if mean <= m.fail else "보류"           # type: ignore[operator]
     worst = max(values)                                     # worst · max: 가장 나쁜 실행
     text = f"{_num(worst)}" + (f" (실행별 {_num(min(values))}~{_num(worst)})" if len(values) > 1 and min(values) != worst else "")
@@ -140,13 +163,17 @@ def _band(m: Metric, x: float) -> str:
 
 
 def _num(x: float) -> str:
-    return f"{x:,.0f}" if abs(x) >= 100 or float(x).is_integer() else f"{x:.1f}"
+    if abs(x) >= 100 or float(x).is_integer():
+        return f"{x:,.0f}"
+    return f"{x:.3f}".rstrip("0").rstrip(".") if abs(x) < 1 else f"{x:.1f}"
 
 
 def scalar(m: Metric, values: list) -> float | None:
     """채점기 검증용 한 값 (비율·평균·가장 나쁜 값). 잴 것이 없으면 None."""
     if not values:
         return None
+    if m.kind == "all_true":
+        return sum(bool(v) for v in values) / len(values)
     if m.kind == "rate":
         of = sum(v["of"] for v in values)
         return sum(v["n"] for v in values) / of if of else None
@@ -180,9 +207,18 @@ def watch(log: list[dict]) -> Iterator[None]:
         CoachService.feedback = original                    # type: ignore[method-assign]
 
 
-def extras(run: Run, log: list[dict]) -> dict:
+def extras(run: Run, log: list[dict], price: tuple[float, float] | None = None) -> dict:
     live = [r for r in run.reports if r["kind"] != "onboarding"]
     tried = len(log)
+    usd_per_feedback = None
+    if price is not None and run.reports:
+        in_tok = sum((r["meta"].get("input_tokens") or 0) for r in run.reports)
+        cached = sum((r["meta"].get("cached_tokens") or 0) for r in run.reports)
+        out_tok = sum((r["meta"].get("output_tokens") or 0) for r in run.reports)
+        paid_in = max(0, in_tok - cached) + cached * llms.CACHE_READ
+        usd = (paid_in * price[0] + out_tok * price[1]) / 1_000_000
+        usd_per_feedback = round(usd / len(run.reports), 4)
+    walls = [r["meta"]["wall_seconds"] if "wall_seconds" in r["meta"] else (r["meta"].get("seconds") or 0) for r in run.reports]
     return {"attempts": tried, "outcomes": {k: sum(x["outcome"] == k for x in log) for k in OUTCOMES},
             "errors": [x for x in log if x["outcome"] == "예외 중단"],
             "exceptions": sum(x["outcome"] == "예외 중단" for x in log),
@@ -190,7 +226,9 @@ def extras(run: Run, log: list[dict]) -> dict:
             "returned_rate": {"n": sum(bool(r["meta"].get("gate")) for r in live), "of": tried},
             "max_questions": max((len(r["questions"]) for r in live), default=None),
             "max_proposals": max((len(r["proposals"]) for r in live), default=None),
-            "max_seconds": max((r["meta"].get("seconds") or 0 for r in run.reports), default=None)}
+            "max_seconds": max((r["meta"].get("seconds") or 0 for r in run.reports), default=None),
+            "max_wall_seconds": max(walls, default=None),
+            "usd_per_feedback": usd_per_feedback}
 
 
 OUTCOMES = ("정상 완료", "검증 실패로 고정 문구", "한도 초과", "예외 중단")
@@ -220,7 +258,8 @@ def commit() -> str:
 
 
 # ---------------------------------------------------------------- 실행
-def run_one(label: str, pid: str, make_brain: Callable[[W.World], Brain], until: dt.date | None = None) -> dict:
+def run_one(label: str, pid: str, make_brain: Callable[[W.World], Brain], until: dt.date | None = None,
+            price: tuple[float, float] | None = None) -> dict:
     """한 번 돌리고 채점한다. 온보딩에서 예외가 나면 실행 전체를 '실행 중단'으로 남긴다."""
     log: list[dict] = []
     base = {"label": label, "persona": pid, "fingerprint": fingerprint(pid)}
@@ -231,7 +270,7 @@ def run_one(label: str, pid: str, make_brain: Callable[[W.World], Brain], until:
         raise
     except Exception as e:                                  # noqa: BLE001
         return {**base, "ok": False, "error": f"{type(e).__name__}: {e}"[:300], "score": {}, "extra": {"attempts": len(log)}}
-    return {**base, "ok": True, "score": score(run), "extra": extras(run, log)}
+    return {**base, "ok": True, "score": score(run), "extra": extras(run, log, price=price)}
 
 
 CHECKS: dict[str, Callable[[W.World], Brain]] = {
@@ -327,9 +366,18 @@ def report(results: list[dict], split: list[dict] | None, caught: list[dict] | N
         for m in METRICS:
             text, verdict = judge(m, [v for r in rs for v in m.get(r)])
             out.append(f"| {m.id} {m.name} | {text} | {_line(m)} | {verdict} |")
-        for name, get in DIAGNOSTICS:
+        for name, get, agg in DIAGNOSTICS:
             vals = [v for r in rs for v in get(r)]
-            text = "-" if not vals else (judge(Metric("", "", "rate", "low", 0, 1, get), vals)[0] if isinstance(vals[0], dict) else str(sum(vals)))
+            if not vals:
+                text = "-"
+            elif agg == "rate":
+                text = judge(Metric("", "", "rate", "low", 0, 1, get), vals)[0]
+            elif agg == "pct":
+                text = f"{sum(vals) / len(vals):.1%}"
+            elif agg == "mean":
+                text = f"{sum(vals) / len(vals):.1f}"
+            else:
+                text = str(sum(vals))
             out.append(f"| (진단) {name} | {text} | 합격선 없음 | - |")
         out.append("")
 
@@ -369,9 +417,13 @@ def report(results: list[dict], split: list[dict] | None, caught: list[dict] | N
 
 def _line(m: Metric) -> str:
     def f(x):
-        return f"{x:.0%}" if m.kind == "rate" else f"{x:,}"
+        return f"{x:.0%}" if m.kind == "rate" else f"${x:.2f}" if m.id == "K3" else f"{x:,}"
     if m.id == "E1":
         return "모두 0원 초과 / 평균 0원 이하"
+    if m.id == "G1":
+        return "모두 0% 초과 / 평균 0% 이하"
+    if m.kind == "all_true":
+        return "모두 예 / 1건이라도 아니오"
     sign = ("≤", "≥" if m.kind != "rate" and m.fail_incl else ">") if m.good == "low" else ("≥", "<")
     return f"{sign[0]}{f(m.target)} / {sign[1]}{f(m.fail)}"
 
@@ -431,7 +483,8 @@ def main(argv: list[str] | None = None) -> int:
                     llm = llms.Recorder(llm, out_dir / f"{pid}-c{c}-r{n}" / "llm.jsonl")
                 lab = f"조건 {c} {CONDITIONS[c][0]}" + (" (가짜 LLM)" if not real else "")
                 try:
-                    results.append(run_one(lab, pid, lambda w, c=c, llm=llm: CONDITIONS[c][1](llm), a.until))
+                    results.append(run_one(lab, pid, lambda w, c=c, llm=llm: CONDITIONS[c][1](llm), a.until,
+                                           price=tuple(a.price) if a.price else None))
                 except (llms.BudgetExceeded, ProviderStop) as e:
                     stopped = str(e)
                     break

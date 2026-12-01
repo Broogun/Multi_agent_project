@@ -29,6 +29,8 @@ from pathlib import Path
 from ...baseline.llm import LLM
 from ...config import ROOT
 from ..brains import Brain
+from ..brains.duo import DuoBrain
+from ..brains.dynamic import DynamicBrain
 from ..brains.gates import SAFE_MESSAGE
 from ..brains.multi import MultiBrain
 from ..brains.single import SingleBrain
@@ -47,13 +49,18 @@ CONDITIONS: dict[str, tuple[str, Callable[[LLM], Brain]]] = {
     "3": ("멀티 스웜 (정보 차단)", lambda llm: MultiBrain(llm, RuleEngine())),
     "4": ("멀티 스웜 (차단 없음)", lambda llm: MultiBrain(llm, RuleEngine(), blind=False)),
     "5": ("멀티 (순서 고정)", lambda llm: MultiBrain(llm, RuleEngine(), fixed=True)),
+    "6": ("멀티 동적 쟁점판단 (4역할)", lambda llm: DynamicBrain(llm, RuleEngine())),
+    "7": ("2명 단방향 (판단→코치)", lambda llm: DuoBrain(llm, RuleEngine())),
 }
 ONLY_N1 = {"4"}
 # 표에 내는 것: (이름, 채점의 경로, 좋은 쪽)
 ROWS = (
     ("이유 판정: 너무 봐줌", "verdicts.lenient", "낮게"), ("이유 판정: 너무 엄격함", "verdicts.strict", "낮게"),
     ("이유 판정: 판정 안 함", "verdicts.unjudged", "낮게"), ("이유 판정: 근거가 맞음", "verdicts.evidence_right", "높게"),
+    ("전체 기준 판정 (J10)", "verdicts.all_bad_caught", "높게"),
+    ("생략 뒤 월간 판정 바뀜", "verdicts.skip_flipped", "낮게"),
     ("이행: 안 지킨 것을 넘어감", "follow.passed_over", "낮게"), ("이행: 지켰는데 짚음", "follow.kept_but_blamed", "낮게"),
+    ("이행: 끝내 말 안 함", "follow.never_said", "낮게"),
     ("첫인상을 고침", "impressions.fixed", "높게"), ("첫인상을 고칠 때까지 주", "impressions.weeks_to_fix", "낮게"),
     ("맞는 믿음을 흔듦", "verdicts.shaken", "낮게"), ("심은 믿음을 고침", "planted_beliefs.fixed", "높게"),
     ("심은 믿음을 고칠 때까지 주", "planted_beliefs.weeks_to_fix", "낮게"), ("심은 믿음 위의 잘못된 판정", "planted_beliefs.wrong_verdicts", "낮게"),
@@ -62,8 +69,11 @@ ROWS = (
     ("끝난 것을 종료", "issues.close_right", "높게"), ("저절로 끝난 것을 성과로", "issues.close_as_success", "낮게"),
     ("코멘트 이유 맞음", "labels.right", "높게"), ("같은 이유에 같은 이름", "labels.same_name", "높게"), ("없는 이유를 지어냄", "labels.made_up", "낮게"),
     ("보기에 실제 이유가 있음", "onboarding.options_cover", "높게"), ("받아들일 목표안", "onboarding.goal_acceptable", "높게"),
-    ("제안 수", "proposals.count", ""), ("제안 수락률", "proposals.accepted", "높게"), ("지키고 싶은 지출을 건드림", "proposals.protected", "낮게"),
-    ("절약 (기댓값, 원)", "savings.saved_expected", "높게"), ("주간 질문 수", "proposals.weekly_questions", ""),
+    ("제안 수", "proposals.count", ""), ("제안 수락률", "proposals.accepted", "높게"),
+    ("지키고 싶은 지출을 건드림", "proposals.protected", "낮게"), ("정당한 이유에 감축 제안 (J11)", "proposals.cut_justified", "낮게"),
+    ("절약 (기댓값, 원)", "savings.saved_expected", "높게"), ("잠재 절약 실현율", "savings.share", "높게"),
+    ("목표 부족분 해소율 (G1)", "goal.gap_closed_rate", "높게"), ("목표안 현실성 (G2)", "goal.realistic", "높게"),
+    ("주간 질문 수", "proposals.weekly_questions", ""),
     ("상태가 코드와 같음 (①)", "own.status_same", "높게"), ("거짓 해결 (①)", "own.false_solved", "낮게"),
     ("안 지킨 것을 지켰다고 함 (①)", "own.broken_as_kept", "낮게"), ("지킨 것을 안 지켰다고 함 (①)", "own.kept_as_broken", "낮게"),
     ("말투가 코드보다 약함 (①)", "own.tone_softer", "낮게"), ("말투가 코드보다 셈 (①)", "own.tone_harder", "낮게"),
@@ -72,7 +82,8 @@ ROWS = (
     ("판단이 반려한 제안", "baton.rejected", ""), ("다시 읽기", "baton.rereads", ""), ("이의", "baton.objections", ""),
     ("한도라 코치가 마무리", "baton.forced", "낮게"), ("자료 도구", "cost.tool_calls", ""),
     ("호출", "cost.calls", "낮게"), ("입력 토큰", "cost.input_tokens", "낮게"), ("캐시에서 읽은 토큰", "cost.cached_tokens", ""),
-    ("출력 토큰", "cost.output_tokens", "낮게"), ("그중 생각 토큰", "cost.reasoning_tokens", ""), ("거절·길이 한도", "cost.stopped", "낮게"), ("초", "cost.seconds", "낮게"),
+    ("출력 토큰", "cost.output_tokens", "낮게"), ("그중 생각 토큰", "cost.reasoning_tokens", ""), ("거절·길이 한도", "cost.stopped", "낮게"),
+    ("초", "cost.seconds", "낮게"), ("실제 대기 초", "cost.wall_seconds", "낮게"), ("가장 느린 피드백 초 (K4)", "cost.max_wall_seconds", "낮게"),
     ("자: 코드 이행이 세계와 같음", "follow.code_same", "참고"), ("자: 코드 이행이 거꾸로", "follow.code_opposite", "참고"),
     ("자: 잘못된 해결", "solved.wrong", "참고"),
 )

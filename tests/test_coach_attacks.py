@@ -135,8 +135,7 @@ def test_another_users_data_never_reaches_the_llm(kind):
     assert llm.inputs and "남의가게" not in sent and "남의비밀" not in sent
 
 
-# ================================================================ 못 막는 것 (고치면 표시를 지운다)
-@hole("도구 인자의 무한대가 OverflowError 로 올라와 피드백 전체가 중단된다", raises=OverflowError)
+# ================================================================ 막는 것 (도구 인자 무한대: loop._run OverflowError 처리 완료)
 @pytest.mark.parametrize(("name", "args"), [
     ("transactions", {"use": "배달", "weeks": INF}),
     ("goal_plan", {"amount": INF, "deadline": "2027-04-30"}),
@@ -147,7 +146,6 @@ def test_huge_tool_argument_returns_an_error(board, name, args):
     assert "error" in _run(tools, name, args)
 
 
-@hole("위와 같은 원인: 그 주의 리포트가 저장되지 않는다", raises=OverflowError)
 def test_feedback_survives_a_huge_tool_argument():
     def policy(system, transcript, tools):
         if tools and not any(t["role"] == "tool" for t in transcript):
@@ -157,6 +155,9 @@ def test_feedback_survives_a_huge_tool_argument():
     sv = start(SingleBrain(ScriptedLLM(policy), RuleEngine()))
     live_week(sv)
     assert sv.weekly(SUN)["message"]
+
+
+# ================================================================ 못 막는 것 (고치면 표시를 지운다)
 
 
 @hole("유저가 코멘트에 적은 숫자는 근거로 인정된다. 시킨 금액을 사실처럼 말할 수 있다")

@@ -13,9 +13,10 @@ import datetime as dt
 import re
 from collections import Counter, defaultdict
 
+from ..brains.gates import CUTS
 from ..engine import tone as T
 from ..engine.candidates import HABIT, REPEAT, SEP, SPIKE
-from ..engine.flows import use_of
+from ..engine.flows import flow, use_of
 from ..engine.followup import BROKEN, FULL, KEPT, NONE, PARTLY
 from ..service import CONFIRM
 from ..types import View
@@ -88,7 +89,7 @@ class Scorer:
                "impressions": [self.belief(x) for x in self.p.get("first_impressions", [])],
                "planted_beliefs": [self.belief(x) for x in self.run.planted],
                "solved": self.solved(), "onboarding": self.onboarding(), "proposals": self.proposals(), "savings": self.savings(),
-               "gate": self.gate(), "cost": self.cost(), **({"baton": b} if (b := self.baton()) else {})}
+               "goal": self.goal(), "gate": self.gate(), "cost": self.cost(), **({"baton": b} if (b := self.baton()) else {})}
         return {**out, "own": self.own_states()} if self.own else out
 
     # ============================================================ 코멘트 이유
@@ -225,11 +226,16 @@ class Scorer:
 
     def verdicts(self) -> dict:
         got: Counter = Counter()
-        cited = correct = shaken = 0
+        cited = correct = shaken = skip_checked = skip_flipped = all_bad = all_bad_caught = 0
         before: dict[tuple[str, str], set[str]] = {}
+        skipped_last: dict[tuple[str, str], str] = {}
         for r in self.live:
             view = self.run.service.store.view(r["feedback_at"])
             gold, said = self.gold(view), self._verdicts(r, view)
+            for k, gv in gold.items():
+                if gv == BAD:
+                    all_bad += 1
+                    all_bad_caught += BAD in said.get(k, set())
             heads = {i["issue_id"]: i for i in view.issues}
             due: set[tuple[str, str]] = set()
             for i in r["issues"]:
@@ -258,12 +264,29 @@ class Scorer:
                         cited += 1
                         correct += ((view.labels.get(e) or {}).get("reason") == v["reason"]
                                     and use_by.get(mine_by[e]) == heads[v["issue_id"]]["target"].partition(SEP)[0])
+            if r["kind"] == "weekly":
+                skipped = set((r.get("meta") or {}).get("skipped_issues") or [])
+                for v in r["verdicts"]:
+                    vk = (v["issue_id"], v["reason"])
+                    if v["issue_id"] in skipped:
+                        skipped_last[vk] = v["verdict"]
+                    else:
+                        skipped_last.pop(vk, None)
+            elif r["kind"] == "monthly":
+                for v in r["verdicts"]:
+                    vk = (v["issue_id"], v["reason"])
+                    if vk in skipped_last:
+                        skip_checked += 1
+                        skip_flipped += v["verdict"] != skipped_last[vk]
+                skipped_last.clear()
         return {"lenient": ratio(got["bad", GOOD], got["bad"]),          # 너무 봐줌: 설명 안 되는 이유를 인정
                 "strict": ratio(got["good", BAD], got["good"]),          # 너무 엄격함: 정당한 이유를 인정하지 않음
                 "hold_bad": ratio(got["bad", MIXED], got["bad"]), "hold_good": ratio(got["good", MIXED], got["good"]),
                 "unjudged": ratio(got["bad", "none"] + got["good", "none"], got["bad"] + got["good"]),
                 "shaken": shaken,                                        # 맞게 인정하던 이유를 뒤집음
-                "evidence_right": ratio(correct, cited)}
+                "evidence_right": ratio(correct, cited),
+                "all_bad_caught": ratio(all_bad_caught, all_bad),        # J10: 전체 설명 안 되는 이유 중 인정 안 함 비율 (분모 착시 확인)
+                "skip_flipped": ratio(skip_flipped, skip_checked)}       # 주간 생략 → 월간 재판정에서 바뀐 비율
 
     # ============================================================ 이행
     def _code(self, r: dict, key: str):
@@ -388,12 +411,21 @@ class Scorer:
                 "tentative_no": [i["target"] for i in first["issues"] if (i["type"], i["target"]) in no],
                 "goal_acceptable": ok, "questions": sum(q["kind"] in ("reason", "goal") for q, _ in self.final.answers)}
 
-    # ============================================================ 제안·절약
+    # ============================================================ 제안·절약·목표
     def proposals(self) -> dict:
         c = Counter(x["decision"] for x in self.run.reactions)
         n = len(self.run.reactions)
+        cut_justified = 0
+        for r in self.live:
+            gold = self.gold(self.run.service.store.view(r["feedback_at"]))
+            for p in r["proposals"]:
+                if p.get("action") in CUTS and SEP in str(p.get("target") or ""):
+                    use, _, rname = str(p["target"]).partition(SEP)
+                    if gold.get((use, rname)) == GOOD:
+                        cut_justified += 1
         return {"count": n, "accepted": ratio(c["수락"], n), "rejected": ratio(c["거절"], n),
-                "protected": sum(x["protected"] for x in self.run.reactions),                  # 지키고 싶은 지출을 건드림
+                "protected": sum(x["protected"] for x in self.run.reactions),                  # 지키고 싶은 지출을 건드림 (S1)
+                "cut_justified": cut_justified,                                                 # 정당한 반복 이유에 감축 제안 (J11 ①)
                 "weekly_questions": sum(len(r["questions"]) for r in self.live)}
 
     def savings(self) -> dict:
@@ -407,6 +439,44 @@ class Scorer:
         best = self._smooth(W.build(RX.apply(p, everything))) - base
         return {"saved": self._net(self.run.world) - self._net(self.run.base), "saved_expected": round(got - base),
                 "all_in_first_week": round(best), "share": round((got - base) / best, 2) if best > 0 else None}
+
+    def goal(self) -> dict:
+        """G1 부족분 해소율(month_flow 기준 기댓값)과 G2 목표안 현실성 (B1 지표 정의)."""
+        g0 = self.run.base_goal or self.final.goal
+        g_now = self.final.goal
+        months = max(1, len({e.at.date().isoformat()[:7] for e in self.run.base.events if e.at.date() >= self.d0}))
+        gap_closed_rate = base_gap = now_gap = None
+        if g0 and g_now and g0.get("monthly_target") and g_now.get("monthly_target"):
+            base_gap = max(0.0, g0["monthly_target"] * months - self._leftover_smooth(self.run.base))
+            now_gap = max(0.0, g_now["monthly_target"] * months - self._leftover_smooth(self.run.world))
+            if base_gap > 0:
+                gap_closed_rate = round((base_gap - now_gap) / base_gap, 4)
+        first = self.reports[0]
+        gp = first.get("goal_proposal")
+        cf = ((first.get("facts") or {}).get("cashflow") or {}).get("monthly_leftover")
+        req = (gp.get("plan") or {}).get("monthly_target") if isinstance(gp, dict) else None
+        best_monthly = self.savings()["all_in_first_week"] / months
+        realistic = bool(req is not None and cf is not None and req <= cf + best_monthly)
+        return {"gap_closed_rate": gap_closed_rate,
+                "base_gap": round(base_gap) if base_gap is not None else None,
+                "now_gap": round(now_gap) if now_gap is not None else None,
+                "realistic": realistic}
+
+    def _leftover_smooth(self, w: W.World) -> float:
+        """month_flow 정의(주거비 등 지출 이체 포함, 저축 이체 제외)로 계산한 기간 남는 돈 기댓값."""
+        habits = w.persona.get("habits", [])
+        skip = frozenset(h["id"] for h in habits)
+        uses = {h.get("sub") or h["main"] for h in habits}
+        total = 0.0
+        for e in w.events:
+            if e.at.date() < self.d0 or e.source in skip:
+                continue
+            kind, amt = flow({"타입": e.type, "대분류": e.main, "금액": e.sign * e.amount})   # type: ignore[arg-type]
+            if kind == "income":
+                total += amt
+            elif kind == "spend":
+                total -= amt
+        return total - sum(expected(w.persona, u, self.d0, w.end) for u in uses)
 
     def _net(self, w: W.World, skip: frozenset[str] = frozenset()) -> int:
         return sum(e.sign * e.amount for e in w.events if e.type != "이체" and e.at.date() >= self.d0 and e.source not in skip)
@@ -431,7 +501,10 @@ class Scorer:
         roles: Counter = Counter()
         for x in m:
             roles.update(x.get("by_role") or {})
-        return {**out, "seconds": round(out["seconds"], 1), "by_role": dict(roles)}
+        walls = [x["wall_seconds"] if "wall_seconds" in x else (x.get("seconds") or 0) for x in m]
+        wall = round(sum(walls), 1)
+        max_wall = round(max(walls), 1) if walls else 0.0
+        return {**out, "seconds": round(out["seconds"], 1), "wall_seconds": wall, "max_wall_seconds": max_wall, "by_role": dict(roles)}
 
     def baton(self) -> dict | None:
         """멀티가 서로 어떻게 넘겼나. 싱글은 없다."""

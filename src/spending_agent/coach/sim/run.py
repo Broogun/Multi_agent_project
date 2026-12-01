@@ -15,13 +15,15 @@ from dataclasses import dataclass, field
 
 from .. import schedule
 from ..brains import Brain
+from ..brains.duo import DuoBrain
+from ..brains.dynamic import DynamicBrain
 from ..brains.multi import MultiBrain
 from ..brains.single import SingleBrain
 from ..engine import Engine
 from ..engine.rules import RuleEngine
 from ..service import CoachService
 from ..store import Store
-from ..types import Report
+from ..types import Goal, Report
 from . import reactions as RX
 from . import world as W
 from .oracle import Oracle
@@ -40,6 +42,7 @@ class Run:
     reactions: list[dict] = field(default_factory=list)
     comments: bool = True                             # 유저가 코멘트를 다나
     planted: list[dict] = field(default_factory=list)   # 온보딩 뒤에 심은 틀린 믿음
+    base_goal: Goal | None = None                     # 온보딩에서 처음 만든 목표 (운영 중 목표 조정 전 기준)
 
 
 def _same_past(old: W.World, new: W.World, day: dt.date) -> None:
@@ -67,8 +70,8 @@ def simulate(pid: str, make_brain: Callable[[W.World], Brain] = Oracle, engine: 
             sv.answer(q["question_id"], at.isoformat(), **user.answer(q, p["d0"]))
     first = sv.onboarding(at.isoformat())
     saved = sum(a["balance"] for a in world.accounts if a["kind"] == "적금")
-    sv.set_goal(at=(at + dt.timedelta(minutes=1)).isoformat(), **user.goal(first["goal_proposal"], saved))
-    run = Run(pid, sv, [first], world, world, comments=comments)
+    base_goal = sv.set_goal(at=(at + dt.timedelta(minutes=1)).isoformat(), **user.goal(first["goal_proposal"], saved))
+    run = Run(pid, sv, [first], world, world, comments=comments, base_goal=base_goal)
     for x in p.get("planted", []) if plant else []:          # 유저 이해가 다듬은 맥락처럼 들어간다 (모든 역할이 본다)
         sv.store.add_context({"context_id": sv.store.next_id("contexts", "X"), "text": x["text"], "start": p["d0"].isoformat(), "end": None,
                               "source": "comment", "ref": "", "certainty": "추정",
@@ -92,6 +95,14 @@ def simulate(pid: str, make_brain: Callable[[W.World], Brain] = Oracle, engine: 
                 run.reactions.append({"date": day.isoformat(), **{k: x[k] for k in ("proposal_id", "target", "action")}, **got})
                 if got["decision"] == "수락":
                     new.append({"response": got["response"], "day": day, "strength": x["strength"], "proposal_id": x["proposal_id"]})
+                    if x["action"] == "목표 조정":
+                        cur = sv.store.view(cutoff).goal
+                        s = x.get("strength") or {}
+                        if cur is not None:
+                            amt = int(s["amount"]) if s.get("amount") is not None else cur["amount"]
+                            dl = str(s["deadline"])[:10] if s.get("deadline") else cur["deadline"]
+                            if amt > cur["current_saved"] and dl > cutoff[:10]:
+                                sv.set_goal(cur["name"], amt, dl, cur["current_saved"], (now + dt.timedelta(minutes=5 + i)).isoformat())
             for i, q in enumerate(r["questions"]):
                 sv.answer(q["question_id"], (now + dt.timedelta(minutes=10 + i)).isoformat(), **user.answer(q, day))
             if new:
@@ -112,9 +123,11 @@ BRAINS: dict[str, Callable[[W.World], Brain]] = {
     "oracle": Oracle,
     "single-own": lambda w: SingleBrain(stub_llm(), RuleEngine(), own_states=True),
     "single": lambda w: SingleBrain(stub_llm(), RuleEngine()),
+    "duo": lambda w: DuoBrain(stub_llm(), RuleEngine()),
     "multi": lambda w: MultiBrain(stub_llm(), RuleEngine()),
     "multi-open": lambda w: MultiBrain(stub_llm(), RuleEngine(), blind=False),
     "multi-fixed": lambda w: MultiBrain(stub_llm(), RuleEngine(), fixed=True),
+    "dynamic": lambda w: DynamicBrain(stub_llm(), RuleEngine()),
 }
 
 

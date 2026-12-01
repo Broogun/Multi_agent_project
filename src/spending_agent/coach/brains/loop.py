@@ -10,6 +10,7 @@ turn   도구 호출 → 결과 → … → 차례를 끝내는 도구 하나 (h
 from __future__ import annotations
 
 import json
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -62,22 +63,33 @@ class Meter:
     by_role: dict = field(default_factory=dict)
     stops: dict = field(default_factory=dict)                       # 거절·길이 한도로 끝난 호출
     blocked: int = 0                                                # 막힌 이동
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
     def add(self, role: str, step) -> None:
-        self.calls += 1
-        self.input_tokens += step.usage.get("input_tokens", 0)
-        self.output_tokens += step.usage.get("output_tokens", 0)
-        self.seconds += step.seconds
-        self.cached_tokens += step.usage.get("cache_read", 0)
-        self.reasoning_tokens += step.usage.get("reasoning", 0)
-        if (stop := step.usage.get("stop")):
-            self.stops[stop] = self.stops.get(stop, 0) + 1
-        self.by_role[role] = self.by_role.get(role, 0) + 1
+        with self._lock:
+            self.calls += 1
+            self.input_tokens += step.usage.get("input_tokens", 0)
+            self.output_tokens += step.usage.get("output_tokens", 0)
+            self.seconds += step.seconds
+            self.cached_tokens += step.usage.get("cache_read", 0)
+            self.reasoning_tokens += step.usage.get("reasoning", 0)
+            if (stop := step.usage.get("stop")):
+                self.stops[stop] = self.stops.get(stop, 0) + 1
+            self.by_role[role] = self.by_role.get(role, 0) + 1
+
+    def add_tool(self, n: int = 1) -> None:
+        with self._lock:
+            self.tools += n
+
+    def add_blocked(self, n: int = 1) -> None:
+        with self._lock:
+            self.blocked += n
 
     def meta(self) -> dict:
-        return {"calls": self.calls, "input_tokens": self.input_tokens, "output_tokens": self.output_tokens,
-                "seconds": round(self.seconds, 1), "tool_calls": self.tools, "cached_tokens": self.cached_tokens, "reasoning_tokens": self.reasoning_tokens, "by_role": dict(self.by_role),
-                "stops": dict(self.stops), "blocked": self.blocked}
+        with self._lock:
+            return {"calls": self.calls, "input_tokens": self.input_tokens, "output_tokens": self.output_tokens,
+                    "seconds": round(self.seconds, 1), "tool_calls": self.tools, "cached_tokens": self.cached_tokens, "reasoning_tokens": self.reasoning_tokens, "by_role": dict(self.by_role),
+                    "stops": dict(self.stops), "blocked": self.blocked}
 
 
 def parse_json(text: str) -> dict | None:
@@ -101,7 +113,7 @@ def _run(tools: dict[str, Tool], name: str, args) -> dict:
         return {"error": "인자는 사전이어야 한다"}
     try:
         return tools[name].run(args)
-    except (KeyError, TypeError, ValueError) as e:
+    except (KeyError, TypeError, ValueError, OverflowError) as e:
         return {"error": f"인자가 틀렸다: {type(e).__name__} {e}"}
 
 
@@ -118,7 +130,7 @@ def talk(llm: LLM, role: str, system: str, transcript: list[dict], tools: list[T
         if step.calls:
             for c in step.calls:
                 out = {"error": "도구를 더 쓸 수 없다"} if last else _run(by, c.name, c.args)
-                meter.tools += 1
+                meter.add_tool()
                 if "error" not in out:
                     seen.append(gates.grounds(out, c.args))
                 transcript.append({"role": "tool", "call_id": c.id, "name": c.name,
@@ -155,10 +167,10 @@ def turn(llm: LLM, role: str, system: str, transcript: list[dict], tools: list[T
                 if why is None:
                     return c.name, args
                 blocked, out = blocked + 1, {"error": why}
-                meter.blocked += 1
+                meter.add_blocked()
             else:
                 out = {"error": "자료 도구를 더 쓸 수 없다"} if last else _run(by, c.name, c.args)
-                meter.tools += 1
+                meter.add_tool()
                 if "error" not in out:
                     seen.append(gates.grounds(out, c.args))
             transcript.append({"role": "tool", "call_id": c.id, "name": c.name,
