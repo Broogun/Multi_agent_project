@@ -62,22 +62,62 @@ class Meter:
     by_role: dict = field(default_factory=dict)
     stops: dict = field(default_factory=dict)                       # 거절·길이 한도로 끝난 호출
     blocked: int = 0                                                # 막힌 이동
+    cache_write_tokens: int = 0                                     # 입력 토큰 중 캐시에 쓴 것 (제공자가 알려 줄 때만)
+    cache_write_unreported: int = 0                                 # 캐시 쓰기를 알려 주지 않은 호출. 0 으로 센 것이 아니라 모르는 것이다
+    call_seconds: list = field(default_factory=list)                # 호출마다 걸린 시간 (p50·p95 를 낸다)
+    role_detail: dict = field(default_factory=dict)                 # 역할마다 호출·시간·토큰. by_role 은 호출 수만 있어서 따로 둔다
+    stop_reasons: dict = field(default_factory=dict)                # 끝까지 못 쓴 이유 (길이 한도 등). 제공자가 알려 줄 때만
 
     def add(self, role: str, step) -> None:
+        u = step.usage
         self.calls += 1
-        self.input_tokens += step.usage.get("input_tokens", 0)
-        self.output_tokens += step.usage.get("output_tokens", 0)
+        self.input_tokens += u.get("input_tokens", 0)
+        self.output_tokens += u.get("output_tokens", 0)
         self.seconds += step.seconds
-        self.cached_tokens += step.usage.get("cache_read", 0)
-        self.reasoning_tokens += step.usage.get("reasoning", 0)
-        if (stop := step.usage.get("stop")):
+        self.cached_tokens += u.get("cache_read", 0)
+        self.reasoning_tokens += u.get("reasoning", 0)               # 출력 토큰에 이미 들어 있는 것이다. 출력에 다시 더하지 않는다
+        if "cache_write" in u:
+            self.cache_write_tokens += u["cache_write"]
+        else:
+            self.cache_write_unreported += 1
+        self.call_seconds.append(round(step.seconds, 3))
+        if (stop := u.get("stop")):
             self.stops[stop] = self.stops.get(stop, 0) + 1
+            if (why := u.get("stop_reason")):
+                self.stop_reasons[why] = self.stop_reasons.get(why, 0) + 1
         self.by_role[role] = self.by_role.get(role, 0) + 1
+        d = self.role_detail.setdefault(role, {"calls": 0, "seconds": 0.0, "input_tokens": 0, "output_tokens": 0, "cache_read": 0})
+        d["calls"] += 1
+        d["seconds"] = round(d["seconds"] + step.seconds, 3)
+        d["input_tokens"] += u.get("input_tokens", 0)
+        d["output_tokens"] += u.get("output_tokens", 0)
+        d["cache_read"] += u.get("cache_read", 0)
 
     def meta(self) -> dict:
+        """리포트 meta 에 남는 값. 기존 키는 그대로 두고 뒤에 덧붙였다.
+
+        입력 토큰은 캐시 읽기·쓰기까지 모두 센 값이다. 일반 입력 = 입력 − 읽기 − 쓰기 (겹쳐 세지 않는다).
+        캐시 적중률 = 전체 캐시 읽기 ÷ 전체 입력 (호출마다 비율의 평균이 아니다).
+        """
+        known = self.cache_write_unreported == 0
+        wrote = self.cache_write_tokens if known else None            # 일부라도 모르면 합계도 모르는 것이다
+        plain = max(0, self.input_tokens - self.cached_tokens - (self.cache_write_tokens if known else 0))
         return {"calls": self.calls, "input_tokens": self.input_tokens, "output_tokens": self.output_tokens,
                 "seconds": round(self.seconds, 1), "tool_calls": self.tools, "cached_tokens": self.cached_tokens, "reasoning_tokens": self.reasoning_tokens, "by_role": dict(self.by_role),
-                "stops": dict(self.stops), "blocked": self.blocked}
+                "stops": dict(self.stops), "blocked": self.blocked,
+                "cache_write_tokens": wrote, "plain_input_tokens": plain if known else None,
+                "cache_hit_rate": round(self.cached_tokens / self.input_tokens, 3) if self.input_tokens else None,
+                "call_seconds": {"n": len(self.call_seconds), "p50": percentile(self.call_seconds, 50), "p95": percentile(self.call_seconds, 95),
+                                 "max": max(self.call_seconds, default=None)},
+                "role_detail": {k: dict(v) for k, v in self.role_detail.items()}, "stop_reasons": dict(self.stop_reasons)}
+
+
+def percentile(values: list[float], q: float) -> float | None:
+    """가장 가까운 순위 방식 (표본이 적으면 p95 는 사실상 최댓값이다. 표본 수 n 을 함께 본다)."""
+    if not values:
+        return None
+    ordered = sorted(values)
+    return ordered[max(0, min(len(ordered) - 1, -(-len(ordered) * q // 100) - 1))]
 
 
 def parse_json(text: str) -> dict | None:
