@@ -30,12 +30,18 @@ def _tx(r: dict) -> dict:
     return {k: r.get(k) for k in TX_KEYS}
 
 
+# 화면에 보이는 판단 방식. real=False 면 실제 LLM 이 쓴 글이 아니다. 섞어 보이면 시연의 신뢰가 깨진다.
+UNSPECIFIED_MODE = {"id": "unspecified", "label": "판단 방식 미지정", "real": False,
+                    "note": "어떤 판단기로 만든 문장인지 알려지지 않았어요. 실제 LLM의 답이라고 보면 안 돼요."}
+
+
 class AppSession:
     """world 는 화면이 보여 줄 거래를 주는 쪽이다 (코멘트·정답은 쓰지 않는다):
     persona{user_id}, d0, end, accounts, history, days. 가상 데이터를 어디서 만드는지는 이 층이 모른다 (sim/live.py)."""
 
-    def __init__(self, world, brain: Brain):
+    def __init__(self, world, brain: Brain, mode: dict | None = None):
         self.world = world
+        self.mode = {**UNSPECIFIED_MODE, **(mode or {})}
         self.pid = str(world.persona.get("id") or world.persona["user_id"])
         self.d0 = world.d0
         self.service = CoachService(Store(), world.persona["user_id"], RuleEngine(), brain)
@@ -87,7 +93,8 @@ class AppSession:
     def set_goal(self, name: str, amount: int, deadline: str, current_saved: int) -> bool:
         def go() -> None:
             self.service.set_goal(name, int(amount), deadline, int(current_saved), self._tick())
-            self.day = self.d0 - DAY
+            if self.day is None:                         # 운영 중에 목표를 다시 정해도 날짜는 그대로다
+                self.day = self.d0 - DAY
         return self._run(go)
 
     # ------------------------------------------------------------------ 매일
@@ -130,7 +137,7 @@ class AppSession:
     def snapshot(self) -> dict:
         with self.lock:
             sv, phase = self.service, self.phase
-            out: dict = {"persona": self.pid, "phase": phase, "error": self.error, "consents": CONSENTS,
+            out: dict = {"persona": self.pid, "phase": phase, "error": self.error, "consents": CONSENTS, "mode": self.mode,
                          "today": self.day.isoformat() if self.day else None,
                          "end": (self.world.end - DAY).isoformat()}
             if phase == "connected":
@@ -147,7 +154,23 @@ class AppSession:
                 out["next_kind"] = schedule.kind_on(self.day + DAY)
                 out["can_advance"] = self.day + DAY < self.world.end
                 out["reports"] = [self._report(r) for r in reversed(self.reports)]
+                out["home"] = self._home()
             return out
+
+    def _home(self) -> dict:
+        """홈에 보여 줄 것: 가장 최근 피드백의 이번 달 예상, 수락한 제안(절약), 아직 답하지 않은 제안 수, 월말 달성도.
+        숫자는 모두 리포트(서비스가 계산한 값)에서 가져온다. 새로 계산하지 않는다."""
+        last = self.reports[-1] if self.reports else None
+        state = {f["proposal_id"]: f["state"] for f in (last or {}).get("follow_ups") or []}
+        plans = [{"proposal_id": p["proposal_id"], "target": p["target"], "action": p["action"], "text": p["text"],
+                  "monthly": (p.get("effect") or {}).get("monthly"), "state": state.get(p["proposal_id"], "아직 모름"),
+                  "accepted_on": r["feedback_at"][:10]}
+                 for r in self.reports for p in r.get("proposals", []) if self.reactions.get(p["proposal_id"]) == "수락"]
+        monthly = next((r for r in reversed(self.reports) if r.get("achievement")), None)
+        return {"as_of": last["feedback_at"][:10] if last else None, "kind": last["kind"] if last else None,
+                "forecast": (last or {}).get("forecast"), "plans": plans,
+                "pending": sum(1 for p in (last or {}).get("proposals", []) if p["proposal_id"] not in self.reactions),
+                "achievement": monthly["achievement"] if monthly else None}
 
     def _report(self, r: dict) -> dict:
         out = {k: r.get(k) for k in REPORT_KEYS}

@@ -65,3 +65,63 @@ def test_comment_is_saved_trimmed_and_limited(live):
 def test_react_only_to_real_proposal(live):
     assert not live.react("P-없음", "수락")
     assert not live.react("P-없음", "아무거나")
+
+
+def test_home_summary_comes_from_the_report_not_the_screen(live):
+    h = live.snapshot()["home"]
+    last = live.reports[-1]
+    assert h["forecast"] == last["forecast"] and h["as_of"] == last["feedback_at"][:10]
+    assert h["pending"] == len([p for p in last["proposals"] if p["proposal_id"] not in live.reactions])
+
+
+def test_accepted_proposal_becomes_a_plan_with_its_follow_up_state():
+    s = AppSessionN1()
+    u = User(s.world)
+    s.connect(["거래", "가맹점", "적요"])
+    while (qs := s.snapshot().get("questions")):
+        for q in qs:
+            a = u.answer(q, s.d0)
+            s.answer(q["question_id"], a.get("choices", []), a.get("text", ""))
+    s.onboarding()
+    gp = s.snapshot()["onboarding"]["goal_proposal"]
+    s.set_goal(gp["name"], gp["amount"], gp["deadline"], 800000)
+    while not s.reports:
+        assert s.advance(), s.error
+    pid = s.reports[-1]["proposals"][0]["proposal_id"]
+    assert s.react(pid, "수락")
+    plans = s.snapshot()["home"]["plans"]
+    assert [p["proposal_id"] for p in plans] == [pid] and plans[0]["state"] in ("지킴", "일부 지킴", "안 지킴", "아직 모름")
+
+
+def test_goal_can_be_reset_while_live_without_rewinding_the_day():
+    s = AppSessionN1()
+    u = User(s.world)
+    s.connect(["거래", "가맹점", "적요"])
+    while (qs := s.snapshot().get("questions")):
+        for q in qs:
+            a = u.answer(q, s.d0)
+            s.answer(q["question_id"], a.get("choices", []), a.get("text", ""))
+    s.onboarding()
+    gp = s.snapshot()["onboarding"]["goal_proposal"]
+    s.set_goal(gp["name"], gp["amount"], gp["deadline"], 800000)
+    for _ in range(3):
+        s.advance()
+    day = s.day
+    assert s.set_goal("새 목표", 1500000, "2027-06-30", 500000), s.error
+    assert s.day == day and s.snapshot()["goal"]["name"] == "새 목표"
+
+
+def test_mode_is_always_reported_and_never_claims_to_be_real_by_default():
+    from spending_agent.coach.app.session import UNSPECIFIED_MODE
+    s = AppSessionN1()
+    assert s.snapshot()["mode"] == UNSPECIFIED_MODE and s.snapshot()["mode"]["real"] is False
+    w = W.build(W.load("N1"))
+    given = AppSession(w, Oracle(w), {"id": "oracle", "label": "확인용 판단", "real": False, "note": "n"})
+    assert given.snapshot()["mode"]["label"] == "확인용 판단"
+
+
+def test_every_brain_the_screen_can_start_is_marked_as_not_a_real_llm():
+    from spending_agent.coach.sim.live import FAKE_LLM, MODES
+    from spending_agent.coach.sim.run import BRAINS
+    assert FAKE_LLM["real"] is False and all(m["real"] is False for m in MODES.values())
+    assert set(MODES) <= set(BRAINS)                                    # 모드 표에 없는 판단기는 가짜 LLM 으로 표시된다
