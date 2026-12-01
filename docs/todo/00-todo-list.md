@@ -17,4 +17,4 @@
 | 진행 | 시연 시나리오 문서 (초안, 기능 붙는 대로 리허설) | C KIM-YUNHO | [09](../09-demo-scenario.md) |
 | 진행 | LLM 평가 하네스 (싱글 에이전트, 쟁점·절약 측정) — 단계 1 데이터 보강 완료, 단계 3~5 기준선 하네스 초안(`baseline/`, 실제 실행 전), 담당 미정 | C KIM-YUNHO (임시) | [10](../10-llm-eval-plan.md) |
 | 진행 | 싱글 에이전트 고도화·최적화 (원본 기준선 유지, `single-v2`) | B parky2won | [single-agent-opt](single-agent-opt.md) |
-| 대기 | 서비스화 점검 체크리스트 (보안·정합·평가 지표·비용·운영, 담당은 합의 뒤 확정) | 전원 (A 작성) | [service-readiness](service-readiness.md) |
+| 대기 | 서비스화 점검: 3명 역할 분담 (A 프론트엔드·보안·운영 설계, B 평가 지표·공격 테스트·정합, C 개인정보·입력 방어·본 실행). 항목마다 왜 + 팀만의 기술적 가치 7개 | 전원 (A 작성, 담당은 확인 뒤 확정) | [service-readiness](service-readiness.md) |
