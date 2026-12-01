@@ -1,0 +1,156 @@
+"""화면의 한 세션: 사람이 N1 같은 가상 페르소나의 유저가 되어 CoachService 를 한 단계씩 진행한다.
+
+- 시간은 서비스의 규칙(시점 보기)대로 앞으로만 간다. 화면이 누르는 순서: 연결 → 질문 → 보고서 → 목표 → (하루 넘기기 · 코멘트) → 주간·월간 → 제안 반응.
+- 거래와 계좌는 가상 데이터다 (실제 개인 데이터 아님). 코멘트는 사람이 쓴 것만 쓰고 준비된 문장은 쓰지 않는다.
+- 이 층은 숫자를 만들지 않는다. 서비스가 낸 리포트·계산 결과를 그대로 내보낸다.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import threading
+from collections.abc import Callable
+
+from .. import schedule
+from ..brains import Brain
+from ..engine.rules import RuleEngine
+from ..service import CoachService, FlowError
+from ..store import Store
+from ..types import COMMENT_MAX
+
+DAY = dt.timedelta(days=1)
+TX_KEYS = ("거래ID", "날짜", "시간", "타입", "대분류", "소분류", "내용", "금액", "결제수단")
+CONSENTS = (("거래", True, "거래 내역 (입출금·카드)"), ("가맹점", False, "가맹점 이름"),
+            ("적요", False, "입금·출금 적요"), ("주문내역", False, "주문 내역"))
+REPORT_KEYS = ("kind", "feedback_at", "facts", "issues", "unknown", "goal_proposal", "forecast", "achievement",
+               "trajectory", "follow_ups", "addressed", "tone", "verdicts", "proposals", "questions", "message")
+RECENT_DAYS = 2                                           # 홈에 보여 주는 거래: 오늘 포함 최근 며칠
+
+
+def _tx(r: dict) -> dict:
+    return {k: r.get(k) for k in TX_KEYS}
+
+
+class AppSession:
+    """world 는 화면이 보여 줄 거래를 주는 쪽이다 (코멘트·정답은 쓰지 않는다):
+    persona{user_id}, d0, end, accounts, history, days. 가상 데이터를 어디서 만드는지는 이 층이 모른다 (sim/live.py)."""
+
+    def __init__(self, world, brain: Brain):
+        self.world = world
+        self.pid = str(world.persona.get("id") or world.persona["user_id"])
+        self.d0 = world.d0
+        self.service = CoachService(Store(), world.persona["user_id"], RuleEngine(), brain)
+        self.clock = dt.datetime.combine(self.d0, dt.time(0, 1))
+        self.day: dt.date | None = None                  # 지금 화면의 날짜 (목표를 만들기 전에는 None)
+        self.report0: dict | None = None                 # 온보딩 보고서
+        self.reports: list[dict] = []                    # 주간·월간
+        self.sent: dict[str, dict] = {}                  # 거래ID → 거래 (지금까지 들어온 것)
+        self.comments: dict[str, str] = {}
+        self.reactions: dict[str, str] = {}
+        self.error = ""
+        self.lock = threading.RLock()
+
+    def _tick(self, minutes: int = 1) -> str:
+        self.clock += dt.timedelta(minutes=minutes)
+        return self.clock.isoformat()
+
+    @property
+    def phase(self) -> str:
+        return self.service.store.phase
+
+    def _run(self, fn: Callable[[], object]) -> bool:
+        """서비스가 받지 않는 입력은 오류 문구로 돌려준다 (화면이 그대로 보여 준다)."""
+        with self.lock:
+            self.error = ""
+            try:
+                fn()
+                return True
+            except (FlowError, ValueError) as e:
+                self.error = str(e)
+                return False
+
+    # ------------------------------------------------------------------ 온보딩
+    def connect(self, consents: list[str]) -> bool:
+        def go() -> None:
+            self.service.connect(consents, self.world.accounts, self.world.history, self._tick())
+            for r in self.world.history:
+                self.sent[r["거래ID"]] = r
+        return self._run(go)
+
+    def answer(self, question_id: str, choices: list[str], text: str) -> bool:
+        return self._run(lambda: self.service.answer(question_id, self._tick(), choices=choices, text=text))
+
+    def onboarding(self) -> bool:
+        def go() -> None:
+            self.report0 = self.service.onboarding(self._tick())
+        return self._run(go)
+
+    def set_goal(self, name: str, amount: int, deadline: str, current_saved: int) -> bool:
+        def go() -> None:
+            self.service.set_goal(name, int(amount), deadline, int(current_saved), self._tick())
+            self.day = self.d0 - DAY
+        return self._run(go)
+
+    # ------------------------------------------------------------------ 매일
+    def advance(self) -> bool:
+        """하루를 넘긴다: 그날 거래가 들어오고, 피드백 날이면 주간·월간이 돈다."""
+        def go() -> None:
+            if self.phase != "live" or self.day is None:
+                raise FlowError("목표를 만든 뒤에 하루를 넘길 수 있다")
+            nxt = self.day + DAY
+            if nxt >= self.world.end:
+                raise FlowError("데모 기간이 끝났다")
+            self.clock = max(self.clock, dt.datetime.fromisoformat(schedule.cutoff_on(nxt)))
+            rows = self.world.days[nxt.isoformat()]
+            self.service.add_day(rows, self.clock.isoformat())
+            for r in rows:
+                self.sent[r["거래ID"]] = r
+            self.day = nxt
+            if (rep := self.service.feedback(nxt)):
+                self.reports.append(rep)
+        return self._run(go)
+
+    def comment(self, tx_id: str, text: str) -> bool:
+        def go() -> None:
+            t = " ".join(str(text).split())
+            if tx_id not in self.sent:
+                raise FlowError("아직 들어오지 않은 거래다")
+            if not t or len(t) > COMMENT_MAX:
+                raise FlowError(f"코멘트는 1~{COMMENT_MAX}자")
+            self.service.comment(tx_id, t, self._tick())
+            self.comments[tx_id] = t
+        return self._run(go)
+
+    def react(self, proposal_id: str, decision: str) -> bool:
+        def go() -> None:
+            self.service.react(proposal_id, decision, self._tick())
+            self.reactions[proposal_id] = decision
+        return self._run(go)
+
+    # ------------------------------------------------------------------ 화면에 내보내기
+    def snapshot(self) -> dict:
+        with self.lock:
+            sv, phase = self.service, self.phase
+            out: dict = {"persona": self.pid, "phase": phase, "error": self.error, "consents": CONSENTS,
+                         "today": self.day.isoformat() if self.day else None,
+                         "end": (self.world.end - DAY).isoformat()}
+            if phase == "connected":
+                out["questions"] = sv.questions(self.clock.isoformat())
+                out["ready_for_report"] = not out["questions"] and self.report0 is None
+            if self.report0:
+                out["onboarding"] = self._report(self.report0)
+            if phase in ("onboarded", "live"):
+                out["goal"] = sv.store.view("2999-01-01T00:00:00").goal
+            if phase == "live" and self.day:
+                since = (self.day - DAY * (RECENT_DAYS - 1)).isoformat()
+                out["rows"] = [{**_tx(r), "comment": self.comments.get(r["거래ID"], "")}
+                               for r in reversed(list(self.sent.values())) if r["날짜"] >= since]
+                out["next_kind"] = schedule.kind_on(self.day + DAY)
+                out["can_advance"] = self.day + DAY < self.world.end
+                out["reports"] = [self._report(r) for r in reversed(self.reports)]
+            return out
+
+    def _report(self, r: dict) -> dict:
+        out = {k: r.get(k) for k in REPORT_KEYS}
+        out["safe"] = bool((r.get("meta") or {}).get("safe"))
+        out["reactions"] = {p["proposal_id"]: self.reactions.get(p["proposal_id"]) for p in r.get("proposals", [])}
+        return out
