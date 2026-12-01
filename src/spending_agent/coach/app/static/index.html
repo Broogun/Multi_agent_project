@@ -278,7 +278,7 @@ nav.tabs button[aria-current=page]{color:var(--brand);font-weight:700}
         <label class="fld">이름<input type="text" id="gn" value="${E(gp.name || "")}"></label>
         <label class="fld">목표 금액 (원)<input type="number" id="ga" inputmode="numeric" value="${E(gp.amount || "")}"></label>
         <label class="fld">언제까지<input type="date" id="gd" value="${E(gp.deadline || "")}"></label>
-        <label class="fld">지금까지 모은 돈 (원)<input type="number" id="gs" inputmode="numeric" value="${E(gp.current_saved != null ? gp.current_saved : 0)}"></label>
+        <label class="fld">지금까지 모은 돈 (원)<input type="number" id="gs" inputmode="numeric" value="${E((gp.plan && gp.plan.current_saved != null) ? gp.plan.current_saved : (gp.current_saved != null ? gp.current_saved : 0))}"></label>
         <button class="btn" id="go" style="margin-top:6px">목표 만들기</button></section></main>`;
     document.getElementById("go").onclick = () => post("/api/goal", { name: val("gn"), amount: val("ga"), deadline: val("gd"), current_saved: val("gs") });
   }

@@ -125,3 +125,11 @@ def test_every_brain_the_screen_can_start_is_marked_as_not_a_real_llm():
     from spending_agent.coach.sim.run import BRAINS
     assert FAKE_LLM["real"] is False and all(m["real"] is False for m in MODES.values())
     assert set(MODES) <= set(BRAINS)                                    # 모드 표에 없는 판단기는 가짜 LLM 으로 표시된다
+
+
+def test_goal_form_default_saved_money_comes_from_the_plan_the_service_made(live):
+    """화면이 목표안의 모은 돈을 plan 안에서 읽는지 (예전에는 없는 칸을 읽어 항상 0 으로 떴다)."""
+    gp = live.snapshot()["onboarding"]["goal_proposal"]
+    assert "current_saved" not in gp and gp["plan"]["current_saved"] > 0
+    html = (__import__("pathlib").Path(__file__).resolve().parents[1] / "src/spending_agent/coach/app/static/index.html").read_text(encoding="utf-8")
+    assert "gp.plan.current_saved" in html
