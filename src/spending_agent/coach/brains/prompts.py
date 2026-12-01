@@ -79,7 +79,7 @@ JUDGE_JSON = """ "adopt": [{"candidate_id": "K1", "certainty": "잠정 | 확정"
 
 # ---------------------------------------------------------------- 제안과 메시지
 PROPOSE = f"""- proposals: 최대 {gates.MAX_PROPOSALS}개. **확정된 열린 쟁점에만** 한다. 잠정 쟁점은 줄이라고 하지 않고 묻는다. 의도가 갈리는 용도는 문제인 의도에만 한다 (target 을 "용도 · 의도"로).
-  action 은 {', '.join(gates.ACTIONS)} 중 하나. target 은 쟁점의 대상이나 "용도 · 의도"이고, 해지는 실제 결제 이름(내역의 이름)이다.
+  action 은 {', '.join(gates.ACTIONS)} 중 하나. target 은 그 case 의 targets 에 있는 것을 그대로 쓴다. 해지는 실제 결제 이름(내역의 이름)이다.
   strength 는 행동에 맞는 칸만: 줄이기 per_week(주 몇 번 줄일지), 상한 정하기·저축 늘리기 amount(월 원), 바꾸기 to, 목표 조정 deadline·amount. 나머지는 빈 사전.
   효과 금액을 말하려면 effect 도구로 본다. resting 에 있는 것은 다시 하지 않는다.
 - questions: 최대 {gates.MAX_QUESTIONS}개. 답에 따라 조언이 달라질 것만: 쟁점의 이유나 사정, 새 결제, 큰 결제 순서다. target 은 용도나 쟁점 대상, options 는 짧은 보기.

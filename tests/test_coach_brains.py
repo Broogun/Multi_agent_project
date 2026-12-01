@@ -220,12 +220,51 @@ def test_kept_proposal_is_not_made_again(state, days, blocked):
     assert bool(gates.cooling(b, "배달", "줄이기")) == blocked
 
 
+class Watch:
+    """가짜 LLM 이 받은 자료를 남긴다."""
+    model, seen = "stub", []
+
+    def step(self, system, transcript, tools):
+        self.seen.append(stub.read_task(transcript)[1])
+        return stub.policy(system, transcript, tools)
+
+
 def test_resting_proposal_is_blocked_by_the_gate():
     sv = after_reaction("거절")
     live_week(sv, SUN2)
     b = board_of(sv, SUN2)
     assert any("거절한 제안" in x for x in ok(Draft(message="m", proposals=[prop()]), b))
     assert any("배달 줄이기" in x for x in sight.resting(b))
+
+
+@pytest.mark.parametrize(("decision", "whole"), [("거절", True), ("보류", False), ("수락", False)])
+def test_a_refusal_says_it_covers_every_action(decision, whole):
+    """거절은 그 대상 전체를 막는데 행동 하나만 막힌 것처럼 말하면 행동만 바꿔 다시 낸다 (N1 점검에서 나온 문제)."""
+    b = Board("weekly", after_reaction(decision).store.view(f"{SUN2}T21:00:00"), None)
+    why = gates.cooling(b, "배달", "줄이기")
+    assert ("다른 행동으로도" in why) == whole and any(("다른 행동으로도" in x) == whole for x in sight.resting(b))
+
+
+def test_coach_is_told_what_it_may_point_at():
+    """제안 대상으로 적을 수 있는 것을 보여 준다. 답으로만 말한 이유는 없고, 틀리면 고를 수 있는 것을 알려 준다."""
+    sv = start(Fixed(onboarding=ADOPT, labels={"귀찮아서": "귀찮음"}), text="야근이 많아서")
+    live_week(sv)
+    b = board_of(sv)
+    case = lambda d: next(c for c in d["cases"] if c["issue_id"] == "I1")
+    assert case(sight.for_coach(b, {}))["targets"] == case(sight.for_single(b))["targets"] == ["배달", "배달 · 귀찮음"]
+    assert "targets" not in case(sight.for_judge(b))
+    for t in case(sight.for_coach(b, {}))["targets"]:
+        assert ok(Draft(message="m", confirm=["I1"], proposals=[prop(target=t)]), b) == []
+    why = ok(Draft(message="m", confirm=["I1"], proposals=[prop(target="배달 · 야근")]), b)
+    assert why == ["제안 대상은 쟁점의 대상이거나 실제로 있는 용도·가맹점·이유여야 한다: 배달 · 야근 (고를 수 있는 것: 배달, 배달 · 귀찮음)"]
+    assert gates.targets_of({"target": "배달 · 귀찮음"}, b.view) == ["배달 · 귀찮음"]
+    assert "targets 에 있는 것" in prompts.PROPOSE
+
+
+def test_subscription_targets_are_the_payments():
+    run = simulate("N1", lambda w: SingleBrain(Watch(), RuleEngine()), until=dt.date(2026, 12, 13))
+    seen = [c for d in Watch.seen for c in d.get("cases", []) if c["type"] == "정기결제 중복"]
+    assert run.reports and seen and all(set(c["targets"]) > {c["target"]} for c in seen)
 
 
 # ================================================================ 게이트: 숫자와 글
