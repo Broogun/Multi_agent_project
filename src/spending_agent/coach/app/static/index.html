@@ -196,6 +196,10 @@ details.why{background:#FFF4CC;border-radius:14px;padding:8px 14px;color:#4A3A10
 .trend{display:flex;gap:8px;align-items:flex-end;margin-top:4px}.trend>div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;font-size:11px;color:var(--sub)}.trend i{display:block;width:100%;border-radius:7px 7px 0 0;background:#C9BEFA}.trend>div:last-child i{background:var(--brand)}.trend b{font-size:10.5px}
 .bubble.say-home{padding:12px 10px;min-width:0}.bubble.say-home span{white-space:pre-line;font-size:min(14px,3.5vw);letter-spacing:-.02em}
 .moabox>#moa{width:84px;height:84px}.moabox>#moa svg{width:84px;height:84px}
+.gear{flex:none;width:44px;height:44px;border:0;border-radius:14px;background:#fff;cursor:pointer;display:grid;place-items:center;color:var(--ink)}
+.set{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line2);font-size:14px}.set:last-child{border-bottom:0}
+.out{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--ghost);border-radius:14px;padding:13px 14px;font-size:14px;font-weight:700;color:var(--ink);text-decoration:none}
+details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>summary{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:48px;font-size:14px;font-weight:700;color:var(--ink)}
 </style>
 </head>
 <body>
@@ -310,7 +314,7 @@ details.why{background:#FFF4CC;border-radius:14px;padding:8px 14px;color:#4A3A10
     const compare = i.base != null && i.value != null && i.base !== i.value && i.type !== "정기결제 가격 변경" ? `<div class="body">평소 ${won(i.base)} → 최근 ${won(i.value)}</div>` : "";
     const rows = (i.items || []).map((x) => `<div class="li"><span>${E(x.내용)} <span class="sub">${md(x.날짜)}</span></span><b>${won(Math.abs(x.금액))}</b></div>`).join("");
     return `<details class="row1 ${worse ? "warn" : ""}" ${openId === i.issue_id ? "open" : ""}><summary><span class="grow">${E(i.target)}${names ? `<br><span class="sub" style="font-weight:400;font-size:12px">${E(names)}</span>` : ""}</span>
-      ${state ? `<span class="pill ${worse ? "o" : "v"}">${state}</span>` : ""}<b style="white-space:nowrap;font-size:13px">${issueSummary(i)}</b></summary><div class="in">${compare}${rows ? `<div class="sub" style="font-size:12px">${i.type === "습관 지출" || i.type === "지출 급증" ? "최근 결제" : "해당 결제"}</div><div>${rows}</div>` : ""}</div></details>`;
+      ${i.certainty === "잠정" ? '<span class="pill">추정</span>' : ""}${state ? `<span class="pill ${worse ? "o" : "v"}">${state}</span>` : ""}<b style="white-space:nowrap;font-size:13px">${issueSummary(i)}</b></summary><div class="in">${compare}${rows ? `<div class="sub" style="font-size:12px">${i.type === "습관 지출" || i.type === "지출 급증" ? "최근 결제" : "해당 결제"}</div><div>${rows}</div>` : ""}</div></details>`;
   }
   function issueGroups(list, openId) {
     return [...new Set(list.map((i) => i.type))].map((type) => {
@@ -595,7 +599,7 @@ details.why{background:#FFF4CC;border-radius:14px;padding:8px 14px;color:#4A3A10
         <div class="axis">${ms.map((m) => `<span style="color:#EDE9FE">${E(m.month.slice(5))}월</span>`).join("")}</div></div>
         ${DEV ? `<details style="color:#EDE9FE"><summary>계산 보기</summary><div class="calc">${E(cf.calc || "")}\n${ms.map((m) => E(m.calc)).join("\n")}</div></details>` : ""}</section>
       ${(f.fixed || []).length ? `<details class="row1"><summary><span class="grow" style="font-size:16px">매달 정해진 돈</span><span class="sub">${f.fixed.length}건</span></summary><div class="in"><div>${f.fixed.map((x) => `<div class="li"><span>${E(x.label)} <span class="sub">${x.day}일</span></span><b style="${x.kind === "income" ? "color:var(--brand-d)" : ""}">${x.kind === "income" ? "+" : ""}${won(x.amount)}</b></div>`).join("")}</div></div></details>` : ""}
-      ${(r.issues || []).length ? `<div style="font-size:16px;font-weight:700;padding:4px 4px 0">살펴볼 것</div><div class="sub" style="padding:0 4px;margin-top:-8px">지난 거래로 찾았어요. 누르면 어떤 결제인지 보여요.</div>${issueGroups(r.issues)}` : ""}
+      ${(r.issues || []).length ? `<div style="font-size:16px;font-weight:700;padding:4px 4px 0">살펴볼 것</div><div class="sub" style="padding:0 4px;margin-top:-8px">지난 거래로 찾았어요. 누르면 어떤 결제인지 보여요.<br>'추정'은 아직 확인하지 않은 거예요.</div>${issueGroups(r.issues)}` : ""}
       </main><div class="foot" style="background:var(--bg)"><button class="btn" id="togoal">다음: 목표 정하기</button></div>`;
     document.getElementById("togoal").onclick = () => { picked.goalPage = true; render(); };
   }
@@ -631,9 +635,10 @@ details.why{background:#FFF4CC;border-radius:14px;padding:8px 14px;color:#4A3A10
   // 홈의 모아 말: 상황에 맞는 말과 평소 말을 번갈아 보인다. LLM 을 쓰지 않고, 숫자는 서버가 계산해 준 값만 넣는다
   function homeLines(g, h) {
     const now = [], f = h.forecast;
+    if (beforeStart()) now.push(`내일부터 같이 시작하자!\n잘 부탁해.`);
     if (isFresh()) now.push(`오늘 ${subject(KIND[latestReport().kind])} 도착했어!\n리포트 탭에서 봐.`);
     if (h.pending) now.push(`답을 기다리는 제안이 ${h.pending}개 있어.\n리포트에서 골라 줘!`);
-    const spent = (S.rows || []).filter((r) => r.날짜 === S.today && r.타입 === "지출" && !r.comment).length;
+    const spent = (S.rows || []).filter((r) => !beforeStart() && r.날짜 === S.today && r.타입 === "지출" && !r.comment).length;
     if (spent) now.push(`오늘 쓴 돈 ${spent}건,\n왜 썼는지 남겨 줄래?`);
     if (g) {
       const p = pct(g, savedNow(g));
@@ -649,12 +654,53 @@ details.why{background:#FFF4CC;border-radius:14px;padding:8px 14px;color:#4A3A10
     }
     return out;
   }
+  const beforeStart = () => S.start && S.today < S.start;
+  const GEAR = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM19.4 13.500l1.6 1.2-2 3.500-1.900-.8-1.900 1.100-.3 2h-4l-.3-2-1.900-1.100-1.900.8-2-3.500 1.600-1.200v-2.200L3.400 10.100l2-3.500 1.900.8 1.900-1.100.3-2h4l.3 2 1.900 1.100 1.9-.8 2 3.500-1.6 1.200z"></path></svg>';
+  let inSettings = false;
+  function settings() {
+    const st = S.settings || { institutions: [] };
+    scr.className = "scr";
+    scr.innerHTML = `<header class="bar0"><button class="back" id="back" aria-label="뒤로"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#17131F" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg></button></header>` +
+      hd("", "설정") + `<main class="mn">${err()}
+      <section class="card" style="gap:4px"><div class="lab">지키고 싶은 소비</div><div class="body">${st.protect ? E(st.protect) : "가입 때 따로 말한 것이 없어요."}</div></section>
+      <section class="card" style="gap:0;padding:8px 20px"><div class="set"><span>연결한 곳</span><span class="sub" style="text-align:right">${st.institutions.map((n) => E(alias(n))).join(" · ")}</span></div>
+        <div class="set"><span>입금·출금 적요 동의</span><span class="pill ${st.memo_consent ? "v" : ""}">${st.memo_consent ? "동의함" : "동의 안 함"}</span></div></section>
+      ${linkCard()}
+      <button class="btn g" id="erase" style="height:52px;flex:none">연결 해제하고 내 데이터 지우기</button>
+      <div class="sub" style="font-size:12px;padding:0 4px">지우면 처음 화면부터 다시 시작해요.</div></main>` + nav();
+    document.getElementById("back").onclick = () => { inSettings = false; render(); };
+    const erase = document.getElementById("erase");
+    let armed = false;
+    erase.onclick = () => {
+      if (!armed) { armed = true; erase.textContent = "정말 지울까요? 한 번 더 누르세요"; erase.style.background = "var(--warn-bg)"; erase.style.color = "var(--warn-fg)"; return; }
+      picked = {}; answered = {}; rep.latest = null; nAns = 0; started = false; inSettings = false; opened = new Set(); tab = "홈"; post("/api/reset", { confirm: true });
+    };
+    bindNav();
+  }
+  // 지난 점검에서 아직 안 고른 제안
+  function leftovers() {
+    const old = (S.reports || []).slice(1).filter((r) => (r.proposals || []).some((p) => !r.reactions[p.proposal_id]));
+    const n = old.reduce((sum, r) => sum + r.proposals.filter((p) => !r.reactions[p.proposal_id]).length, 0);
+    return n ? { n, report: old[0] } : null;
+  }
+  // 모아의 말: 한 줄에 들어가면 한 줄로, 넘치면 글에 정해 둔 곳(줄바꿈 표시)에서 나눈다
+  function fitSay(say) {
+    const el = scr.querySelector(".say-home span");
+    if (!el) return;
+    el.style.whiteSpace = "nowrap";
+    el.textContent = say.replace(/\n/g, " ");
+    if (el.scrollWidth <= el.clientWidth) return;
+    el.style.whiteSpace = "pre-line";
+    el.textContent = say;
+  }
   function home() {
     const g = S.goal, l = latestReport(), h = S.home || {};
     const lines = homeLines(g, h), say = lines[poke % lines.length];
     const plans = h.plans || [];
     scr.className = "scr";
-    scr.innerHTML = hd("안녕하세요,", "오늘 " + (+S.today.slice(5, 7)) + "월 " + (+S.today.slice(8, 10)) + "일") + `<main class="mn">${err()}
+    const head = beforeStart() ? ["곧 시작해요", `내일 ${koDay(S.start)}부터`] : ["안녕하세요,", "오늘 " + koDay(S.today)], old = leftovers();
+    scr.innerHTML = `<header class="hd"><div><div class="s">${E(head[0])}</div><h1>${E(head[1])}</h1></div><button class="gear" id="gear" aria-label="설정">${GEAR}</button></header><main class="mn">${err()}
+      ${old ? `<button class="past" id="old"><b>지난 제안 ${old.n}개가 남았어요</b><span class="pill v">보기</span></button>` : ""}
       <section class="moabox"><button id="moa" aria-label="모아 캐릭터, 눌러서 한마디 듣기">${MOA(96)}</button><div class="bubble say-home"><span>${E(say)}</span><small>모아를 눌러 보세요</small></div></section>
       ${isFresh() ? `<button class="banner" id="gor"><span style="flex:1"><b>${E(subject(KIND[l.kind]))} 도착했어요</b><span class="x">${E(l.tone ? "말투 " + l.tone.name : "")}</span></span><span aria-hidden="true">›</span></button>` : ""}
       ${h.forecast ? forecastCard(h.forecast, h.as_of + " " + KIND[h.kind]) : `<section class="card"><div class="lab">이번 달 예상</div><p class="body" style="margin:0">다음 일요일 첫 점검 뒤에 예상이 나와요.</p></section>`}
@@ -668,6 +714,10 @@ details.why{background:#FFF4CC;border-radius:14px;padding:8px 14px;color:#4A3A10
     document.getElementById("moa").onclick = () => { poke++; home(); bindNav(); };
     const b = document.getElementById("gor"); if (b) b.onclick = () => { tab = "리포트"; rep.latest = null; render(); };
     const b2 = document.getElementById("gor2"); if (b2) b2.onclick = () => { tab = "리포트"; rep.latest = null; render(); };
+    fitSay(say);
+    if (document.fonts) document.fonts.ready.then(() => fitSay(say));      // 글꼴이 늦게 오면 폭이 달라진다
+    document.getElementById("gear").onclick = () => { inSettings = true; render(); };
+    const o = document.getElementById("old"); if (o) o.onclick = () => { tab = "리포트"; rep = { latest: repKey(S.reports[0]), key: repKey(old.report), full: false, all: false, issue: null }; render(); };
     document.getElementById("togoal").onclick = () => { tab = "목표"; render(); };
   }
   // 거래 아이콘: 소분류(없으면 대분류)에 맞춘다. 모르는 분류는 카드 모양
@@ -704,16 +754,29 @@ details.why{background:#FFF4CC;border-radius:14px;padding:8px 14px;color:#4A3A10
   };
   CAT.알바 = CAT.용돈 = CAT.급여;
   const catIcon = (r) => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${CAT[r.소분류] || CAT[r.대분류] || "M3 6h18v12H3zM3 10h18M7 15h4"}"></path></svg>`;
+  // 가게 이름만으로 뭘 샀는지 알 수 없는 분류는 "뭘 샀나요?", 용도가 뻔한 곳은 "왜 썼나요?" (docs/11 §3)
+  const askFor = (r) => (/편의점|생필품|쇼핑|선물|가구|온라인/.test(r.소분류 || r.대분류 || "") ? "뭘 샀나요?" : "왜 썼나요?");
+  let opened = new Set();
   function records() {
-    const days = [...new Set((S.rows || []).map((r) => r.날짜))];
-    scr.className = "scr";
-    scr.innerHTML = hd("최근 거래", "기록") + `<main class="mn">${err()}
-      <section class="moabox" style="padding:10px 16px 10px 8px"><span style="flex:none;width:64px;height:64px">${MOA(64)}</span><div class="bubble"><span>거래마다 왜 썼는지 한 줄 남겨 줘.<br>읽는 건 피드백 때 한 번이야.</span></div></section>
-      ${days.map((d) => `<div class="day">${E(koDayW(d))}</div><section class="card" style="padding:6px 16px">${S.rows.map((r, i) => r.날짜 !== d ? "" : `<div class="tx"><div class="gl" aria-hidden="true" title="${E(r.소분류 || r.대분류)}">${catIcon(r)}</div>
+    // 오늘은 펼치고, 지난 것은 이번 달 안에서 접어 둔다: 코멘트 안 단 지출 · 단 지출 · 수입과 이체
+    const all = (S.rows || []).map((r, i) => [r, i]);
+    const today = all.filter(([r]) => r.날짜 === S.today), past = all.filter(([r]) => r.날짜 !== S.today);
+    const tx = ([r, i]) => `<div class="tx"><div class="gl" aria-hidden="true" title="${E(r.소분류 || r.대분류)}">${catIcon(r)}</div>
         <div class="m"><div class="n">${E(r.내용)}</div><div class="sub">${E(r.시간)} · ${E(r.소분류 || r.대분류)}</div>
-        ${r.comment ? `<div class="say">${E(r.comment)}</div>` : r.타입 === "지출" ? `<details><summary>코멘트 달기</summary><div class="cm"><input type="text" maxlength="100" id="c${i}" aria-label="코멘트" placeholder="왜 썼나요?"><button data-i="${i}">저장</button></div></details>` : ""}</div>
-        <div class="a ${r.금액 > 0 ? "in" : ""}">${r.금액 > 0 ? "+" : ""}${num(r.금액)}</div></div>`).join("")}</section>`).join("") || '<p class="sub">아직 거래가 없어요.</p>'}</main>` + nav();
-    scr.querySelectorAll("button[data-i]").forEach((b) => b.onclick = () => post("/api/comment", { tx_id: S.rows[+b.dataset.i].거래ID, text: val("c" + b.dataset.i) }));
+        ${r.comment ? `<div class="say">${E(r.comment)}</div>` : r.타입 === "지출" ? `<div class="cm"><input type="text" maxlength="100" id="c${i}" aria-label="코멘트" placeholder="${askFor(r)}"><button data-i="${i}">저장</button></div>` : ""}</div>
+        <div class="a ${r.금액 > 0 ? "in" : ""}">${r.금액 > 0 ? "+" : ""}${num(r.금액)}</div></div>`;
+    const byDay = (list) => [...new Set(list.map(([r]) => r.날짜))].map((d) => `<div class="day" style="padding:6px 0 0">${E(koDayW(d))}</div>${list.filter(([r]) => r.날짜 === d).map(tx).join("")}`).join("");
+    const fold = (key, label, list, tone) => (list.length ? `<details class="fold" data-fold="${key}" ${opened.has(key) ? "open" : ""}><summary><span>${label}</span><span class="pill ${tone}">${list.length}건</span></summary>${byDay(list)}</details>` : "");
+    scr.className = "scr";
+    scr.innerHTML = hd("이번 달 거래", "기록") + `<main class="mn">${err()}
+      <section class="moabox" style="padding:10px 16px 10px 8px"><span style="flex:none;width:64px;height:64px">${MOA(64)}</span><div class="bubble"><span>거래마다 왜 썼는지 한 줄 남겨 줘.<br>읽는 건 피드백 때 한 번이야.</span></div></section>
+      <div class="day">오늘 · ${E(koDayW(S.today))}</div>
+      <section class="card" style="padding:6px 16px">${today.map(tx).join("") || '<p class="sub">오늘 거래는 아직 없어요.</p>'}</section>
+      ${fold("todo", "코멘트 안 단 지난 지출", past.filter(([r]) => r.타입 === "지출" && !r.comment), "o")}
+      ${fold("done", "코멘트 단 지난 지출", past.filter(([r]) => r.타입 === "지출" && r.comment), "v")}
+      ${fold("etc", "지난 수입·이체", past.filter(([r]) => r.타입 !== "지출"), "")}</main>` + nav();
+    scr.querySelectorAll("details[data-fold]").forEach((d) => d.ontoggle = () => { d.open ? opened.add(d.dataset.fold) : opened.delete(d.dataset.fold); });
+    scr.querySelectorAll("button[data-i]").forEach((b) => b.onclick = async () => { const y = scr.querySelector("main").scrollTop; await post("/api/comment", { tx_id: S.rows[+b.dataset.i].거래ID, text: val("c" + b.dataset.i) }); const m = scr.querySelector("main"); if (m) m.scrollTop = y; });
   }
   // 목표 이름에 맞는 도착점 그림. 위에서부터 먼저 맞는 것을 쓰고, 모르면 깃발
   const GOAL_ICON = [[/여행|항공|비행|휴가|유학/, "✈️"], [/노트북|컴퓨터|맥북|PC/i, "💻"], [/휴대폰|핸드폰|스마트폰|아이폰|갤럭시/, "📱"], [/자동차|중고차|면허|오토바이/, "🚗"],
@@ -745,10 +808,23 @@ details.why{background:#FFF4CC;border-radius:14px;padding:8px 14px;color:#4A3A10
     const rows = ((h && h.plans) || []).map((p) => `<div class="li"><span>${E(p.target)} ${E(p.action)}${p.state !== "아직 모름" ? ` <span class="pill ${stateStyle(p.state)}">${E(stateText(((S.reports || [])[0] && S.reports[0].follow_ups || []).find((f) => f.proposal_id === p.proposal_id) || p))}</span>` : ""}</span>${p.monthly > 0 ? `<b style="color:${p.state === "안 지킴" ? "var(--mute);text-decoration:line-through" : "var(--brand-d)"};white-space:nowrap">월 +${won(p.monthly)}</b>` : ""}</div>`);
     return `<section class="card" style="gap:2px"><div style="font-size:16px;font-weight:700;margin-bottom:6px">목표를 당겨 주는 절약</div>${rows.join("") || '<p class="body" style="margin:0">리포트에서 "해볼게요"를 고른 절약이 여기에 쌓여요.</p>'}</section>`;
   }
+  function keepCard() {
+    const t = (S.settings || {}).protect;
+    return t ? `<section class="card" style="gap:6px"><div style="font-size:16px;font-weight:700">지키고 싶다고 한 소비</div><div class="say" style="margin:0">${E(t)}</div><div class="sub" style="font-size:12px">제안할 때 참고해요.</div></section>` : "";
+  }
+  // 검색 정책(docs/06): 결과를 가져오거나 요약하지 않고, 허용한 곳의 원래 주소만 새 탭으로 연다. 모아의 말과 섞지 않는 별도 칸.
+  // 설정 안에 접어 둔다
+  function linkCard() {
+    const l = S.links;
+    if (!l || !(l.links || []).length) return "";
+    return `<details class="row1" style="padding:12px 20px"><summary><span class="grow">도움 되는 곳</span></summary><div class="in"><div class="sub" style="font-size:12px">청년 지원</div>
+      ${l.links.map((x) => `<a class="out" href="${E(x.url)}" target="_blank" rel="noopener noreferrer"><span>${E(x.name)}</span><span aria-hidden="true">↗</span></a>`).join("")}
+      <div class="sub" style="font-size:12px">조건은 공식 사이트에서 직접 확인해 주세요.</div></div></details>`;
+  }
   function goal() {
     const g = S.goal, h = S.home || {};
     scr.className = "scr";
-    scr.innerHTML = hd("목표", g ? g.name : "목표") + `<main class="mn">${err()}${g ? goalPath(g, h) + monthlyCard(g) + plansCard(h) : '<section class="card"><p class="body" style="margin:0">목표가 없어요.</p></section>'}</main>` + nav();
+    scr.innerHTML = hd("목표", g ? g.name : "목표") + `<main class="mn">${err()}${g ? goalPath(g, h) + monthlyCard(g) + plansCard(h) + keepCard() : '<section class="card"><p class="body" style="margin:0">목표가 없어요.</p></section>'}</main>` + nav();
   }
 
   const repKey = (r) => r.kind + " " + r.feedback_at;
@@ -814,12 +890,22 @@ details.why{background:#FFF4CC;border-radius:14px;padding:8px 14px;color:#4A3A10
     const moved = (r.issues || []).filter((i) => SPENDING.includes(i.type) && i.value != null && before[i.issue_id] != null && before[i.issue_id] !== i.value)
       .sort((x, y) => Math.abs(y.value - before[y.issue_id]) - Math.abs(x.value - before[x.issue_id]))[0];
     if (!moved) return "";
-    return `<section class="card"><div style="font-size:16px;font-weight:700">이번 주 눈에 띈 것</div><div class="split"><span>${E(moved.target)}</span><b>지난번 ${won(before[moved.issue_id])} → ${won(moved.value)}</b></div></section>`;
+    return `<section class="card"><div style="font-size:16px;font-weight:700">눈에 띈 것</div><div class="split"><span>${E(moved.target)}</span><b>지난번 ${won(before[moved.issue_id])} → ${won(moved.value)}</b></div></section>`;
   }
-  function weekly(r, prev) {
+  function understood(r) {
+    const list = r.understood || [];
+    if (!list.length) return "";
+    // 실제 LLM 이 아니면 뽑은 이유는 글을 읽은 결과가 아니라서(확인용 판단은 가상 데이터의 정답을 쓴다) 보이지 않는다. ?dev=1 에서는 보인다
+    const readable = DEV || (S.mode && S.mode.real);
+    return `<section class="card"><div style="font-size:16px;font-weight:700">${readable ? "네 말을 이렇게 이해했어" : "네가 남긴 말"}</div>${list.slice(0, 3).map((x) => `<div style="display:flex;flex-direction:column;gap:6px">
+      <div class="sub" style="font-size:12px">${E(koDay(x.날짜))} · ${E(x.내용)}</div><div class="say" style="margin:0">${E(x.text)}</div>
+      <div class="split"><span class="sub" style="font-size:12px">이유</span>${!readable ? '<span class="pill">AI 연결 뒤에 보여요</span>' : x.reason ? `<span class="pill v">${E(x.reason)}</span>` : '<span class="pill">못 찾았어</span>'}</div></div>`).join("")}${list.length > 3 ? `<div class="sub" style="font-size:12px">외 ${list.length - 3}건</div>` : ""}</section>`;
+  }
+  function weekly(r, prev, old) {
     const todo = (r.proposals || []).map((p) => proposal(r, p)).join(""), n = openProposals(r).length;
     return `<section class="hero"><div class="split pad" style="font-size:13px"><span>${E(koDay(day(r)))}${r.forecast ? " · 월말까지 D-" + r.forecast.days_left : ""}</span>${toneChip(r.tone)}</div>${opening(r)}</section>
-      ${todo ? title(n ? `이번 주 할 일 ${n}개` : "이번 주에 고른 것") + todo : ""}${questions(r)}
+      ${understood(r)}
+      ${todo ? title(old ? (n ? `그 주에 안 고른 제안 ${n}개` : "그 주에 고른 것") : n ? `이번 주 할 일 ${n}개` : "이번 주에 고른 것") + todo : ""}${questions(r)}
       ${promises(r, "지난 약속 확인")}${noticed(r, prev)}
       <details class="row1" id="all" ${rep.all ? "open" : ""}><summary><span class="grow">전체 보기</span><span class="sub">돈 흐름 · 살펴본 것 ${(r.issues || []).length}</span></summary>
         <div class="in" style="background:var(--bg);border-radius:18px;padding:10px">${r.forecast ? forecastCard(r.forecast, day(r)) : ""}${issueGroups(r.issues || [], rep.issue)}</div></details>`;
@@ -858,7 +944,7 @@ details.why{background:#FFF4CC;border-radius:14px;padding:8px 14px;color:#4A3A10
       : missedOne ? `<section class="card"><div style="font-size:16px;font-weight:700">다음 달엔 이것 하나만</div><div class="split"><b>${E(missedOne.target)} ${E(missedOne.action)} 마무리하기</b>${plan && plan.monthly > 0 ? `<span class="sub" style="white-space:nowrap">월 ${won(plan.monthly)}</span>` : ""}</div></section>` : "";
     return `<section class="hero month"><div class="split pad" style="font-size:13px"><span>${E(koDay(day(r)))}</span>${toneChip(r.tone)}</div>${score}</section>
       <section class="hero">${opening(r)}</section>
-      ${step}${trend(r)}${promises(r, "이번 달 약속")}${next}${questions(r)}`;
+      ${understood(r)}${step}${trend(r)}${promises(r, "이번 달 약속")}${next}${questions(r)}`;
   }
   const reportName = (r) => (r.kind === "monthly" ? `${+r.feedback_at.slice(5, 7)}월 돌아보기` : `${+r.feedback_at.slice(5, 7)}월 ${Math.ceil(+r.feedback_at.slice(8, 10) / 7)}주 점검`);
   function pastRow(r) {
@@ -875,9 +961,9 @@ details.why{background:#FFF4CC;border-radius:14px;padding:8px 14px;color:#4A3A10
     const was = scr.querySelector("main[data-view]");                // 같은 화면을 다시 그릴 때는 스크롤 위치를 지킨다
     const y = was && was.dataset.view === view ? was.scrollTop : 0;
     const head = !r ? hd("", "리포트") : r.kind === "monthly" ? hd(r.feedback_at.slice(0, 4) + "년 " + +r.feedback_at.slice(5, 7) + "월", reportName(r))
-      : hd(reportName(r).replace(" 점검", ""), old ? "그 주 점검" : "이번 주 점검");
+      : hd(reportName(r).replace(" 점검", ""), old ? "지난 점검" : "이번 주 점검");
     const body = !r ? empty("첫 주간 점검은 다음 일요일에 나와요.")
-      : r.kind === "monthly" ? monthly(r) : weekly(r, list.slice(list.indexOf(r) + 1).find((x) => (x.issues || []).length));
+      : r.kind === "monthly" ? monthly(r) : weekly(r, list.slice(list.indexOf(r) + 1).find((x) => (x.issues || []).length), old);
     scr.className = "scr";
     scr.innerHTML = head + `<main class="mn" data-view="${E(view)}">${err()}${old ? '<button class="link" data-rep="">‹ 최신 리포트로</button>' : ""}${body}${
       r && !old && list.length > 1 ? title("지난 리포트") + list.slice(1).map(pastRow).join("") : ""}</main>` + nav();
@@ -900,7 +986,7 @@ details.why{background:#FFF4CC;border-radius:14px;padding:8px 14px;color:#4A3A10
 
   // ------------------------------------------------------------------ 그리기
   function bindNav() {
-    scr.querySelectorAll("nav.tabs button").forEach((b) => b.onclick = () => { tab = b.dataset.tab; render(); });
+    scr.querySelectorAll("nav.tabs button").forEach((b) => b.onclick = () => { tab = b.dataset.tab; inSettings = false; render(); });
   }
   // 시연 조작: 하루 넘기기와 처음부터 다시. 처음부터 다시는 두 번 눌러야 한다 (서버도 확인 값이 없으면 받지 않는다)
   function demoBar() {
@@ -924,6 +1010,7 @@ details.why{background:#FFF4CC;border-radius:14px;padding:8px 14px;color:#4A3A10
     if (S.phase === "connected" && picked.found) return found();
     if (S.phase === "connected") return S.questions && S.questions.length ? question(S.questions[0], nAns) : ready();
     if (S.phase === "onboarded") return report0();
+    if (inSettings) return settings();
     ({ 홈: home, 기록: records, 목표: goal, 리포트: reports }[tab] || home)();
     bindNav();
   }

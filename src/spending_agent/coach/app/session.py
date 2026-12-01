@@ -10,6 +10,7 @@ import datetime as dt
 import threading
 from collections.abc import Callable
 
+from ...search.link_sites import links_for
 from .. import schedule
 from ..brains import Brain
 from ..engine.rules import RuleEngine
@@ -23,7 +24,12 @@ CONSENTS = (("거래", True, "거래 내역 (입출금·카드)"), ("가맹점",
             ("적요", False, "입금·출금 적요"), ("주문내역", False, "주문 내역"))
 REPORT_KEYS = ("kind", "feedback_at", "facts", "issues", "unknown", "goal_proposal", "forecast", "achievement",
                "trajectory", "follow_ups", "addressed", "tone", "verdicts", "proposals", "questions", "message")
-RECENT_DAYS = 2                                           # 홈에 보여 주는 거래: 오늘 포함 최근 며칠
+RECENT_DAYS = 2                                           # 기록에 보여 주는 거래: 이번 달 전부, 달 초에는 적어도 이만큼
+HIDDEN_ACTIONS = ("목표 조정",)                             # 화면에서 목표를 바꿀 수 없으므로 이 제안은 보이지 않는다
+
+
+def _shown(r: dict) -> list[dict]:
+    return [p for p in r.get("proposals") or [] if p.get("action") not in HIDDEN_ACTIONS]
 
 
 def _tx(r: dict) -> dict:
@@ -160,13 +166,16 @@ class AppSession:
             if phase in ("onboarded", "live"):
                 out["goal"] = sv.store.view("2999-01-01T00:00:00").goal
             if phase == "live" and self.day:
-                since = (self.day - DAY * (RECENT_DAYS - 1)).isoformat()
+                since = min(self.day.replace(day=1), self.day - DAY * (RECENT_DAYS - 1)).isoformat()
                 out["rows"] = [{**_tx(r), "comment": self.comments.get(r["거래ID"], "")}
                                for r in reversed(list(self.sent.values())) if r["날짜"] >= since]
                 out["next_kind"] = schedule.kind_on(self.day + DAY)
                 out["can_advance"] = self.day + DAY < self.world.end
                 out["reports"] = [self._report(r) for r in reversed(self.reports)]
                 out["home"] = self._home()
+                out["start"] = self.d0.isoformat()                    # 운영 첫날. 이 전에는 "내일부터"라고 알린다
+                out["settings"] = self._settings()
+                out["links"] = links_for("public_benefit")            # 허용한 사이트의 주소만 (docs/06)
             return out
 
     def _home(self) -> dict:
@@ -181,8 +190,31 @@ class AppSession:
         monthly = next((r for r in reversed(self.reports) if r.get("achievement")), None)
         return {"as_of": last["feedback_at"][:10] if last else None, "kind": last["kind"] if last else None,
                 "forecast": (last or {}).get("forecast"), "plans": plans,
-                "pending": sum(1 for p in (last or {}).get("proposals", []) if p["proposal_id"] not in self.reactions),
+                "pending": sum(1 for p in _shown(last or {}) if p["proposal_id"] not in self.reactions),
                 "achievement": monthly["achievement"] if monthly else None}
+
+    def _understood(self, r: dict) -> list[dict]:
+        """이 점검에서 처음 읽은 코멘트와 거기서 뽑은 이유. 지난 점검 뒤부터 이번 점검까지 쓴 것이다."""
+        if r.get("kind") not in ("weekly", "monthly"):
+            return []
+        until = r["feedback_at"]
+        since = max((x["feedback_at"] for x in self.reports if x["feedback_at"] < until), default="")
+        view = self.service.store.view(until)
+        out = []
+        for c in view.comments:
+            tx = self.sent.get(c["tx_id"])
+            if tx and since < c["written_at"] <= until:
+                out.append({"날짜": tx["날짜"], "내용": tx["내용"], "text": c["text"],
+                            "reason": (view.labels.get(c["comment_id"]) or {}).get("reason")})
+        return out
+
+    def _settings(self) -> dict:
+        """설정 화면: 가입 때 지키고 싶다고 한 말, 연결한 곳, 적요 동의 여부."""
+        view = self.service.store.view("2999-01-01T00:00:00")
+        said = [", ".join([c for c in a["choices"] if c != "모르겠어요"] + ([a["text"]] if a["text"] else []))
+                for q, a in view.answers if q["target"] == "지키고 싶은 지출"]
+        return {"protect": next((x for x in said if x), ""), "institutions": [n for n, _, _ in self._institutions()],
+                "memo_consent": "적요" in self.service.store.consents()}
 
     def _institutions(self) -> list[tuple[str, str, str]]:
         """가상 데이터에 있는 금융사 [(이름, 은행|카드, 이름)]. 카드는 계좌가 아니라 거래의 결제수단에서 찾는다."""
@@ -202,8 +234,10 @@ class AppSession:
     def _report(self, r: dict) -> dict:
         out = {k: r.get(k) for k in REPORT_KEYS}
         out["safe"] = bool((r.get("meta") or {}).get("safe"))
+        out["proposals"] = _shown(r)
         # 쟁점의 근거 거래: 무엇을 말하는지 화면에서 이름으로 보인다
         out["issues"] = [{**i, "items": [{k: self.sent[t][k] for k in ("날짜", "내용", "금액")} for t in i.get("evidence") or [] if t in self.sent]}
                          for i in r.get("issues") or []]
-        out["reactions"] = {p["proposal_id"]: self.reactions.get(p["proposal_id"]) for p in r.get("proposals", [])}
+        out["reactions"] = {p["proposal_id"]: self.reactions.get(p["proposal_id"]) for p in _shown(r)}
+        out["understood"] = self._understood(r)
         return out

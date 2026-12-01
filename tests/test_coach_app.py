@@ -148,3 +148,38 @@ def test_a_reaction_can_be_changed_and_the_last_one_counts(live):
     assert next(r for r in snap["reports"] if pid in r["reactions"])["reactions"][pid] == "수락"
     assert [p["proposal_id"] for p in snap["home"]["plans"]] == [pid]
     assert live.react(pid, "거절") and live.snapshot()["home"]["plans"] == []
+
+
+def test_screen_state_shows_how_comments_were_read_and_what_to_keep():
+    """코멘트가 다음 점검에서 어떻게 읽혔는지, 시작일·설정·링크가 화면 상태에 있다."""
+    live = AppSessionN1()                                    # 운영 시작 전부터 보아야 해서 새 세션
+    assert live.connect(["거래", "가맹점"]), live.error
+    while (qs := live.snapshot().get("questions")):
+        for q in qs:
+            assert live.answer(q["question_id"], ["모르겠어요"], ""), live.error
+    assert live.onboarding(), live.error
+    gp = live.snapshot()["onboarding"]["goal_proposal"]
+    assert live.set_goal(gp["name"], gp["amount"], gp["deadline"], 800000), live.error
+    snap = live.snapshot()
+    assert snap["today"] < snap["start"]
+    assert set(snap["settings"]) == {"protect", "institutions", "memo_consent"} and snap["settings"]["institutions"]
+    assert all(x["url"].startswith("https://") for x in snap["links"]["links"])
+    assert live.advance()
+    tx = next(r for r in live.snapshot()["rows"] if r["타입"] == "지출" and r["날짜"] == live.day.isoformat())
+    assert live.comment(tx["거래ID"], "야근해서 귀찮았어")
+    for _ in range(14):
+        assert live.advance()
+        if live.reports:
+            break
+    read = live.snapshot()["reports"][0]["understood"]
+    assert [x["text"] for x in read] == ["야근해서 귀찮았어"] and read[0]["내용"] == tx["내용"]
+
+
+def test_goal_change_proposals_are_not_shown(live, monkeypatch):
+    """화면에서 목표를 바꿀 수 없으므로 목표 조정 제안은 목록과 남은 개수에서 뺀다."""
+    fake = {"kind": "weekly", "feedback_at": "2026-12-06T20:00:00", "message": "",
+            "proposals": [{"proposal_id": "X1", "action": "목표 조정", "target": "여행"},
+                          {"proposal_id": "X2", "action": "해지", "target": "무비온"}]}
+    monkeypatch.setattr(live, "reports", [*live.reports, fake])      # 모듈이 함께 쓰는 세션이라 되돌린다
+    assert [p["proposal_id"] for p in live.snapshot()["reports"][0]["proposals"]] == ["X2"]
+    assert live.snapshot()["home"]["pending"] == 1
