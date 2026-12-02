@@ -59,6 +59,7 @@ h2.t2{margin:0;font-size:18px;font-weight:900;line-height:1.4;letter-spacing:-.0
 .btn.s{height:50px;font-size:14px}
 .btn:disabled{background:#E4E1EA;color:var(--mute);cursor:default}
 .btn.txt{background:transparent;color:var(--sub);font-weight:500;font-size:14px;height:48px}
+.skipgap{height:48px;flex:none}
 .row{display:flex;gap:8px}.row>.btn{flex:1}.row>.btn.p{flex:1.4}
 .err{background:var(--warn-bg);color:var(--warn-fg);border-radius:16px;padding:12px 14px;font-size:14px;display:flex;gap:10px;align-items:flex-start}
 .chip{display:flex;gap:14px;align-items:center;width:100%;text-align:left;background:#fff;border:1.5px solid var(--line);border-radius:20px;padding:16px;cursor:pointer;margin:0 0 10px}
@@ -288,8 +289,9 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
   const plain = (t) => fmtNum(E(String(t || "").split("\n").find((l) => l.trim()) || "").replace(/\*\*(.+?)\*\*/g, "$1").replace(/^[-•*#\s]+/, ""));
   let lastPct = 0;     // 화면을 다시 그려도 막대가 이전 위치에서 부드럽게 이어지게 한다
   const BACK = '<button class="back" id="back" aria-label="이전 질문"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#17131F" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg></button>';
-  const top = (pct, back) => { const from = lastPct; lastPct = pct; requestAnimationFrame(() => requestAnimationFrame(() => { const i = document.querySelector(".bar0 .t i"); if (i) i.style.width = pct + "%"; }));
-    return `<header class="bar0">${back ? BACK : ""}<div class="t"><i style="width:${from}%"></i></div>${DEV ? '<span class="d">데모</span>' : ""}</header>`; };
+  const GHOST = BACK.replace('<button class="back"', '<button class="back" style="visibility:hidden" tabindex="-1" aria-hidden="true" disabled');      // 화살표가 없는 화면도 같은 자리를 비워 둔다
+  const top = (pct, back, hold) => { const from = lastPct; lastPct = pct; requestAnimationFrame(() => requestAnimationFrame(() => { const i = document.querySelector(".bar0 .t i"); if (i) i.style.width = pct + "%"; }));
+    return `<header class="bar0">${back ? BACK : hold ? GHOST : ""}<div class="t"><i style="width:${from}%"></i></div>${DEV ? '<span class="d">데모</span>' : ""}</header>`; };
   // 판단 방식(실제 LLM / 확인용 / 가짜 LLM)과 가상 데이터 표시는 주소에 ?dev=1 을 붙였을 때만 보인다 (사용자 화면에서는 뺀다)
   const DEV = new URLSearchParams(location.search).has("dev");
   const modePill = () => (S && S.mode ? `<span class="demo mode ${S.mode.real ? "" : "fake"}" title="${E(S.mode.note)}">${E(S.mode.label)}</span>` : "");
@@ -327,19 +329,19 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
     if ((i.type === "습관 지출" || i.type === "지출 급증") && (i.base == null || i.base === i.value)) return "주 평균 " + won(i.value);
     return won(i.value);
   }
-  function issueRow(i, openId) {
+  function issueRow(i, openId, onboarding) {
     const worse = i.direction === "나빠짐";
     const state = i.status === "해결" ? "해결" : i.direction && i.direction !== "그대로" ? i.direction : "";
     const names = i.type === "정기결제 중복" ? (i.items || []).map((x) => x.내용).join(" · ") : "";
     const compare = i.base != null && i.value != null && i.base !== i.value && i.type !== "정기결제 가격 변경" ? `<div class="body">평소 ${won(i.base)} → 최근 ${won(i.value)}</div>` : "";
     const rows = (i.items || []).map((x) => `<div class="li"><span>${E(x.내용)} <span class="sub">${md(x.날짜)}</span></span><b>${won(Math.abs(x.금액))}</b></div>`).join("");
     return `<details class="row1 ${worse ? "warn" : ""}" ${openId === i.issue_id ? "open" : ""}><summary><span class="grow">${E(i.target)}${names ? `<br><span class="sub" style="font-weight:400;font-size:12px">${E(names)}</span>` : ""}</span>
-      ${i.certainty === "잠정" ? '<span class="pill">추정</span>' : ""}${state ? `<span class="pill ${worse ? "o" : "v"}">${state}</span>` : ""}<b style="white-space:nowrap;font-size:13px">${issueSummary(i)}</b></summary><div class="in">${compare}${rows ? `<div class="sub" style="font-size:12px">${i.type === "습관 지출" || i.type === "지출 급증" ? "최근 결제" : "해당 결제"}</div><div>${rows}</div>` : ""}</div></details>`;
+      ${i.certainty === "잠정" && !onboarding ? '<span class="pill">추정</span>' : ""}${state ? `<span class="pill ${worse ? "o" : "v"}">${state}</span>` : ""}<b style="white-space:nowrap;font-size:13px">${issueSummary(i)}</b></summary><div class="in">${compare}${rows ? `<div class="sub" style="font-size:12px">${i.type === "습관 지출" || i.type === "지출 급증" ? "최근 결제" : "해당 결제"}</div><div>${rows}</div>` : ""}</div></details>`;
   }
-  function issueGroups(list, openId) {
+  function issueGroups(list, openId, onboarding) {
     return [...new Set(list.map((i) => i.type))].map((type) => {
       const [title, desc] = KINDS[type] || [type, ""];
-      return `<div class="group"><h3>${E(title)}</h3><p>${E(desc)}</p>${list.filter((i) => i.type === type).map((i) => issueRow(i, openId)).join("")}</div>`;
+      return `<div class="group"><h3>${E(title)}</h3><p>${E(desc)}</p>${list.filter((i) => i.type === type).map((i) => issueRow(i, openId, onboarding)).join("")}</div>`;
     }).join("");
   }
 
@@ -627,11 +629,11 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
     const opts = q.options || [];
     const all = opts.length ? [...opts, NONE] : [];
     scr.className = "scr white";
-    scr.innerHTML = top(Math.round(15 + 75 * Math.min(1, done / Math.max(1, pg.total))), back) + `<main class="ob">${err()}<div class="lab">질문 ${done + 1}</div><h2 class="t1" style="font-size:24px">${E(josa(q.text))}</h2>${basisCard(q)}
+    scr.innerHTML = top(Math.round(15 + 75 * Math.min(1, done / Math.max(1, pg.total))), back, true) + `<main class="ob">${err()}<div class="lab">질문 ${done + 1}</div><h2 class="t1" style="font-size:24px">${E(josa(q.text))}</h2>${basisCard(q)}
       ${opts.length && q.multi ? '<div class="sub" style="font-size:13px">해당하는 것을 모두 골라 주세요</div>' : ""}
       <div>${all.map((o) => `<button class="chip" data-o="${E(o)}" aria-pressed="${sel.has(o)}"><span class="rd${q.multi ? " sq" : ""}"><i></i></span><b>${E(o)}</b></button>`).join("")}</div>
       <label class="fld">${opts.length ? "직접 쓰기 (선택)" : "자유롭게 적어 주세요"}<textarea class="ta${opts.length ? " sm" : ""}" id="t" maxlength="200"></textarea></label>
-      <div style="flex:1"></div><div class="stick"><button class="btn" id="go" disabled>다음</button>${opts.length ? "" : `<button class="btn txt" id="skip">${NONE}</button>`}</div></main>`;
+      <div style="flex:1"></div><div class="stick"><button class="btn" id="go" disabled>다음</button>${opts.length ? '<div class="skipgap" aria-hidden="true"></div>' : `<button class="btn txt" id="skip">${NONE}</button>`}</div></main>`;
     const ta = document.getElementById("t"), go = document.getElementById("go");
     ta.value = drafts[q.question_id] || "";
     const sync = () => {       // 고르거나 쓴 것이 있어야 다음으로 간다 (빈 답을 보내서 오류를 보이지 않는다)
@@ -660,7 +662,7 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
   }
   function ready() {
     scr.className = "scr intro";
-    scr.innerHTML = top(100, (S.asked || []).length > 0) + `<main class="ob">${err()}<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:16px">${MOA(120)}
+    scr.innerHTML = top(100, (S.asked || []).length > 0, true) + `<main class="ob">${err()}<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:16px">${MOA(120)}
       <h2 class="t1">답을 바탕으로<br>보고서를 만들게요</h2></div><button class="btn" id="go">보고서 만들기</button></main>`;
     document.getElementById("go").onclick = () => post("/api/onboarding");
     const bk = document.getElementById("back");
@@ -686,7 +688,7 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
         <div class="axis">${ms.map((m) => `<span style="color:#EDE9FE">${E(m.month.slice(5))}월</span>`).join("")}</div></div>
         ${DEV ? `<details style="color:#EDE9FE"><summary>계산 보기</summary><div class="calc">${E(cf.calc || "")}\n${ms.map((m) => E(m.calc)).join("\n")}</div></details>` : ""}</section>
       ${(f.fixed || []).length ? `<details class="row1"><summary><span class="grow" style="font-size:16px">매달 정해진 돈</span><span class="sub">${f.fixed.length}건</span></summary><div class="in"><div>${f.fixed.map((x) => `<div class="li"><span>${E(x.label)} <span class="sub">${x.day}일</span></span><b style="${x.kind === "income" ? "color:var(--brand-d)" : ""}">${x.kind === "income" ? "+" : ""}${won(x.amount)}</b></div>`).join("")}</div></div></details>` : ""}
-      ${(r.issues || []).length ? `<div style="font-size:16px;font-weight:700;padding:4px 4px 0">살펴볼 것</div><div class="sub" style="padding:0 4px;margin-top:-8px">지난 거래로 찾았어요. 누르면 어떤 결제인지 보여요.<br>'추정'은 아직 확인하지 않은 거예요.</div>${issueGroups(r.issues)}` : ""}
+      ${(r.issues || []).length ? `<div style="font-size:16px;font-weight:700;padding:4px 4px 0">살펴볼 것</div><div class="sub" style="padding:0 4px;margin-top:-8px">지난 거래로 찾았어요. 누르면 어떤 결제인지 보여요.</div>${issueGroups(r.issues, null, true)}` : ""}
       </main><div class="foot" style="background:var(--bg)"><button class="btn" id="togoal">다음: 목표 정하기</button></div>`;
     document.getElementById("togoal").onclick = () => { picked.goalPage = true; render(); };
   }
