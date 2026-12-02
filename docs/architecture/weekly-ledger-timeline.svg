@@ -1,0 +1,137 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+<defs>
+<marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M 0 0 L 10 5 L 0 10 z" fill="#64748B"/></marker>
+</defs>
+<rect width="1920" height="1080" fill="#FFFFFF"/>
+<text x="60" y="78" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="40" font-weight="800" fill="#0F172A" text-anchor="start" >주간 흐름: 쟁점 장부가 쌓이는 방식</text>
+<text x="62" y="116" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="20" font-weight="500" fill="#475569" text-anchor="start" >매주 일요일, 지난주까지의 쟁점 장부와 이번 주 소비 기록을 함께 읽어 장부를 이어 쓴다. 장부는 지우지 않고 한 칸씩 길어진다.</text>
+<rect x="1250" y="150" width="22" height="22" rx="5" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.4" />
+<text x="1280" y="167" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="600" fill="#475569" text-anchor="start" >매일 소비 기록</text>
+<rect x="1405.92" y="150" width="22" height="22" rx="5" fill="#334155" stroke="#334155" stroke-width="1.4" />
+<text x="1435.92" y="167" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="600" fill="#475569" text-anchor="start" >일 21:00 주간 분석</text>
+<rect x="1598.64" y="153" width="34" height="16" rx="4" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1.4" />
+<text x="1640.64" y="167" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="600" fill="#475569" text-anchor="start" >쟁점 장부</text>
+<rect x="100" y="188" width="364" height="44" rx="10" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.6" />
+<text x="282.0" y="217" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="800" fill="#0F172A" text-anchor="middle" >3개월 내역 + 온보딩 질문</text>
+<text x="104" y="176" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="800" fill="#475569" text-anchor="start" >온보딩</text>
+<text x="104" y="324" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="700" fill="#94A3B8" text-anchor="start" >넘겨주는 것</text>
+<text x="104" y="348" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="700" fill="#475569" text-anchor="start" >3개월 기준선 · 목표 · 잠정 쟁점</text>
+<path d="M 464 232 L 464 324 L 470 324" fill="none" stroke="#94A3B8" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="471" y="309" width="38" height="38" rx="6" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.4" />
+<text x="490" y="334" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="700" fill="#B45309" text-anchor="middle" >월</text>
+<rect x="511" y="309" width="38" height="38" rx="6" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.4" />
+<text x="530" y="334" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="700" fill="#B45309" text-anchor="middle" >화</text>
+<rect x="551" y="309" width="38" height="38" rx="6" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.4" />
+<text x="570" y="334" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="700" fill="#B45309" text-anchor="middle" >수</text>
+<rect x="591" y="309" width="38" height="38" rx="6" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.4" />
+<text x="610" y="334" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="700" fill="#B45309" text-anchor="middle" >목</text>
+<rect x="631" y="309" width="38" height="38" rx="6" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.4" />
+<text x="650" y="334" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="700" fill="#B45309" text-anchor="middle" >금</text>
+<rect x="671" y="309" width="38" height="38" rx="6" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.4" />
+<text x="690" y="334" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="700" fill="#B45309" text-anchor="middle" >토</text>
+<rect x="711" y="309" width="38" height="38" rx="6" fill="#334155" stroke="#334155" stroke-width="1.4" />
+<text x="730" y="334" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="700" fill="#FFFFFF" text-anchor="middle" >일</text>
+<path d="M 476 302 Q 610.0 270 744 302" fill="none" stroke="#64748B" stroke-width="1.8"/>
+<text x="610.0" y="278" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="17" font-weight="800" fill="#0F172A" text-anchor="middle" >1주차</text>
+<path d="M 470 351 V 358 H 750 V 351" fill="none" stroke="#94A3B8" stroke-width="1.6"/>
+<path d="M 730 358 L 730 427" fill="none" stroke="#334155" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<text x="718" y="404" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="14" font-weight="700" fill="#475569" text-anchor="end" >일 21:00 주간 분석</text>
+<rect x="470" y="430" width="280" height="32" rx="8" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1.6" />
+<text x="486" y="452" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="800" fill="#0F766E" text-anchor="start" >쟁점 장부 · 1주차까지</text>
+<rect x="751" y="427" width="38" height="38" rx="6" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.4" />
+<text x="770" y="452" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="700" fill="#B45309" text-anchor="middle" >월</text>
+<rect x="791" y="427" width="38" height="38" rx="6" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.4" />
+<text x="810" y="452" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="700" fill="#B45309" text-anchor="middle" >화</text>
+<rect x="831" y="427" width="38" height="38" rx="6" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.4" />
+<text x="850" y="452" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="700" fill="#B45309" text-anchor="middle" >수</text>
+<rect x="871" y="427" width="38" height="38" rx="6" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.4" />
+<text x="890" y="452" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="700" fill="#B45309" text-anchor="middle" >목</text>
+<rect x="911" y="427" width="38" height="38" rx="6" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.4" />
+<text x="930" y="452" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="700" fill="#B45309" text-anchor="middle" >금</text>
+<rect x="951" y="427" width="38" height="38" rx="6" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.4" />
+<text x="970" y="452" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="700" fill="#B45309" text-anchor="middle" >토</text>
+<rect x="991" y="427" width="38" height="38" rx="6" fill="#334155" stroke="#334155" stroke-width="1.4" />
+<text x="1010" y="452" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="700" fill="#FFFFFF" text-anchor="middle" >일</text>
+<path d="M 756 420 Q 890.0 388 1024 420" fill="none" stroke="#64748B" stroke-width="1.8"/>
+<text x="890.0" y="396" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="17" font-weight="800" fill="#0F172A" text-anchor="middle" >2주차</text>
+<path d="M 470 469 V 476 H 1030 V 469" fill="none" stroke="#94A3B8" stroke-width="1.6"/>
+<path d="M 1010 476 L 1010 545" fill="none" stroke="#334155" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="470" y="548" width="560" height="32" rx="8" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1.6" />
+<line x1="750" y1="554" x2="750" y2="574" stroke="#99F6E4" stroke-width="1.5"/>
+<text x="486" y="570" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="800" fill="#0F766E" text-anchor="start" >쟁점 장부 · 2주차까지</text>
+<rect x="1031" y="545" width="38" height="38" rx="6" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.4" />
+<text x="1050" y="570" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="700" fill="#B45309" text-anchor="middle" >월</text>
+<rect x="1071" y="545" width="38" height="38" rx="6" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.4" />
+<text x="1090" y="570" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="700" fill="#B45309" text-anchor="middle" >화</text>
+<rect x="1111" y="545" width="38" height="38" rx="6" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.4" />
+<text x="1130" y="570" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="700" fill="#B45309" text-anchor="middle" >수</text>
+<rect x="1151" y="545" width="38" height="38" rx="6" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.4" />
+<text x="1170" y="570" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="700" fill="#B45309" text-anchor="middle" >목</text>
+<rect x="1191" y="545" width="38" height="38" rx="6" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.4" />
+<text x="1210" y="570" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="700" fill="#B45309" text-anchor="middle" >금</text>
+<rect x="1231" y="545" width="38" height="38" rx="6" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.4" />
+<text x="1250" y="570" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="700" fill="#B45309" text-anchor="middle" >토</text>
+<rect x="1271" y="545" width="38" height="38" rx="6" fill="#334155" stroke="#334155" stroke-width="1.4" />
+<text x="1290" y="570" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="700" fill="#FFFFFF" text-anchor="middle" >일</text>
+<path d="M 1036 538 Q 1170.0 506 1304 538" fill="none" stroke="#64748B" stroke-width="1.8"/>
+<text x="1170.0" y="514" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="17" font-weight="800" fill="#0F172A" text-anchor="middle" >3주차</text>
+<path d="M 470 587 V 594 H 1310 V 587" fill="none" stroke="#94A3B8" stroke-width="1.6"/>
+<path d="M 1290 594 L 1290 663" fill="none" stroke="#334155" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="470" y="666" width="840" height="32" rx="8" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1.6" />
+<line x1="750" y1="672" x2="750" y2="692" stroke="#99F6E4" stroke-width="1.5"/>
+<line x1="1030" y1="672" x2="1030" y2="692" stroke="#99F6E4" stroke-width="1.5"/>
+<text x="486" y="688" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="800" fill="#0F766E" text-anchor="start" >쟁점 장부 · 3주차까지</text>
+<rect x="1311" y="663" width="38" height="38" rx="6" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.4" />
+<text x="1330" y="688" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="700" fill="#B45309" text-anchor="middle" >월</text>
+<rect x="1351" y="663" width="38" height="38" rx="6" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.4" />
+<text x="1370" y="688" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="700" fill="#B45309" text-anchor="middle" >화</text>
+<rect x="1391" y="663" width="38" height="38" rx="6" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.4" />
+<text x="1410" y="688" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="700" fill="#B45309" text-anchor="middle" >수</text>
+<rect x="1431" y="663" width="38" height="38" rx="6" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.4" />
+<text x="1450" y="688" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="700" fill="#B45309" text-anchor="middle" >목</text>
+<rect x="1471" y="663" width="38" height="38" rx="6" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.4" />
+<text x="1490" y="688" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="700" fill="#B45309" text-anchor="middle" >금</text>
+<rect x="1511" y="663" width="38" height="38" rx="6" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.4" />
+<text x="1530" y="688" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="700" fill="#B45309" text-anchor="middle" >토</text>
+<rect x="1551" y="663" width="38" height="38" rx="6" fill="#334155" stroke="#334155" stroke-width="1.4" />
+<text x="1570" y="688" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="700" fill="#FFFFFF" text-anchor="middle" >일</text>
+<path d="M 1316 656 Q 1450.0 624 1584 656" fill="none" stroke="#64748B" stroke-width="1.8"/>
+<text x="1450.0" y="632" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="17" font-weight="800" fill="#0F172A" text-anchor="middle" >4주차</text>
+<path d="M 470 705 V 712 H 1590 V 705" fill="none" stroke="#94A3B8" stroke-width="1.6"/>
+<path d="M 1570 712 L 1570 781" fill="none" stroke="#334155" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="470" y="784" width="1120" height="32" rx="8" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1.6" />
+<line x1="750" y1="790" x2="750" y2="810" stroke="#99F6E4" stroke-width="1.5"/>
+<line x1="1030" y1="790" x2="1030" y2="810" stroke="#99F6E4" stroke-width="1.5"/>
+<line x1="1310" y1="790" x2="1310" y2="810" stroke="#99F6E4" stroke-width="1.5"/>
+<text x="486" y="806" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="15" font-weight="800" fill="#0F766E" text-anchor="start" >쟁점 장부 · 4주차까지</text>
+<rect x="1594" y="781" width="170" height="38" rx="8" fill="none" stroke="#CBD5E1" stroke-width="1.6" stroke-dasharray="6 5" />
+<text x="1677.0" y="806" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="700" fill="#475569" text-anchor="middle" >… 매주 반복</text>
+<rect x="1250" y="196" width="610" height="198" rx="14" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5" />
+<text x="1274" y="232" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="18" font-weight="800" fill="#0F172A" text-anchor="start" >한 줄 = 한 번의 주간 분석</text>
+<circle cx="1280" cy="263" r="4" fill="#334155"/>
+<text x="1294" y="268" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="800" fill="#0F172A" text-anchor="start" >왼쪽 막대</text>
+<text x="1398" y="268" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="500" fill="#475569" text-anchor="start" >지난주까지의 쟁점 장부 (= 지난 쟁점)</text>
+<circle cx="1280" cy="293" r="4" fill="#334155"/>
+<text x="1294" y="298" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="800" fill="#0F172A" text-anchor="start" >오른쪽 칸</text>
+<text x="1398" y="298" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="500" fill="#475569" text-anchor="start" >이번 주 소비 기록 (월~일)</text>
+<circle cx="1280" cy="323" r="4" fill="#334155"/>
+<text x="1294" y="328" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="800" fill="#0F172A" text-anchor="start" >아래 괄호</text>
+<text x="1398" y="328" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="500" fill="#475569" text-anchor="start" >그 주에 함께 읽는 범위</text>
+<circle cx="1280" cy="353" r="4" fill="#334155"/>
+<text x="1294" y="358" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="800" fill="#0F172A" text-anchor="start" >아래 화살표</text>
+<text x="1398" y="358" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="500" fill="#475569" text-anchor="start" >둘을 함께 읽어 만든 새 쟁점 장부</text>
+<path d="M 470 935 L 1800 935" fill="none" stroke="#334155" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<line x1="470" y1="926" x2="470" y2="944" stroke="#334155" stroke-width="2"/>
+<line x1="750" y1="926" x2="750" y2="944" stroke="#334155" stroke-width="2"/>
+<line x1="1030" y1="926" x2="1030" y2="944" stroke="#334155" stroke-width="2"/>
+<line x1="1310" y1="926" x2="1310" y2="944" stroke="#334155" stroke-width="2"/>
+<line x1="1590" y1="926" x2="1590" y2="944" stroke="#334155" stroke-width="2"/>
+<text x="610.0" y="969" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="700" fill="#475569" text-anchor="middle" >1주차</text>
+<text x="890.0" y="969" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="700" fill="#475569" text-anchor="middle" >2주차</text>
+<text x="1170.0" y="969" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="700" fill="#475569" text-anchor="middle" >3주차</text>
+<text x="1450.0" y="969" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="700" fill="#475569" text-anchor="middle" >4주차</text>
+<text x="1675" y="969" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="700" fill="#475569" text-anchor="middle" >…</text>
+<text x="456" y="941" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="16" font-weight="700" fill="#475569" text-anchor="end" >운영 시작</text>
+<text x="1800" y="975" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="22" font-weight="800" fill="#0F172A" text-anchor="middle" >종료</text>
+</svg>
