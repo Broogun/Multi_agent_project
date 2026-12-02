@@ -126,6 +126,65 @@ def test_questions_come_in_order_and_unknown_is_always_allowed():
     assert [q["target"] for q in sv.store.questions(D0) if q["kind"] == "reason"] == [f"용도{i}" for i in range(6)]
 
 
+def test_keep_question_options_come_from_the_data():
+    class Engine(NullEngine):
+        def pick_questions(self, view, limit):
+            return [{"target": f"용도{i}"} for i in range(9)][:limit]
+
+    sv = CoachService(Store(), "u1", Engine(), Brain())
+    sv.connect(["거래"], ACC, HISTORY, D0)
+    fixed = {q["target"]: q for q in sv.questions(D0)}
+    assert fixed["지키고 싶은 지출"]["options"] == [f"용도{i}" for i in range(6)] and fixed["지키고 싶은 지출"]["multi"]
+    assert fixed["생활"]["options"] == []                                 # 나머지는 글로 답한다
+    sv.answer(fixed["지키고 싶은 지출"]["question_id"], D0, choices=["용도1", "용도2"])
+    from spending_agent.coach.brains import gates
+    assert gates.is_protected("용도1 줄이기", gates.protected_text(sv.store.view(D0)))      # 고른 보기도 제안 금지에 반영된다
+
+
+def test_keep_options_leave_out_necessities_and_unknown_is_exclusive():
+    class Engine(NullEngine):
+        def pick_questions(self, view, limit):
+            return [{"target": t} for t in ("식사", "배달", "외식", "카페", "편의점", "택시")]
+
+    sv = CoachService(Store(), "u1", Engine(), Brain())
+    sv.connect(["거래"], ACC, HISTORY, D0)
+    keep = next(q for q in sv.questions(D0) if q["target"] == "지키고 싶은 지출")
+    assert keep["options"] == ["외식·약속", "카페", "택시"]
+    with pytest.raises(FlowError, match="함께 고를 수 없다"):
+        sv.answer(keep["question_id"], D0, choices=["카페", UNKNOWN])
+
+
+def test_food_uses_are_asked_once_as_a_group_and_every_member_counts_as_asked():
+    from spending_agent.coach.engine import questions as Q
+
+    def item(t, amount):
+        return {"target": t, "kind": "habits", "amount": amount, "monthly": amount // 3, "count": 10, "splits": [], "focus": None, "tx": [t]}
+
+    class Engine(NullEngine):
+        def pick_questions(self, view, limit):
+            return [item("배달", 400), item("식사", 300), item("쇼핑", 250), item("외식", 200)][:limit]
+
+    sv = CoachService(Store(), "u1", Engine(), Brain(), group_food=True, ask_worry=False)
+    sv.connect(["거래"], ACC, HISTORY, D0)
+    for q in sv.questions(D0):
+        sv.answer(q["question_id"], D0, choices=[UNKNOWN])
+    qs = sv.questions(D0)
+    assert [q["target"] for q in qs] == ["식비", "배달", "쇼핑"]          # 식사·외식은 한 번에 묻고 배달은 따로 묻는다
+    assert not any(q["target"] == "고민" for q in sv.store.questions(D0))
+    big = next(x for x in Q.group(Engine().pick_questions(None, 99)) if x["target"] == "식비")
+    assert big["uses"] == ["식사", "외식"] and big["amount"] == 500
+    assert all(Q.covers("식비", u) for u in ("식사", "외식")) and not Q.covers("식비", "배달") and not Q.covers("식비", "쇼핑")
+
+
+def test_goal_questions_can_be_left_out():
+    sv = CoachService(Store(), "u1", NullEngine(), Brain(), ask_goal=False)
+    sv.connect(["거래"], ACC, HISTORY, D0)
+    while (qs := sv.questions(D0)):
+        for q in qs:
+            assert q["kind"] != "goal"
+            sv.answer(q["question_id"], D0, choices=[UNKNOWN])
+
+
 def test_answers_become_context_but_unknown_does_not():
     sv = CoachService(Store(), "u1", NullEngine(), Brain())
     sv.connect(["거래"], ACC, HISTORY, D0)
@@ -394,6 +453,21 @@ def test_proposal_on_confirmed_issue_is_saved_and_reactable():
         sv.react(saved["proposal_id"], "글쎄", "2026-12-06T21:10:00")
 
 
+def test_reaccepting_does_not_reset_the_start_date_and_a_broken_one_cannot_be_reaccepted(monkeypatch):
+    p = {"issue_id": "I1", "target": "배달", "action": "줄이기", "strength": {"per_week": 1}, "text": "주 1회 줄여 볼까요?"}
+    b = Brain(onboarding=Draft(message="m", adopt=[{**adopt(), "type": "새 결제"}]), reviews=[Draft(message="m", confirm=["I1"], proposals=[p])])
+    sv = live(b)
+    pid = sv.weekly(SUN)["proposals"][0]["proposal_id"]
+    first = sv.react(pid, "수락", "2026-12-06T21:10:00")
+    assert sv.react(pid, "수락", "2026-12-07T09:00:00") == first                     # 기준일이 새로 잡히지 않는다
+    assert [x["decision"] for x in sv.store.view("2026-12-08").reactions] == ["수락"]
+    sv.react(pid, "보류", "2026-12-08T09:00:00")
+    monkeypatch.setattr(sv.engine, "follow_ups", lambda v: [{"proposal_id": pid, "state": "안 지킴"}])
+    with pytest.raises(FlowError, match="다시 수락할 수 없다"):
+        sv.react(pid, "수락", "2026-12-09T09:00:00")
+    assert sv.react(pid, "거절", "2026-12-09T09:00:00")["decision"] == "거절"        # 수락이 아닌 반응은 고를 수 있다
+
+
 @pytest.mark.parametrize(("draft", "why"), [
     (Draft(message="m", adopt=[adopt(certainty="확정")]), "모두 잠정"),
     (Draft(message="m", adopt=[adopt(evidence=())]), "근거"),
@@ -456,3 +530,22 @@ def test_judge_may_close_what_the_engine_calls_solved():
     r = live(b, Engine()).weekly(SUN)
     assert not r["meta"].get("safe")
     assert [(i["status"], i["close_reason"]) for i in r["issues"]] == [("종료", "방학이라 줄었다")]
+
+
+def test_goal_proposal_is_dropped_without_goal_questions_unless_hinted():
+    from spending_agent.coach.brains import Draft as D
+
+    class B(Brain):
+        def onboarding(self, board, problems):
+            return D(message="m", goal_proposal={"name": "여행", "amount": 2_000_000, "deadline": "2027-06-30"})
+
+    def goal(**kw):
+        sv = CoachService(Store(), "u1", NullEngine(), B(), **kw)
+        sv.connect(["거래"], ACC, HISTORY, D0)
+        while (qs := sv.questions(D0)):
+            for q in qs:
+                sv.answer(q["question_id"], D0, choices=[UNKNOWN])
+        return sv.onboarding(D0)["goal_proposal"]
+
+    assert goal(ask_goal=False) is None                    # 묻지 않은 목표는 지어내지 않는다
+    assert goal(ask_goal=False, goal_hint=True)["name"] == "여행"

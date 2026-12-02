@@ -21,8 +21,9 @@ def live_session(brain=Oracle):
             a = u.answer(q, s.d0)
             assert s.answer(q["question_id"], a.get("choices", []), a.get("text", "")), s.error
     assert s.snapshot()["ready_for_report"] and s.onboarding(), s.error
-    gp = s.snapshot()["onboarding"]["goal_proposal"]
-    assert s.set_goal(gp["name"], gp["amount"], gp["deadline"], 800000), s.error
+    gp = s.snapshot()["onboarding"]["goal_proposal"]                      # 목표 질문은 없지만 시연(확인용 판단기)에서는 예시 목표안이 채워진다
+    assert gp and gp["name"] and gp["amount"] > 0
+    assert s.set_goal("여행", 2_000_000, "2027-12-31", 800000), s.error
     return s
 
 
@@ -87,8 +88,7 @@ def test_accepted_proposal_becomes_a_plan_with_its_follow_up_state():
             a = u.answer(q, s.d0)
             s.answer(q["question_id"], a.get("choices", []), a.get("text", ""))
     s.onboarding()
-    gp = s.snapshot()["onboarding"]["goal_proposal"]
-    s.set_goal(gp["name"], gp["amount"], gp["deadline"], 800000)
+    s.set_goal("여행", 2_000_000, "2027-12-31", 800000)
     while not s.reports:
         assert s.advance(), s.error
     pid = s.reports[-1]["proposals"][0]["proposal_id"]
@@ -106,8 +106,7 @@ def test_goal_can_be_reset_while_live_without_rewinding_the_day():
             a = u.answer(q, s.d0)
             s.answer(q["question_id"], a.get("choices", []), a.get("text", ""))
     s.onboarding()
-    gp = s.snapshot()["onboarding"]["goal_proposal"]
-    s.set_goal(gp["name"], gp["amount"], gp["deadline"], 800000)
+    s.set_goal("여행", 2_000_000, "2027-12-31", 800000)
     for _ in range(3):
         s.advance()
     day = s.day
@@ -131,12 +130,19 @@ def test_every_brain_the_screen_can_start_is_marked_as_not_a_real_llm():
     assert set(MODES) <= set(BRAINS)                                    # 모드 표에 없는 판단기는 가짜 LLM 으로 표시된다
 
 
-def test_goal_form_default_saved_money_comes_from_the_plan_the_service_made(live):
-    """화면이 목표안의 모은 돈을 plan 안에서 읽는지 (예전에는 없는 칸을 읽어 항상 0 으로 떴다)."""
-    gp = live.snapshot()["onboarding"]["goal_proposal"]
-    assert "current_saved" not in gp and gp["plan"]["current_saved"] > 0
+def test_goal_form_default_saved_money_comes_from_the_service(live):
+    """목표 화면의 '모은 돈' 기본값은 서비스가 계산한 적금 잔액이다 (화면이 0 으로 두지 않는다)."""
+    s = AppSessionN1()
+    u = User(s.world)
+    s.connect(["거래", "가맹점", "적요"])
+    while (qs := s.snapshot().get("questions")):
+        for q in qs:
+            a = u.answer(q, s.d0)
+            s.answer(q["question_id"], a.get("choices", []), a.get("text", ""))
+    s.onboarding()
+    assert s.snapshot()["saved_hint"] > 0
     html = (__import__("pathlib").Path(__file__).resolve().parents[1] / "src/spending_agent/coach/app/static/index.html").read_text(encoding="utf-8")
-    assert "gp.plan.current_saved" in html
+    assert "S.saved_hint" in html
 
 
 def test_a_reaction_can_be_changed_and_the_last_one_counts(live):
@@ -162,8 +168,7 @@ def test_screen_state_shows_how_comments_were_read_and_what_to_keep():
         for q in qs:
             assert live.answer(q["question_id"], ["모르겠어요"], ""), live.error
     assert live.onboarding(), live.error
-    gp = live.snapshot()["onboarding"]["goal_proposal"]
-    assert live.set_goal(gp["name"], gp["amount"], gp["deadline"], 800000), live.error
+    assert live.set_goal("여행", 2_000_000, "2027-12-31", 800000), live.error
     snap = live.snapshot()
     assert snap["today"] < snap["start"]
     assert set(snap["settings"]) == {"protect", "institutions", "memo_consent"} and snap["settings"]["institutions"]
@@ -227,3 +232,106 @@ def test_screen_keeps_its_state_when_the_server_sends_only_an_error():
     html = (STATIC / "index.html").read_text(encoding="utf-8")
     assert "S = j.state || j" not in html
     assert "if (j && j.state) S = j.state;" in html and "Object.assign(S || {}, { error:" in html
+
+
+def test_answered_questions_can_be_seen_again_and_fixed():
+    """뒤로 가기: 이미 답한 질문이 마지막 답과 함께 오고, 다시 답하면 마지막 답이 바뀐다 (질문 수·진행은 그대로)."""
+    s = AppSessionN1()
+    assert s.connect(["거래", "가맹점", "적요"]), s.error
+    for _ in range(3):
+        q = s.snapshot()["questions"][0]
+        assert s.answer(q["question_id"], q["options"][:1], "" if q["options"] else "처음")
+    snap = s.snapshot()
+    assert len(snap["asked"]) == 3 and snap["asked"][0]["kind"] == "fixed"          # 물은 순서대로
+    first = snap["asked"][0]
+    assert first["answer"] == {"choices": [], "text": "처음"}
+    assert s.answer(first["question_id"], [], "고쳤어요"), s.error
+    after = s.snapshot()
+    assert after["asked"][0]["answer"]["text"] == "고쳤어요" and len(after["questions"]) == len(snap["questions"])
+    assert after["progress"] == snap["progress"]
+
+
+# ---------------------------------------------------------------- 저장 파일: 껐다 켜도 이어진다
+def _file_session(path, pid="N1"):
+    w = W.build(W.load(pid))
+    return AppSession(w, Oracle(w), db_path=path)
+
+
+def _drive(s, days=0):
+    """가입부터 목표까지 하고 하루를 days 번 넘긴다. 사람이 하는 순서 그대로."""
+    u = User(s.world)
+    if s.phase == "new":
+        assert s.connect(["거래", "가맹점", "적요"]), s.error
+    while (qs := s.snapshot().get("questions")):
+        for q in qs:
+            a = u.answer(q, s.d0)
+            assert s.answer(q["question_id"], a.get("choices", []), a.get("text", "")), s.error
+    if s.phase == "connected":
+        assert s.onboarding(), s.error
+        assert s.set_goal("여행", 2_000_000, "2027-12-31", 800_000), s.error
+    for _ in range(days):
+        assert s.advance(), s.error
+
+
+def _same(a: dict, b: dict) -> None:
+    a, b = {**a, "error": ""}, {**b, "error": ""}
+    assert a == b
+
+
+def test_resumed_session_matches_one_that_never_stopped(tmp_path):
+    """서버를 껐다 켜도 화면이 이어지고, 이어서 진행한 결과가 한 번에 진행한 결과와 같다."""
+    whole = AppSessionN1()
+    _drive(whole, 21)
+    path = tmp_path / "coach.db"
+    first = _file_session(path)
+    _drive(first, 9)
+    snap = first.snapshot()
+    first.service.store.close()                                         # 서버 종료
+    again = _file_session(path)
+    again.service.brain.proposed |= first.service.brain.proposed        # 확인용 판단기가 메모리에 들고 있는 값. 실제 판단기는 저장소에서 읽는다
+    _same(again.snapshot(), snap)                                       # 켜자마자 꺼 두기 전과 같다
+    assert again.service.store.phase == "live" and again.reports and again.report0
+    for _ in range(12):
+        assert again.advance(), again.error
+    _same(again.snapshot(), whole.snapshot())
+
+
+def test_resume_keeps_comments_reactions_and_pending_questions(tmp_path):
+    path = tmp_path / "coach.db"
+    s = _file_session(path)
+    assert s.connect(["거래", "가맹점"]), s.error
+    q = s.snapshot()["questions"][0]
+    assert s.answer(q["question_id"], [], "직장인")
+    snap = s.snapshot()
+    s.service.store.close()
+    _same(_file_session(path).snapshot(), snap)                         # 질문 중간에도 이어진다 (답한 것은 답한 대로)
+    s = _file_session(tmp_path / "b.db")
+    _drive(s, 14)
+    tx = next(r for r in s.snapshot()["rows"] if r["타입"] == "지출")
+    assert s.comment(tx["거래ID"], "야근해서")
+    prop = next((p for r in s.reports for p in r.get("proposals") or []), None)
+    if prop:
+        assert s.react(prop["proposal_id"], "수락")
+    snap = s.snapshot()
+    s.service.store.close()
+    back = _file_session(tmp_path / "b.db")
+    _same(back.snapshot(), snap)
+    assert back.comments[tx["거래ID"]] == "야근해서"
+
+
+def test_erase_removes_saved_data_and_a_restart_begins_fresh(tmp_path):
+    path = tmp_path / "coach.db"
+    s = _file_session(path)
+    _drive(s, 3)
+    s.erase()
+    fresh = _file_session(path)
+    assert fresh.phase == "new" and not fresh.reports and not fresh.sent and fresh.day is None
+
+
+def test_each_persona_has_its_own_saved_data_in_one_file(tmp_path):
+    path = tmp_path / "coach.db"
+    one = _file_session(path, "N1")
+    assert one.connect(["거래"]), one.error
+    one.service.store.close()
+    other = _file_session(path, "N2")
+    assert other.phase == "new"                                         # 다른 인물의 데이터가 섞이지 않는다

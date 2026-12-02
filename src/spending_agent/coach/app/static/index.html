@@ -62,13 +62,15 @@ h2.t2{margin:0;font-size:18px;font-weight:900;line-height:1.4;letter-spacing:-.0
 .row{display:flex;gap:8px}.row>.btn{flex:1}.row>.btn.p{flex:1.4}
 .err{background:var(--warn-bg);color:var(--warn-fg);border-radius:16px;padding:12px 14px;font-size:14px;display:flex;gap:10px;align-items:flex-start}
 .chip{display:flex;gap:14px;align-items:center;width:100%;text-align:left;background:#fff;border:1.5px solid var(--line);border-radius:20px;padding:16px;cursor:pointer;margin:0 0 10px}
-.chip .rd{width:22px;height:22px;border-radius:50%;border:2px solid #CFCAD9;flex:none;display:grid;place-items:center}.chip .rd i{width:10px;height:10px;border-radius:50%;background:transparent}
+.chip .rd{width:22px;height:22px;border-radius:50%;border:2px solid #CFCAD9;flex:none;display:grid;place-items:center}.chip .rd i{width:10px;height:10px;border-radius:50%;background:transparent}.chip .rd.sq{border-radius:7px}.chip .rd.sq i{border-radius:3px}
 .chip[aria-pressed=true]{border-color:var(--brand)}.chip[aria-pressed=true] .rd{border-color:var(--brand)}.chip[aria-pressed=true] .rd i{background:var(--brand)}
 .chip b{font-size:15px}.chip[disabled]{cursor:default}
 .fld{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:500;color:var(--sub)}
 .fld input,.ta{height:54px;border:1px solid var(--line);border-radius:14px;padding:0 16px;font-size:16px;color:var(--ink);outline:none;background:#fff;width:100%}
 .fld input:focus,.ta:focus{border-color:var(--brand)}
 textarea.ta{height:auto;min-height:92px;padding:12px 16px;resize:vertical}
+textarea.ta.sm{min-height:56px;height:56px}
+.stick{position:sticky;bottom:-28px;margin:0 -24px -28px;padding:12px 24px 28px;background:linear-gradient(rgba(255,255,255,0),#fff 14px);display:flex;flex-direction:column;gap:8px}
 .pill{font-size:12px;font-weight:700;border-radius:8px;padding:4px 8px;white-space:nowrap;background:var(--ghost);color:#4A4458}
 .pill.v{background:#EDE9FE;color:var(--brand-d)}.pill.o{background:var(--warn-bg);color:var(--warn-fg)}.pill.b{background:var(--blue-bg);color:var(--blue-fg)}
 .split{display:flex;justify-content:space-between;align-items:center;gap:10px}
@@ -89,7 +91,7 @@ details{font-size:12px;color:var(--sub)}details>summary{cursor:pointer;min-heigh
 .bubble span{position:relative;display:block}.bubble small{position:relative;display:block;margin-top:4px;font-size:11px;color:var(--sub)}
 .banner{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:0;background:var(--brand);color:#fff;border-radius:20px;padding:14px 16px;cursor:pointer}
 .banner b{display:block;font-size:15px}.banner span.x{font-size:12px;color:#DDD6FE}
-.tx{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-bottom:1px solid var(--line2)}.tx:last-child{border-bottom:0}
+.tx{display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:12px;align-items:start;padding:12px 0;border-bottom:1px solid var(--line2)}.tx>.cm{grid-column:2/-1}.tx:last-child{border-bottom:0}
 .gl{flex:none;width:40px;height:40px;border-radius:14px;background:var(--tint);color:var(--brand-d);display:grid;place-items:center;font-weight:900;font-size:15px}
 .tx .m{flex:1;min-width:0}.tx .n{font-size:15px;font-weight:700;overflow-wrap:anywhere}
 .tx .a{font-size:15px;font-weight:900;white-space:nowrap}.tx .a.in{color:var(--brand-d)}
@@ -151,6 +153,16 @@ main.ob>*{flex-shrink:0}
 .box:focus{border-color:var(--brand)}
 .code{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin-top:14px}
 .code div{height:58px;border-radius:14px;background:#F6F5F9;display:grid;place-items:center;font-size:24px;font-weight:900}
+.code div.on{background:#fff;box-shadow:inset 0 0 0 2px var(--brand)}
+.foot.kb{padding:8px 24px 0}
+.kbd{margin:8px -24px 0;padding:6px 4px 10px;background:#D2D4DB;display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.kbd .sg{grid-column:1/-1;height:44px;border:0;border-radius:6px;background:transparent;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.15;color:var(--ink);cursor:pointer;font-size:12px}
+.kbd .sg b{font-size:15px;letter-spacing:.04em}.kbd .sg.on{animation:sug .25s ease-out}.kbd .sg:not(.on){cursor:default}
+.kbd .k{height:46px;border:0;border-radius:6px;background:#fff;box-shadow:0 1px 0 #8E9097;font-size:22px;color:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1;cursor:pointer}
+.kbd .k small{font-size:9px;letter-spacing:.12em;margin-top:2px;color:#000}.kbd .k.dim{background:#ADB0B8;box-shadow:0 1px 0 #8E9097;font-size:17px;cursor:default}
+.kbd .k:active{background:#E7E8EC}
+@keyframes sug{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.kbd .sg.on{animation:none}}
 .pick{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:60px;text-align:left;border:1.5px solid var(--line2);border-radius:16px;background:#fff;padding:10px 16px;font-size:16px;cursor:pointer}
 .pick[aria-pressed=true]{border-color:var(--brand);background:#F8F6FF;font-weight:700}
 .pick i{width:22px;height:22px;flex:none;border-radius:50%;border:2px solid #CFCAD9;display:grid;place-items:center}
@@ -274,7 +286,10 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
   }
   const msg = rich;
   const plain = (t) => fmtNum(E(String(t || "").split("\n").find((l) => l.trim()) || "").replace(/\*\*(.+?)\*\*/g, "$1").replace(/^[-•*#\s]+/, ""));
-  const top = (pct) => `<header class="bar0"><div class="t"><i style="width:${pct}%"></i></div>${DEV ? '<span class="d">데모</span>' : ""}</header>`;
+  let lastPct = 0;     // 화면을 다시 그려도 막대가 이전 위치에서 부드럽게 이어지게 한다
+  const BACK = '<button class="back" id="back" aria-label="이전 질문"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#17131F" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg></button>';
+  const top = (pct, back) => { const from = lastPct; lastPct = pct; requestAnimationFrame(() => requestAnimationFrame(() => { const i = document.querySelector(".bar0 .t i"); if (i) i.style.width = pct + "%"; }));
+    return `<header class="bar0">${back ? BACK : ""}<div class="t"><i style="width:${from}%"></i></div>${DEV ? '<span class="d">데모</span>' : ""}</header>`; };
   // 판단 방식(실제 LLM / 확인용 / 가짜 LLM)과 가상 데이터 표시는 주소에 ?dev=1 을 붙였을 때만 보인다 (사용자 화면에서는 뺀다)
   const DEV = new URLSearchParams(location.search).has("dev");
   const modePill = () => (S && S.mode ? `<span class="demo mode ${S.mode.real ? "" : "fake"}" title="${E(S.mode.note)}">${E(S.mode.label)}</span>` : "");
@@ -447,7 +462,8 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
   const alias = (name) => ALIAS[name] || name;
   const colorOf = (name) => (ORGS.find(([n]) => n === name) || [name, "#475569"])[1];
   const dataOrgs = () => (S.institutions || []).map((o) => alias(o.name));          // 가상 데이터가 있는 곳
-  let codeTimer = null;
+  let codeTimer = null, suggestTimer = null;
+  const CODE = "382915";      // 실제 문자는 보내지 않는다. 휴대폰이 문자 인증번호를 키보드 위에 띄워 주는 모습을 흉내 낸다
   let loadTimer = null;
   const DATA_NOTE = { 적요: "누구와 주고받았는지, 메모를 알아요" };
   const goStep = (name) => { picked.step = name; render(); };
@@ -465,17 +481,42 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
   // 인증번호 3분 제한. 실제 문자는 보내지 않는 화면이다
   function codeStep() {
     picked.codeUntil = picked.codeUntil || Date.now() + 180000;
-    stepPage(`<h2 class="h-ob">문자로 받은<br>인증번호를 입력해 주세요</h2><div class="code" aria-label="인증번호">${"382915".split("").map((d) => `<div>${d}</div>`).join("")}</div>
+    picked.codeVal = picked.codeVal || "";
+    const KEYS = [["1", ""], ["2", "ABC"], ["3", "DEF"], ["4", "GHI"], ["5", "JKL"], ["6", "MNO"], ["7", "PQRS"], ["8", "TUV"], ["9", "WXYZ"]];
+    const kbd = `<div class="kbd" aria-label="숫자 키패드"><button class="sg" id="sg" disabled aria-label="문자로 온 인증번호"></button>
+      ${KEYS.map(([n, l]) => `<button class="k" data-k="${n}">${n}<small>${l}</small></button>`).join("")}
+      <button class="k dim" tabindex="-1" aria-hidden="true">+*#</button><button class="k" data-k="0">0</button><button class="k" data-k="del" aria-label="지우기"><svg width="26" height="20" viewBox="0 0 26 20" fill="none" stroke="#000" stroke-width="1.6" stroke-linejoin="round"><path d="M8 1h15a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8L1 10zM12 6l7 8M19 6l-7 8"/></svg></button></div>`;
+    stepPage(`<h2 class="h-ob">문자로 받은<br>인증번호를 입력해 주세요</h2><div class="code" aria-label="인증번호">${CODE.split("").map(() => "<div></div>").join("")}</div>
       <div class="split"><b id="left" style="font-size:13px;color:var(--brand-d)" role="timer"></b>${picked.resent ? '<span class="sub">다시 보냈어요</span>' : ""}</div>
-      <div style="text-align:center"><span class="sub">인증번호가 오지 않나요?</span> <button class="ghost-link" id="resend">다시 받기</button></div>`, nextBtn("확인"));
-    document.getElementById("resend").onclick = () => { picked.codeUntil = Date.now() + 180000; picked.resent = true; codeStep(); };
+      <div style="text-align:center"><span class="sub">인증번호가 오지 않나요?</span> <button class="ghost-link" id="resend">다시 받기</button></div>`, `${nextBtn("확인", true)}${kbd}`);
+    document.querySelector(".foot").classList.add("kb");
+    const paint = () => {      // 눌러도 화면을 다시 그리지 않고 칸과 버튼만 바꾼다
+      const v = picked.codeVal;
+      document.querySelectorAll(".code div").forEach((d, n) => { d.textContent = v[n] || ""; d.className = n === v.length ? "on" : ""; });
+      const sec = Math.max(0, Math.ceil((picked.codeUntil - Date.now()) / 1000));
+      document.getElementById("next").disabled = !sec || v.length < CODE.length;
+    };
+    document.querySelectorAll("[data-k]").forEach((b) => b.onclick = () => {
+      const k = b.dataset.k;
+      picked.codeVal = k === "del" ? picked.codeVal.slice(0, -1) : (picked.codeVal + k).slice(0, CODE.length);
+      paint();
+    });
+    document.getElementById("resend").onclick = () => { picked.codeUntil = Date.now() + 180000; picked.resent = true; picked.codeVal = ""; codeStep(); };
     document.getElementById("next").onclick = () => { clearInterval(codeTimer); goStep("p0"); };
+    clearTimeout(suggestTimer);
+    suggestTimer = setTimeout(() => {      // 잠시 뒤 키패드 위에 문자로 온 인증번호가 뜨고, 누르면 채워진다 (휴대폰 자동입력 흉내)
+      const sg = document.getElementById("sg");
+      if (!sg || picked.step !== "code") return;
+      sg.disabled = false; sg.classList.add("on");
+      sg.innerHTML = `<span>메시지에서 가져옴</span><b>${CODE}</b>`;
+      sg.onclick = () => { picked.codeVal = CODE; paint(); };
+    }, 500);
     const tick = () => {
       const out = document.getElementById("left");
       if (!out || picked.step !== "code") { clearInterval(codeTimer); return; }
       const sec = Math.max(0, Math.ceil((picked.codeUntil - Date.now()) / 1000));
       out.textContent = sec ? `남은 시간 ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}` : "시간이 지났어요. 다시 받아 주세요.";
-      document.getElementById("next").disabled = !sec;
+      paint();
       if (!sec) clearInterval(codeTimer);
     };
     clearInterval(codeTimer);
@@ -487,13 +528,14 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
     picked.orgs = picked.orgs || new Set(dataOrgs());
     picked.profile = picked.profile || {};
     picked.cert = picked.cert || "simple";
+    picked.carrier = picked.carrier || "KT";            // 입력값은 서버로 보내지 않는 모양만 있는 단계라, 다른 칸처럼 채워 둔다
     if (step === "auth") {
       stepPage(`<h2 class="h-ob">본인 확인을 할게요</h2>
         <label class="fld">이름<input class="box" value="김모아" autocomplete="off"></label>
         <div class="fld"><span>생년월일 · 성별</span><div style="display:flex;align-items:center;gap:8px"><input class="box" style="flex:1.2" value="020314" inputmode="numeric" maxlength="6" aria-label="생년월일 6자리" autocomplete="off"><span>—</span><div class="box" style="flex:1;display:flex;align-items:center;gap:4px"><b>4</b><span style="font-size:10px;letter-spacing:2px;color:#B5AFC2">●●●●●●</span></div></div></div>
         <div class="fld"><span>휴대폰 번호</span><div style="display:flex;gap:8px"><select class="box" id="carrier" aria-label="통신사"><option value="">통신사</option>${CARRIERS.map((c) => `<option ${picked.carrier === c ? "selected" : ""}>${c}</option>`).join("")}</select><input class="box" value="010-0000-0000" inputmode="tel" autocomplete="off" aria-label="휴대폰 번호"></div></div>`, nextBtn("인증번호 받기"));
       document.getElementById("carrier").onchange = (e) => { picked.carrier = e.target.value; };
-      document.getElementById("next").onclick = () => { picked.codeUntil = 0; picked.resent = false; goStep("code"); };
+      document.getElementById("next").onclick = () => { picked.codeUntil = 0; picked.resent = false; picked.codeVal = ""; goStep("code"); };
     } else if (step === "code") {
       codeStep();
     } else if (step[0] === "p") {
@@ -559,30 +601,70 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
     const b = q.basis;
     if (!b) return "";
     const monthly = b.monthly != null ? `<div><div class="k">한 달 평균</div><div class="v">${won(b.monthly)}</div></div>` : "";
-    return `<div class="sub">불러온 거래를 보니 <b>${E(q.target)}</b>에 이만큼 썼어요</div>
+    return `<div class="sub">불러온 거래를 보니 <b>${E(q.target)}</b>에 이만큼 썼어요${b.uses ? ` <span class="sub" style="font-size:12px">(${E(b.uses.join("·"))} 합계)</span>` : ""}</div>
       <div class="tiles" style="grid-template-columns:repeat(${monthly ? 3 : 2},minmax(0,1fr))"><div><div class="k">횟수</div><div class="v">${num(b.count)}번</div></div><div><div class="k">모두</div><div class="v">${won(b.amount)}</div></div>${monthly}</div>`;
   }
   // "배달은(는)" 같은 표기는 받침에 맞는 조사로 바꿔 보인다
   const josa = (t) => String(t).replace(/([가-힣])은\(는\)/g, (_, c) => c + ((c.charCodeAt(0) - 0xAC00) % 28 ? "은" : "는"));
+  const drafts = {};      // 질문마다 쓰던 글 (고르거나 화면이 다시 그려져도 남긴다)
+  const NONE = "모르겠어요";
+  let review = null;      // 뒤로 가서 보고 있는 질문 (S.asked 의 번호). null 이면 아직 답하지 않은 질문
+  function goBack(to) {   // 이미 한 답을 불러와서 보여 준다
+    const q = S.asked[to];
+    picked[q.question_id] = new Set((q.answer.choices || []).filter((c) => (q.options || []).length || c !== NONE));
+    drafts[q.question_id] = q.answer.text || "";
+    review = to; S.error = ""; render();
+  }
   function question(q, done) {
+    const asked = S.asked || [];
+    if (review !== null && !asked[review]) review = null;
+    const back = review !== null ? review > 0 : asked.length > 0;
+    let before = null;
+    if (review !== null) { q = asked[review]; before = JSON.stringify([[...(q.answer.choices || [])].sort(), q.answer.text || ""]); }
+    const pg = S.progress || { done, total: done + 1 };       // 답한 수·전체 수는 서버가 센다 (새로고침해도 이어진다)
+    done = review !== null ? review : pg.done;
     const sel = picked[q.question_id] || (picked[q.question_id] = new Set());
     const opts = q.options || [];
-    const all = opts.length ? [...opts, "모르겠어요"] : [];
+    const all = opts.length ? [...opts, NONE] : [];
     scr.className = "scr white";
-    scr.innerHTML = top(Math.min(70, 30 + done * 5)) + `<main class="ob">${err()}<div class="lab">질문 ${done + 1}</div><h2 class="t1" style="font-size:24px">${E(josa(q.text))}</h2>${basisCard(q)}
-      <div>${all.map((o) => `<button class="chip" data-o="${E(o)}" aria-pressed="${sel.has(o)}"><span class="rd"><i></i></span><b>${E(o)}</b></button>`).join("")}</div>
-      <label class="fld">${opts.length ? "직접 쓰기 (선택)" : "자유롭게 적어 주세요"}<textarea class="ta" id="t" maxlength="200"></textarea></label>
-      <div style="flex:1"></div><button class="btn" id="go">다음</button>${opts.length ? "" : '<button class="btn txt" id="skip">모르겠어요</button>'}</main>`;
-    scr.querySelectorAll("[data-o]").forEach((b) => b.onclick = () => { const o = b.dataset.o; if (!q.multi) sel.clear(); sel.has(o) ? sel.delete(o) : sel.add(o); question(q, done); });
-    document.getElementById("go").onclick = () => { nAns++; post("/api/answer", { question_id: q.question_id, choices: [...sel], text: val("t") }); };
+    scr.innerHTML = top(Math.round(15 + 75 * Math.min(1, done / Math.max(1, pg.total))), back) + `<main class="ob">${err()}<div class="lab">질문 ${done + 1}</div><h2 class="t1" style="font-size:24px">${E(josa(q.text))}</h2>${basisCard(q)}
+      ${opts.length && q.multi ? '<div class="sub" style="font-size:13px">해당하는 것을 모두 골라 주세요</div>' : ""}
+      <div>${all.map((o) => `<button class="chip" data-o="${E(o)}" aria-pressed="${sel.has(o)}"><span class="rd${q.multi ? " sq" : ""}"><i></i></span><b>${E(o)}</b></button>`).join("")}</div>
+      <label class="fld">${opts.length ? "직접 쓰기 (선택)" : "자유롭게 적어 주세요"}<textarea class="ta${opts.length ? " sm" : ""}" id="t" maxlength="200"></textarea></label>
+      <div style="flex:1"></div><div class="stick"><button class="btn" id="go" disabled>다음</button>${opts.length ? "" : `<button class="btn txt" id="skip">${NONE}</button>`}</div></main>`;
+    const ta = document.getElementById("t"), go = document.getElementById("go");
+    ta.value = drafts[q.question_id] || "";
+    const sync = () => {       // 고르거나 쓴 것이 있어야 다음으로 간다 (빈 답을 보내서 오류를 보이지 않는다)
+      go.disabled = !(sel.size || ta.value.trim());
+      scr.querySelectorAll("[data-o]").forEach((b) => b.setAttribute("aria-pressed", sel.has(b.dataset.o)));
+    };
+    ta.oninput = () => { drafts[q.question_id] = ta.value; sync(); };
+    scr.querySelectorAll("[data-o]").forEach((b) => b.onclick = () => {
+      const o = b.dataset.o;
+      if (sel.has(o)) sel.delete(o);
+      else { if (!q.multi || o === NONE) sel.clear(); else sel.delete(NONE); sel.add(o); }      // 모르겠어요는 다른 보기와 같이 고르지 않는다
+      sync();
+    });
+    const send = (choices, text) => {
+      if (review === null) { nAns++; return post("/api/answer", { question_id: q.question_id, choices, text }); }
+      const next = review + 1 < asked.length ? review + 1 : null;      // 고친 답은 마지막 것으로 쓰인다. 그대로면 보내지 않는다
+      if (JSON.stringify([[...choices].sort(), text]) === before) { review = next; return render(); }
+      review = next; return post("/api/answer", { question_id: q.question_id, choices, text });
+    };
+    go.onclick = () => send([...sel], ta.value);
     const sk = document.getElementById("skip");
-    if (sk) sk.onclick = () => { nAns++; post("/api/answer", { question_id: q.question_id, choices: ["모르겠어요"], text: "" }); };
+    if (sk) sk.onclick = () => send([NONE], "");
+    const bk = document.getElementById("back");
+    if (bk) bk.onclick = () => goBack(review !== null ? review - 1 : asked.length - 1);
+    sync();
   }
   function ready() {
     scr.className = "scr intro";
-    scr.innerHTML = top(75) + `<main class="ob">${err()}<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:16px">${MOA(120)}
+    scr.innerHTML = top(100, (S.asked || []).length > 0) + `<main class="ob">${err()}<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:16px">${MOA(120)}
       <h2 class="t1">답을 바탕으로<br>보고서를 만들게요</h2></div><button class="btn" id="go">보고서 만들기</button></main>`;
     document.getElementById("go").onclick = () => post("/api/onboarding");
+    const bk = document.getElementById("back");
+    if (bk) bk.onclick = () => goBack(S.asked.length - 1);
   }
   // 모아의 한마디: 실제 LLM 이 아니면 계산 코드가 낸 값으로 채운 고정 문장을 쓴다. 실제 LLM 이면 그 문장을 보인다
   function hello(r, cf) {
@@ -615,10 +697,11 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
       <section class="card">
         ${typeof cf.monthly_leftover === "number" ? `<div class="split"><span class="sub">한 달 평균 남는 돈</span><b style="color:var(--brand-d)">${won(cf.monthly_leftover)}</b></div>` : ""}
         ${DEV && gp.plan && gp.plan.calc ? `<details><summary>계산 보기</summary><div class="calcbox">${E(gp.plan.calc)}</div></details>` : ""}
+        ${gp.name && S.mode && !S.mode.real ? '<div class="sub" style="font-size:12px">시연용 예시 값이에요. 마음대로 고쳐도 돼요.</div>' : ""}
         <label class="fld">이름<input type="text" id="gn" value="${E(gp.name || "")}"></label>
         <label class="fld">목표 금액 (원)<input type="number" id="ga" inputmode="numeric" value="${E(gp.amount || "")}"></label>
         <label class="fld">언제까지<input type="date" id="gd" min="${E(S.goal_min)}" value="${E(gp.deadline || "")}"></label>
-        <label class="fld">지금까지 모은 돈 (원)<input type="number" id="gs" inputmode="numeric" value="${E((gp.plan && gp.plan.current_saved != null) ? gp.plan.current_saved : (gp.current_saved != null ? gp.current_saved : 0))}"></label>
+        <label class="fld">지금까지 모은 돈 (원)<input type="number" id="gs" inputmode="numeric" value="${E((gp.plan && gp.plan.current_saved != null) ? gp.plan.current_saved : (S.saved_hint != null ? S.saved_hint : 0))}"></label>
       </section></main><div class="foot" style="background:var(--bg)"><button class="btn" id="go">목표 만들기</button></div>`;
     document.getElementById("back").onclick = () => { picked.goalPage = false; render(); };
     document.getElementById("go").onclick = () => dateOk("gd") && post("/api/goal", { name: val("gn"), amount: val("ga"), deadline: val("gd"), current_saved: val("gs") });
@@ -766,8 +849,9 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
     const today = all.filter(([r]) => r.날짜 === S.today), past = all.filter(([r]) => r.날짜 !== S.today);
     const tx = ([r, i]) => `<div class="tx"><div class="gl" aria-hidden="true" title="${E(r.소분류 || r.대분류)}">${catIcon(r)}</div>
         <div class="m"><div class="n">${E(r.내용)}</div><div class="sub">${E(r.시간)} · ${E(r.소분류 || r.대분류)}</div>
-        ${r.comment ? `<div class="say">${E(r.comment)}</div>` : r.타입 === "지출" ? `<div class="cm"><input type="text" maxlength="100" id="c${i}" aria-label="코멘트" placeholder="${askFor(r)}"><button data-i="${i}">저장</button></div>` : ""}</div>
-        <div class="a ${r.금액 > 0 ? "in" : ""}">${r.금액 > 0 ? "+" : ""}${num(r.금액)}</div></div>`;
+        ${r.comment ? `<div class="say">${E(r.comment)}</div>` : ""}</div>
+        <div class="a ${r.금액 > 0 ? "in" : ""}">${r.금액 > 0 ? "+" : ""}${num(r.금액)}</div>
+        ${!r.comment && r.타입 === "지출" ? `<div class="cm"><input type="text" maxlength="100" id="c${i}" aria-label="코멘트" placeholder="${askFor(r)}"><button data-i="${i}">저장</button></div>` : ""}</div>`;
     const byDay = (list) => [...new Set(list.map(([r]) => r.날짜))].map((d) => `<div class="day" style="padding:6px 0 0">${E(koDayW(d))}</div>${list.filter(([r]) => r.날짜 === d).map(tx).join("")}`).join("");
     const fold = (key, label, list, tone) => (list.length ? `<details class="fold" data-fold="${key}" ${opened.has(key) ? "open" : ""}><summary><span>${label}</span><span class="pill ${tone}">${list.length}건</span></summary>${byDay(list)}</details>` : "");
     scr.className = "scr";
@@ -1011,7 +1095,8 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
     demoBar();
     if (S.phase === "new") return !started ? intro() : picked.step ? signup() : consent();
     if (S.phase === "connected" && picked.found) return found();
-    if (S.phase === "connected") return S.questions && S.questions.length ? question(S.questions[0], nAns) : ready();
+    if (S.phase !== "connected") review = null;
+    if (S.phase === "connected") return review !== null || (S.questions && S.questions.length) ? question((S.questions || [])[0], nAns) : ready();
     if (S.phase === "onboarded") return report0();
     if (inSettings) return settings();
     ({ 홈: home, 기록: records, 목표: goal, 리포트: reports }[tab] || home)();

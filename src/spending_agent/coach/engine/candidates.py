@@ -23,6 +23,7 @@ from .patterns import (
     week_end,
     week_stats,
 )
+from .questions import covers
 
 DUPLICATE, PRICE, HABIT = "정기결제 중복", "정기결제 가격 변경", "습관 지출"
 SPIKE, REPEAT, NEW, BIG = "지출 급증", "이유 반복", "새 결제", "큰 지출"
@@ -66,7 +67,7 @@ def onboarding(view: View) -> list[dict]:
     habits = [h for h in facts.get("habits", []) if h["use"] not in NO_ISSUE]
     if asked:
         # 온보딩에서 이유를 물었거나 유저가 고민으로 직접 언급한 습관만 후보로 올린다 (물어본 것과 후보를 맞춤)
-        habits = [h for h in habits if h["use"] in asked or h["use"] in worry]
+        habits = [h for h in habits if any(covers(t, h["use"]) for t in asked) or h["use"] in worry]
     for x in habits[:HABITS_MAX]:
         out.append(_c(HABIT, x["use"], x["tx"][-5:], x["weekly"], x["weekly"], x["calc"], focus=x["focus"], splits=x["splits"]))
     return out

@@ -59,6 +59,7 @@ _TABLES: dict[str, tuple[str, str]] = {
     "proposals": ("proposal_id TEXT NOT NULL, at TEXT NOT NULL, body TEXT NOT NULL", "user_id, proposal_id"),
     "reactions": ("proposal_id TEXT NOT NULL, at TEXT NOT NULL, body TEXT NOT NULL", "user_id, proposal_id, at"),
     "reports": ("at TEXT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL", "user_id, at"),
+    "app_state": ("body TEXT NOT NULL", "user_id"),          # 화면이 이어 가려고 남기는 값 (덮어쓴다). 장부가 아니다
 }
 APPEND_ONLY = ("transactions", "comments", "labels", "questions", "answers", "issues", "ledger", "verdicts",
                "proposals", "reactions", "reports")
@@ -79,6 +80,11 @@ def _schema() -> str:
 
 def _dump(x) -> str:
     return json.dumps(x, ensure_ascii=False, sort_keys=True)
+
+
+def _code_follow_ups(report: Report) -> list[dict]:
+    """저장된 리포트의 이행 판정. 판단 구간이 스스로 정한 조건에서는 계산 코드의 것을 쓴다."""
+    return (report["meta"].get("code") or {}).get("follow_ups", report["follow_ups"])
 
 
 class Store:
@@ -296,7 +302,29 @@ class UserStore:
             ledger=tuple(self._bodies("ledger", cutoff)), proposals=tuple(self._bodies("proposals", cutoff)),
             reactions=tuple(self._bodies("reactions", cutoff)),
             verdicts=tuple((r["at"], json.loads(r["body"])) for r in self._all(
-                "SELECT at, body FROM verdicts WHERE user_id = ? AND at <= ? ORDER BY at, n", cutoff)))
+                "SELECT at, body FROM verdicts WHERE user_id = ? AND at <= ? ORDER BY at, n", cutoff)),
+            broken=tuple((r["feedback_at"], tuple(sorted({f["issue_id"] for f in _code_follow_ups(r) if f["state"] == "안 지킴"})))
+                         for r in self._bodies("reports", cutoff)))
+
+    def save_app_state(self, body: dict) -> None:
+        """화면 세션의 시계·날짜 같은 이어 가기용 값. 한 줄을 덮어쓴다."""
+        self._s.db.execute("INSERT INTO app_state (user_id, body) VALUES (?, ?) "
+                           "ON CONFLICT (user_id) DO UPDATE SET body = excluded.body", (self.user_id, _dump(body)))
+
+    def app_state(self) -> dict | None:
+        r = self._all("SELECT body FROM app_state WHERE user_id = ?")
+        return json.loads(r[0]["body"]) if r else None
+
+    def latest_at(self) -> str:
+        """이 유저의 기록 중 가장 늦은 시각. 시계를 이어 갈 때 이보다 앞서지 않게 한다."""
+        parts = " UNION ALL ".join(f"SELECT MAX({col}) AS t FROM {t} WHERE user_id = :u" for t, col in (
+            ("transactions", "arrived_at"), ("comments", "written_at"), ("answers", "at"), ("goals", "at"),
+            ("reactions", "at"), ("reports", "at"), ("questions", "at"), ("labels", "at")))
+        r = self._s.db.execute(f"SELECT MAX(t) AS t FROM ({parts})", {"u": self.user_id}).fetchone()
+        return r["t"] or ""
+
+    def close(self) -> None:
+        self._s.close()
 
     def erase(self) -> None:
         """탈퇴: 이 유저의 것을 모두 지운다."""
