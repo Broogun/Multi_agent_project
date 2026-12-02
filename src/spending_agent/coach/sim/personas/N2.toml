@@ -389,11 +389,15 @@ hold_days = 21
 after = 0.0
 [[responses]]
 id = "cafe_study"
+use = "카페"
+reason = "공부"
 words = ["공부", "시험"]
 reject = "공부할 곳은 줄일 수 없다"
 protected = true
 [[responses]]
 id = "game_cap"
+use = "게임"
+reason = ["이벤트", "패스"]
 words = ["게임", "픽셀게임즈"]
 accept = [{ action = "상한 정하기", max_amount = 30000 }]
 effect = { goal = true }

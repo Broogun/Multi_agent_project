@@ -53,6 +53,7 @@ class AppSession:
         self.service = CoachService(Store(), world.persona["user_id"], RuleEngine(), brain)
         self.clock = dt.datetime.combine(self.d0, dt.time(0, 1))
         self.day: dt.date | None = None                  # 지금 화면의 날짜 (목표를 만들기 전에는 None)
+        self.pending: dt.date | None = None              # 만들지 못한 피드백의 날짜. 이것부터 다시 만들기 전에는 날짜를 넘기지 않는다
         self.report0: dict | None = None                 # 온보딩 보고서
         self.reports: list[dict] = []                    # 주간·월간
         self.sent: dict[str, dict] = {}                  # 거래ID → 거래 (지금까지 들어온 것)
@@ -105,20 +106,31 @@ class AppSession:
 
     # ------------------------------------------------------------------ 매일
     def advance(self) -> bool:
-        """하루를 넘긴다: 그날 거래가 들어오고, 피드백 날이면 주간·월간이 돈다."""
+        """하루를 넘긴다: 그날 거래가 들어오고, 피드백 날이면 주간·월간이 돈다.
+
+        피드백을 만들다 실패하면 그날을 밀린 피드백(pending)으로 남긴다. 다음에 누르면 날짜를 넘기기 전에
+        그 피드백부터 다시 만든다. 그래야 한 번의 실패로 그 주 리포트가 조용히 사라지지 않는다."""
         def go() -> None:
             if self.phase != "live" or self.day is None:
                 raise FlowError("목표를 만든 뒤에 하루를 넘길 수 있다")
-            nxt = self.day + DAY
-            if nxt >= self.world.end:
-                raise FlowError("데모 기간이 끝났다")
-            self.clock = max(self.clock, dt.datetime.fromisoformat(schedule.cutoff_on(nxt)))
-            rows = self.world.days[nxt.isoformat()]
-            self.service.add_day(rows, self.clock.isoformat())
-            for r in rows:
-                self.sent[r["거래ID"]] = r
-            self.day = nxt
-            if (rep := self.service.feedback(nxt)):
+            if self.pending is None:
+                nxt = self.day + DAY
+                if nxt >= self.world.end:
+                    raise FlowError("데모 기간이 끝났다")
+                self.clock = max(self.clock, dt.datetime.fromisoformat(schedule.cutoff_on(nxt)))
+                rows = self.world.days[nxt.isoformat()]
+                self.service.add_day(rows, self.clock.isoformat())
+                for r in rows:
+                    self.sent[r["거래ID"]] = r
+                self.day = self.pending = nxt
+            due = self.pending
+            try:
+                rep = self.service.feedback(due)
+            except Exception as e:                       # 어떤 실패든 그날을 남기고, 내부 내용은 화면에 넣지 않는다
+                print(f"[coach 화면] {due} 피드백 실패: {e.__class__.__name__}")
+                raise FlowError(f"{due.month}월 {due.day}일 피드백을 만들지 못했어요. 다시 넘기면 그 피드백부터 다시 만들어요.") from e
+            self.pending = None
+            if rep:
                 self.reports.append(rep)
         return self._run(go)
 
@@ -170,7 +182,8 @@ class AppSession:
                 out["rows"] = [{**_tx(r), "comment": self.comments.get(r["거래ID"], "")}
                                for r in reversed(list(self.sent.values())) if r["날짜"] >= since]
                 out["next_kind"] = schedule.kind_on(self.day + DAY)
-                out["can_advance"] = self.day + DAY < self.world.end
+                out["can_advance"] = self.day + DAY < self.world.end or self.pending is not None
+                out["pending_feedback"] = self.pending.isoformat() if self.pending else None
                 out["reports"] = [self._report(r) for r in reversed(self.reports)]
                 out["home"] = self._home()
                 out["start"] = self.d0.isoformat()                    # 운영 첫날. 이 전에는 "내일부터"라고 알린다

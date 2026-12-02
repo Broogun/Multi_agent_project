@@ -7,14 +7,13 @@ from spending_agent.coach.sim.oracle import Oracle
 from spending_agent.coach.sim.user import User
 
 
-def AppSessionN1():
+def AppSessionN1(brain=Oracle):
     w = W.build(W.load("N1"))
-    return AppSession(w, Oracle(w))
+    return AppSession(w, brain(w))
 
 
-@pytest.fixture(scope="module")
-def live():
-    s = AppSessionN1()
+def live_session(brain=Oracle):
+    s = AppSessionN1(brain)
     u = User(s.world)
     assert s.connect(["거래", "가맹점", "적요"]), s.error
     while (qs := s.snapshot().get("questions")):
@@ -25,6 +24,11 @@ def live():
     gp = s.snapshot()["onboarding"]["goal_proposal"]
     assert s.set_goal(gp["name"], gp["amount"], gp["deadline"], 800000), s.error
     return s
+
+
+@pytest.fixture(scope="module")
+def live():
+    return live_session()
 
 
 def test_cannot_connect_without_required_consent():
@@ -183,3 +187,43 @@ def test_goal_change_proposals_are_not_shown(live, monkeypatch):
     monkeypatch.setattr(live, "reports", [*live.reports, fake])      # 모듈이 함께 쓰는 세션이라 되돌린다
     assert [p["proposal_id"] for p in live.snapshot()["reports"][0]["proposals"]] == ["X2"]
     assert live.snapshot()["home"]["pending"] == 1
+
+
+class _FeedbackFailsOnce(Oracle):
+    """첫 주간 판단에서 한 번 예외를 낸다 (도구 인자 무한대 같은 일시적 실패)."""
+
+    def __init__(self, world):
+        super().__init__(world)
+        self.failed = False
+
+    def review(self, board, problems):
+        if not self.failed:
+            self.failed = True
+            raise OverflowError("int too large to convert to float")
+        return super().review(board, problems)
+
+
+def test_failed_feedback_is_retried_before_the_day_moves_on():
+    s = live_session(_FeedbackFailsOnce)
+    while s.snapshot()["next_kind"] != "weekly":
+        assert s.advance(), s.error
+    assert not s.advance()                                  # 피드백 날: 만들다 실패
+    day = s.day
+    snap = s.snapshot()
+    assert snap["pending_feedback"] == day.isoformat() and snap["reports"] == []
+    assert "다시 넘기면" in s.error and "Overflow" not in s.error          # 내부 내용은 화면에 넣지 않는다
+    assert snap["can_advance"]
+    assert s.advance(), s.error                             # 다시 누르면 같은 날 피드백부터
+    snap = s.snapshot()
+    assert s.day == day and snap["pending_feedback"] is None
+    assert [r["kind"] for r in snap["reports"]] == ["weekly"] and snap["reports"][0]["feedback_at"][:10] == day.isoformat()
+    assert s.advance(), s.error                             # 그다음에야 다음 날로
+    assert s.day == day + W.DAY
+
+
+def test_screen_keeps_its_state_when_the_server_sends_only_an_error():
+    """오류만 담긴 응답(400·500)이 화면 상태 전체를 덮어쓰지 않는다 (목표 금액을 비우면 400)."""
+    from spending_agent.coach.app.server import STATIC
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    assert "S = j.state || j" not in html
+    assert "if (j && j.state) S = j.state;" in html and "Object.assign(S || {}, { error:" in html

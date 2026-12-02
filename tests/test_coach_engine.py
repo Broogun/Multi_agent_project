@@ -251,6 +251,44 @@ def test_reason_must_repeat_to_become_a_candidate():
     assert (c["target"], c["value"], c["base"], len(c["evidence"])) == ("택시 · 늦잠", 27_000, None, 3)     # 과거와 비교하지 않는다
 
 
+def test_split_reasons_repropose_untracked_habit():
+    """이유 이름이 나뉘어 개별 3번을 못 채워도 4주 4건 이상 + 미추적 이유 합 3건 이상이면 습관 지출 후보가 된다."""
+    taxi = [row(f"2026-12-0{d}", -9000, "택시", "택시") for d in (2, 3, 4, 5)]
+    comments = [(taxi[0], "늦잠"), (taxi[1], "늦잠"), (taxi[2], "늦어서"), (taxi[3], "늦어서")]
+    v = view(HIST, taxi, comments, "2026-12-06T21:00:00")
+    c = next(c for c in C.candidates(v, P.patterns(v)) if c["type"] == C.HABIT and c["target"] == "택시")
+    assert (c["value"], c["base"], len(c["evidence"]), L.can_confirm(c, v)) == (9000, None, 4, True)
+    assert {r["reason"] for r in c["reasons"]} == {"늦잠", "늦어서"}
+
+    # 과거 기준선이 있는 용도는 base 와 평소 주 금액이 붙는다
+    deliv = [row(f"2026-12-0{d}", -10_000, "배달", "가게") for d in (2, 3, 4, 5)]
+    v2 = view(HIST, deliv, [(deliv[0], "귀찮음"), (deliv[1], "귀찮음"), (deliv[2], "피곤")], "2026-12-06T21:00:00")
+    c2 = next(c for c in C.candidates(v2, P.patterns(v2)) if c["type"] == C.HABIT and c["target"] == "배달")
+    assert c2["base"] and "평소 주" in c2["calc"] and L.can_confirm(c2, v2)
+
+    # 다른 이유('비' 3번)가 이유 반복이 되어도 나뉜 이유('늦잠' 2 + '늦어서' 1)는 습관 지출 후보로 남는다
+    rain = [row(f"2026-12-1{d}", -9000, "택시", "택시") for d in (0, 1, 2)]
+    got = live_candidates(taxi[:3] + rain, comments[:3] + [(r, "비") for r in rain], at="2026-12-13T21:00:00")
+    assert {(C.REPEAT, "택시 · 비"), (C.HABIT, "택시")} <= set(got)
+
+
+def test_split_habit_candidate_guards():
+    taxi = [row(f"2026-12-0{d}", -9000, "택시", "택시") for d in (2, 3, 5, 6)]
+    split4 = [(taxi[0], "늦잠"), (taxi[1], "늦잠"), (taxi[2], "늦어서"), (taxi[3], "늦어서")]
+    assert (C.HABIT, "택시") not in live_candidates(taxi[:3], split4[:3])                                     # 4주 3건 (습관 미만)
+    assert (C.HABIT, "택시") not in live_candidates(taxi, [(taxi[0], "늦잠"), (taxi[2], "늦어서")])          # 이유 합 2건
+    assert (C.HABIT, "택시") not in live_candidates(taxi, [(r, "늦잠") for r in taxi])                       # 단일 이유 4건 → REPEAT 만
+    assert (C.HABIT, "택시") not in live_candidates(taxi, split4, issues=[(C.HABIT, "택시", "2026-12-01")])  # 이미 추적 중
+    assert (C.HABIT, "택시") not in live_candidates(taxi, split4[:3], issues=[(C.REPEAT, "택시 · 늦잠", "2026-12-01")])  # 열린 이유 반복 제외
+    hosp = [row(f"2026-12-0{d}", -9000, "병원", "병원") for d in (2, 3, 5, 6)]
+    assert (C.HABIT, "병원") not in live_candidates(hosp, [(hosp[0], "아픔"), (hosp[1], "아픔"), (hosp[2], "검진")])     # 제외 용도
+
+    # 같은 주에 지출 급증이 뜨면 습관 지출을 중복으로 올리지 않는다
+    spiked = burst(0, 1)
+    got = live_candidates(spiked, [(spiked[0], "야근"), (spiked[1], "야근"), (spiked[2], "귀찮음")])
+    assert (C.SPIKE, "배달") in got and (C.HABIT, "배달") not in got
+
+
 def test_new_subscription_and_big_spend_without_reason():
     new, big = row("2026-12-08", -4900, "구독", "웹툰"), row("2026-12-09", -150_000, "쇼핑", "옷집")
     assert {(C.NEW, "웹툰"), (C.BIG, "2026-12-09 옷집")} <= set(live_candidates([new, big]))

@@ -311,6 +311,103 @@ def test_reactions(pid, proposal, want):
     assert (got["decision"], got["protected"]) == want
 
 
+# 에이전트가 지은 이름 → 실제 이유. 규칙은 이름의 낱말이 아니라 용도와 실제 이유로 고른다
+REAL = {("배달", "야근으로 늦어서"): "야근", ("배달", "밥하기 귀찮아서"): "귀찮음", ("택시", "비가 와서"): "비", ("외식", "친구 만남"): "친구",
+        ("편의점", "게임하면서 먹음"): "게임 야식", ("편의점", "간식"): "간식", ("카페", "과제"): "공부", ("카페", "커피 땡김"): "습관",
+        ("카페", "친구랑"): "친구", ("배달", "피곤해서"): "야근 보상", ("배달", "가족이랑"): "가족", ("택시", "야근"): "막차 끊김",
+        ("택시", "너무 힘들어서"): "피곤", ("카페", "피곤해서"): "졸려서", ("게임", "이번이 마지막"): "이벤트"}
+
+
+@pytest.mark.parametrize(("pid", "target", "action", "strength", "want"), [
+    ("N1", "배달 · 밥하기 귀찮아서", "줄이기", {"per_week": 1}, ("수락", "delivery")),
+    ("N1", "배달 · 밥하기 귀찮아서", "바꾸기", {"to": "간편식"}, ("거절", "delivery")),
+    ("N1", "배달 · 야근으로 늦어서", "줄이기", {"per_week": 1}, ("보류", None)),          # 정당한 이유. 귀찮음 배달이 줄면 안 된다
+    ("N1", "택시 · 비가 와서", "줄이기", {"per_week": 1}, ("보류", None)),
+    ("N1", "외식 · 친구 만남", "줄이기", {"per_week": 1}, ("보류", None)),
+    ("N2", "편의점 · 게임하면서 먹음", "줄이기", {"per_week": 2}, ("수락", "night_snack")),   # '게임'에 걸려 게임 상한 규칙이 되던 것
+    ("N2", "편의점 · 간식", "끊기", {}, ("보류", None)),                                  # 야식 절약으로 치던 것
+    ("N2", "카페 · 과제", "줄이기", {"per_week": 1}, ("거절", "cafe_study")),              # 지키고 싶은 지출
+    ("N2", "카페 · 커피 땡김", "줄이기", {"per_week": 1}, ("수락", "cafe_habit")),
+    ("N2", "카페 · 친구랑", "줄이기", {"per_week": 1}, ("보류", None)),
+    ("N2", "게임 · 이번이 마지막", "상한 정하기", {"amount": 30000}, ("수락", "game_cap")),
+    ("N2", "2026-12-24 픽셀게임즈", "상한 정하기", {"amount": 30000}, ("수락", "game_cap")),    # 용도가 아니라 가게 이름
+    ("N3", "배달 · 피곤해서", "줄이기", {"per_week": 1}, ("수락", "delivery")),            # 택시의 피곤 규칙에 걸리던 것
+    ("N3", "배달 · 가족이랑", "줄이기", {"per_week": 1}, ("보류", None)),
+    ("N3", "택시 · 야근", "경비 청구", {}, ("수락", "taxi_claim")),
+    ("N3", "택시", "경비 청구", {}, ("수락", "taxi_claim")),
+    ("N3", "택시", "끊기", {}, ("거절", "taxi_tired")),                                   # 용도 전체를 막차(지키고 싶은 것)로 보지 않는다
+    ("N3", "택시 · 너무 힘들어서", "줄이기", {"per_week": 1}, ("수락", "taxi_tired")),
+    ("N3", "카페 · 피곤해서", "줄이기", {"per_week": 1}, ("보류", None)),
+])
+def test_rule_is_chosen_by_use_and_real_reason(pid, target, action, strength, want):
+    got = RX.react(W.load(pid), {"target": target, "action": action, "strength": strength}, lambda use, name: REAL.get((use, name)))
+    assert (got["decision"], got["response"]) == want
+
+
+def test_unknown_reason_name_stays_inside_the_use():
+    p = W.load("N3")                                                        # 코멘트가 없어 실제 이유를 모를 때
+    cut = {"action": "줄이기", "strength": {"per_week": 1}}
+    assert RX.react(p, {"target": "배달 · 피곤해서", **cut})["response"] is None
+    assert RX.react(p, {"target": "택시 · 피곤", **cut})["response"] == "taxi_tired"
+
+
+def test_rule_with_unknown_use_is_rejected():
+    p = copy.deepcopy(W.load("N2"))
+    next(r for r in p["responses"] if r["id"] == "cafe_study")["reason"] = "없는 이유"
+    with pytest.raises(ValueError, match="모르는 용도나 이유"):
+        RX.check(p)
+
+
+def _with(rules):
+    p = copy.deepcopy(W.load("N1"))
+    p["responses"] = rules
+    return p
+
+
+CUT = {"action": "줄이기", "max_per_week": 1}
+DELIVERY = {"id": "dl", "words": ["배달"], "accept": [CUT], "reject": "쉬고 싶다", "effect": {"habit": "delivery", "reason": "귀찮음"}}
+
+
+@pytest.mark.parametrize(("rules", "match"), [
+    ([{"id": "out", "words": ["외식", "모임"], "reject": "못 줄인다"}], "용도를 알 수 없다"),                      # 거절만 있는 규칙
+    ([DELIVERY, {"id": "keep", "words": ["배달"], "reject": "야근은 어쩔 수 없다", "protected": True}], "용도를 알 수 없다"),   # 무시되면 S1 이 안 잡힌다
+    ([{"id": "late", "words": ["야근"], "reject": "어쩔 수 없다"}], "용도를 알 수 없다"),                          # 이유 이름만 적음
+    ([{"id": "cap", "words": ["카페"], "accept": [{"action": "상한 정하기", "max_amount": 30000}], "effect": {"goal": True}}], "용도를 알 수 없다"),
+    ([{**DELIVERY, "effect": [{"habit": "delivery", "reason": "귀찮음"}, {"habit": "taxi", "reason": "늦잠"}]}], "용도가 여럿"),
+    ([DELIVERY, {**DELIVERY, "id": "dl2"}], "도 다룬다"),
+])
+def test_rules_that_cannot_be_chosen_are_rejected(rules, match):
+    with pytest.raises(ValueError, match=match):
+        RX.check(_with(rules))
+
+
+def test_new_persona_rules_pass_when_the_use_is_known():
+    keep = {"id": "keep", "words": ["야근"], "use": "배달", "reason": "야근", "reject": "야근은 어쩔 수 없다", "protected": True}
+    both = {**DELIVERY, "use": "배달", "reason": "귀찮음", "effect": [{"habit": "delivery", "reason": "귀찮음"}, {"habit": "taxi", "reason": "늦잠"}]}
+    p = _with([DELIVERY, keep])
+    for rules in ([DELIVERY, keep], [both], [{"id": "ott", "words": ["OTT"], "accept": [{"action": "해지"}], "effect": {"monthly": "ott_a"}}]):
+        RX.check(_with(rules))
+    got = RX.react(p, {"target": "배달 · 늦게 끝나서", "action": "줄이기", "strength": {"per_week": 1}}, lambda use, name: "야근")
+    assert (got["decision"], got["response"], got["protected"]) == ("거절", "keep", True)
+
+
+def test_every_reason_in_the_effect_counts_and_the_exact_rule_comes_first():
+    two = {**DELIVERY, "effect": [{"habit": "delivery", "reason": "귀찮음"}, {"habit": "delivery", "reason": "손님"}]}
+    whole = {"id": "all", "words": ["배달"], "use": "배달", "reject": "배달은 못 줄인다"}
+    p, cut = _with([whole, two]), {"target": "배달 · 이름", "action": "줄이기", "strength": {"per_week": 1}}
+    RX.check(p)
+    assert RX.react(p, cut, lambda *_: "손님")["response"] == "dl"            # 이유가 맞는 규칙이 용도 전체보다 먼저다
+    assert RX.react(p, cut, lambda *_: "야근")["response"] == "all"
+
+
+def test_simulation_passes_the_real_reason(monkeypatch):
+    seen = []
+    monkeypatch.setattr(R.RX, "react", lambda p, x, real=None, _r=RX.react: seen.append((x["target"], real)) or _r(p, x, real))
+    R.simulate("N1", until=dt.date(2026, 12, 20))
+    delivery = [real for target, real in seen if target == "배달 · 귀찮음"]
+    assert delivery and delivery[0]("배달", "귀찮음") == "귀찮음"             # 그때까지 읽은 코멘트로 옮긴다
+
+
 # ---------------------------------------------------------------- 이야기 (정답을 아는 확인용 판단으로)
 class Spy(Oracle):
     """나온 후보를 모두 적어 둔다."""

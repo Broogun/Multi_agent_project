@@ -239,7 +239,12 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
     if (busy) return; busy = true;
     try {
       const r = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const j = await r.json(); S = j.state || j; if (j.error) S.error = j.error;
+      const j = await r.json().catch(() => ({}));
+      // 화면 상태가 온 경우에만 바꾼다. 오류만 온 응답(400·500)은 지금 화면을 두고 오류 문구만 붙인다
+      if (j && j.state) S = j.state;
+      else if (r.ok && j && j.phase) S = j;
+      else S = Object.assign(S || {}, { error: (j && j.error) || `요청을 처리하지 못했어요 (${r.status}).` });
+      if (j && j.error && S) S.error = j.error;
     } catch (e) { S = Object.assign(S || {}, { error: "서버와 연결이 끊겼어요. 서버가 켜져 있는지 확인해 주세요." }); }
     busy = false; render();
   }
