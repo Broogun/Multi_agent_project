@@ -91,7 +91,7 @@ class Store:
     """path 를 주지 않으면 메모리에만 둔다 (테스트용). 실제 파일은 data/ 아래에 둔다 (git 제외)."""
 
     def __init__(self, path: str | Path = ":memory:"):
-        self.db = sqlite3.connect(str(path), isolation_level=None)      # 트랜잭션은 transaction() 으로 직접 다룬다
+        self.db = sqlite3.connect(str(path), isolation_level=None, check_same_thread=False)      # 트랜잭션은 transaction() 으로 직접 다룬다
         self.db.row_factory = sqlite3.Row
         self.db.executescript(_schema())
         self._depth = 0

@@ -288,7 +288,6 @@ def test_resumed_session_matches_one_that_never_stopped(tmp_path):
     snap = first.snapshot()
     first.service.store.close()                                         # 서버 종료
     again = _file_session(path)
-    again.service.brain.proposed |= first.service.brain.proposed        # 확인용 판단기가 메모리에 들고 있는 값. 실제 판단기는 저장소에서 읽는다
     _same(again.snapshot(), snap)                                       # 켜자마자 꺼 두기 전과 같다
     assert again.service.store.phase == "live" and again.reports and again.report0
     for _ in range(12):
