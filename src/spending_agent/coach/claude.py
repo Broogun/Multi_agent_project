@@ -16,6 +16,7 @@ from typing import Any
 
 from ..baseline.llm import Step, ToolCall
 from .provider import stopped
+from .security import prepare_request
 
 MAX_TOKENS = 16_000          # 생각과 답을 합친 한도 (스트리밍 없이 받는 크기)
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
@@ -61,6 +62,7 @@ class AnthropicMessages:
 
     def request(self, system: str, transcript: list[dict], tools: list[dict]) -> dict:
         """보낼 요청 (토큰을 세어 볼 때도 쓴다)."""
+        system, transcript, tools = prepare_request(system, transcript, tools)
         closed = next((t["closed"] for t in reversed(transcript) if t.get("closed")), [])
         specs = [{"name": t["name"], "description": t["description"], "input_schema": t["parameters"]} for t in tools or closed]
         req: dict = {"model": self.name, "max_tokens": self.max_tokens, "output_config": {"effort": self.effort}, "system": system,
@@ -76,7 +78,7 @@ class AnthropicMessages:
         try:
             r = self.client.messages.create(**self.request(system, transcript, tools))
         except self.errors as e:
-            raise stopped(e) from e
+            raise stopped(e) from None
         u = r.usage
         read, write = getattr(u, "cache_read_input_tokens", 0) or 0, getattr(u, "cache_creation_input_tokens", 0) or 0
         usage = {"input_tokens": u.input_tokens + read + write, "output_tokens": u.output_tokens, "cache_read": read, "cache_write": write}

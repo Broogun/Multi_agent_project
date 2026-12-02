@@ -12,6 +12,7 @@ import dataclasses
 import datetime as dt
 import json
 import re
+from decimal import Decimal
 
 from ...agent.tools import verify_response
 from ..engine.candidates import SEP
@@ -64,14 +65,15 @@ def _plain(x):
 
 
 def allowed_text(board: Board, seen: list) -> str:
-    """숫자를 말해도 되는 근거: 작업판의 계산 결과, 유저가 한 말, 이번에 부른 도구 결과(seen).
+    """숫자의 근거: 계산 결과, 구조화된 목표, 이번에 부른 도구 결과(seen).
+    유저의 자유 입력은 사실 검증의 근거가 아니다.
     판단 구간이 쓴 글(초안, 판정 이유, 다듬은 맥락)은 근거가 아니다. 지어낸 숫자가 돌아 들어와 통과하지 않게 한다."""
     v = board.view
     told = {c["tx_id"] for c in board.new_comments}
     commented = [[r["금액"], r["날짜"], r["시간"]] for r in v.rows if r["거래ID"] in told]
-    contexts = [[c["start"], c["end"], c["text"] if c["source"] != "comment" else ""] for c in v.contexts]
+    contexts = [[c["start"], c["end"]] for c in v.contexts]
     parts = [board.patterns, board.candidates, board.ledger, board.forecast, board.achievement, board.trajectory, board.unknown,
-             board.follow_ups, board.tone, v.facts, v.goal, contexts, [[q, a] for q, a in v.answers], v.comments, commented, v.accounts,
+              board.follow_ups, board.tone, v.facts, v.goal, contexts, commented, v.accounts,
              v.proposals, v.reactions, v.cutoff, board.next_feedback, v.ledger, seen]
     return json.dumps(_plain(parts), ensure_ascii=False, default=str)
 
@@ -87,8 +89,36 @@ def _bare(number: str) -> str:
 
 
 def bad_numbers(text: str, allowed: str) -> list[str]:
-    return list(verify_response(text, [{"status": "ok", "value": {"text": allowed}, "calc": {}, "sources": [], "as_of": None,
-                                        "caveats": []}]).get("bad", []))
+    bad = list(verify_response(MONEY.sub(" ", text), [{"status": "ok", "value": {"text": allowed}, "calc": {}, "sources": [], "as_of": None,
+                                      "caveats": []}]).get("bad", []))
+    # 기존 검사가 건너뛰는 한 자리 금액과 만·억·한글 표기를 원 단위로 대조한다.
+    known = {Decimal(_bare(n)) for n in NUMBER.findall(allowed)}
+    for m in MONEY.finditer(text):
+        value = (Decimal(m["arabic"].replace(",", "")) * SCALES.get(m["scale"], 1)
+                 if m["arabic"] else Decimal(_korean_money(m["korean"])))
+        if value not in known:
+            bad.append(format(value.normalize(), "f"))
+    return list(dict.fromkeys(bad))
+
+
+SCALES = {"십": 10, "백": 100, "천": 1000, "만": 10_000, "억": 100_000_000, "조": 10 ** 12}
+MONEY = re.compile(r"(?:(?P<arabic>\d[\d,]*(?:\.\d+)?)\s*(?P<scale>[십백천만억조]?)|"
+                   r"(?<![가-힣])(?P<korean>[영공일이삼사오육칠팔구십백천만억조]+))\s*원")
+
+
+def _korean_money(text: str) -> int:
+    digits = dict(zip("영일이삼사오육칠팔구", range(10), strict=True)) | {"공": 0}
+    total = section = number = 0
+    for char in text:
+        if char in digits:
+            number = digits[char]
+        elif SCALES[char] < 10_000:
+            section += (number or 1) * SCALES[char]
+            number = 0
+        else:
+            total += (section + number or 1) * SCALES[char]
+            section = number = 0
+    return total + section + number
 
 
 def _own_numbers(d: Draft) -> str:
@@ -490,7 +520,7 @@ def clean_questions(items: list[dict], drafts: list[dict]) -> list[dict]:
 
 def clean_statements(drafts: list[dict], view: View) -> list[dict]:
     """확인 문장에서 숫자가 근거에 없거나 추세·비난·외국어가 있는 것을 뺀다."""
-    allowed = json.dumps(_plain([view.facts, view.accounts, [[q, a] for q, a in view.answers]]), ensure_ascii=False, default=str)
+    allowed = json.dumps(_plain([view.facts, view.accounts, view.goal]), ensure_ascii=False, default=str)
     out = []
     for x in drafts if isinstance(drafts, list) else []:
         text = str(x.get("text") or "").strip() if isinstance(x, dict) else ""

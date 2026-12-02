@@ -20,6 +20,7 @@ from .engine import Engine
 from .engine.candidates import REPEAT_MIN
 from .store import Store
 from .types import (
+    ANSWER_MAX,
     DECISIONS,
     Account,
     Answer,
@@ -140,6 +141,8 @@ class CoachService:
 
     def answer(self, question_id: str, at: str, choices: Iterable[str] = (), text: str = "") -> Answer:
         """질문의 답. 이유·생활·주간 답은 생활 맥락(확정)이 된다."""
+        if not isinstance(text, str) or len(text) > ANSWER_MAX:
+            raise ValueError(f"답변은 {ANSWER_MAX}자까지다")
         at, choices, text = self._fresh(at), list(choices), " ".join(text.split())
         q = self.store.question(question_id)
         if q is None or q["asked_at"] > at:
