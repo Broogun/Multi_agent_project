@@ -39,8 +39,9 @@ uv run python -m spending_agent.coach.sim.live --persona N1 --brain single
 
 ## 근거
 - 새 테스트는 실제로 전달한 가짜 제공자 요청을 확인한다. 온보딩/주간의 싱글·멀티 기존 공격 테스트, 도구 결과와 재시도, 서명 보존/거절, 직접 GPT·Claude 연결부, 입력 저장 전 거절, 정상 금액·날짜·ID 보존을 검사한다.
-- 집중 회귀: `uv run --frozen pytest tests/test_coach_security.py tests/test_coach_attacks.py tests/test_coach_brains.py tests/test_coach_claude.py -m "not live" -q` → **306 passed, 4 skipped, 8 xfailed**. 선택 SDK가 없는 실제 SDK 모의 HTTP 시험 4개는 실행하지 않았다.
-- 전체 테스트·린트 결과는 최종 확인 후 기록한다.
+- 초기 구현 집중 회귀: `uv run --frozen pytest tests/test_coach_security.py tests/test_coach_attacks.py tests/test_coach_brains.py tests/test_coach_claude.py -m "not live" -q` → **306 passed, 4 skipped, 8 xfailed**. 이후 긴 입력 검사와 PR #65 통합을 포함한 최종 결과는 아래 전체 검사다.
+- 최종 전체 검사: `uv run --frozen pytest -m "not live" -q` → **1375 passed, 4 skipped, 1 deselected, 8 xfailed** (186.28초). 선택 SDK가 없는 실제 SDK 모의 HTTP 시험 4개는 실행하지 않았고 live 시험 1개를 제외했다. 17개 경고는 LangSmith의 Python 3.16 예정 deprecated API다.
+- `uv run --frozen ruff check .`, `git diff origin/main --check` 통과. 상태 문서의 A 줄 외 내용이 최신 main과 동일하고 리포트의 로컬 링크가 존재함을 확인했다.
 - 외부 API 호출 0. 실제 모델의 공격 저항성·품질·비용은 검증하지 않았다.
 
 ## 다음
