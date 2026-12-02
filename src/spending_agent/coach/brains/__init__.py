@@ -61,12 +61,20 @@ class Brain(Protocol):
         ...
 
 
+def eun(word: str) -> str:
+    """"식사" → "식사는", "쇼핑" → "쇼핑은". 받침이 없거나 한글이 아니면 '는'."""
+    return word + ("은" if word and "가" <= word[-1] <= "힣" and (ord(word[-1]) - 0xAC00) % 28 else "는")
+
+
+REASON_OPTIONS = ["귀찮아서", "약속·모임", "일 때문에", "계획한 지출", "충동적으로"]     # 확인용 판단기가 쓰는 기본 보기. 실제 판단기는 거래를 보고 직접 만든다
+
+
 class EmptyBrain:
     """아무 판단도 하지 않는 구현. 흐름이 이어지는지 볼 때 쓴다."""
     name = "empty"
 
     def question_options(self, view: View, items: list[dict]) -> list[dict]:
-        return [{"target": i["target"], "text": f"{i['target']}은(는) 주로 왜 쓰셨나요?", "options": [], "multi": True}
+        return [{"target": i["target"], "text": f"{eun(i["target"])} 주로 왜 쓰셨나요?", "options": [], "multi": True}
                 for i in items]
 
     def confirm_statements(self, view: View) -> list[dict]:

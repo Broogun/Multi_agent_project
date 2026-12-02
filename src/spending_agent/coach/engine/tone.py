@@ -38,7 +38,10 @@ def signals(view: View, ledger: list[LedgerEntry], broken: set[str]) -> dict[str
         why = out.setdefault(e["feedback_at"], [])
         if e["direction"] == "나빠짐" and e["issue_id"] in certain and (e["feedback_at"], e["issue_id"]) not in accepted:
             why.append(f"{target[e['issue_id']]} 나빠짐")
-    out.setdefault(view.cutoff, []).extend(f"{target.get(i, i)} 제안을 안 지킴" for i in sorted(broken))
+    for at, ids in view.broken:                              # 지난 리포트에서 안 지킨 것 (이번 주에만 세면 연속으로 놓쳐도 단계가 안 오른다)
+        out.setdefault(at, []).extend(f"{target.get(i, i)} 제안을 안 지킴" for i in ids)
+    now = out.setdefault(view.cutoff, [])
+    now.extend(f"{target.get(i, i)} 제안을 안 지킴" for i in sorted(broken) if f"{target.get(i, i)} 제안을 안 지킴" not in now)
     return out
 
 

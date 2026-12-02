@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 
 from ...baseline.llm import ScriptedLLM, Step, ToolCall
+from ..brains import eun
 from ..engine.candidates import REPEAT
 
 ASK_MIN = 2                  # 같은 이유가 이만큼이면 인정하지 않는다 (규칙일 뿐이다)
@@ -48,7 +49,7 @@ def label(d: dict) -> dict:
 
 
 def questions(d: dict) -> dict:
-    return {"questions": [{"target": i["target"], "text": f"{i['target']}은(는) 주로 어떤 때 쓰세요?", "options": ["귀찮아서", "약속", "일 때문에"]}
+    return {"questions": [{"target": i["target"], "text": f"{eun(i['target'])} 주로 어떤 때 쓰세요?", "options": ["귀찮아서", "약속", "일 때문에"]}
                           for i in d["items"]]}
 
 

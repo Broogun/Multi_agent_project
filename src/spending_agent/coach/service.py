@@ -17,6 +17,7 @@ from collections.abc import Callable, Iterable
 from . import schedule
 from .brains import Brain, Draft, gates
 from .engine import Engine
+from .engine import questions as qs
 from .engine.candidates import REPEAT_MIN
 from .store import Store
 from .types import (
@@ -44,8 +45,11 @@ CONSENTS = {"거래", "가맹점", "적요", "주문내역"}      # 거래 말�
 UNKNOWN = "모르겠어요"                                  # 어느 질문에나 고를 수 있다
 MAX_CONFIRM = 7
 MAX_REASON = 5                                          # 온보딩 질문 한도 8 = 이유 5 + 목표 2 + 예비 1 (docs/11 §5.2)
+KEEP, MAX_KEEP = "지키고 싶은 지출", 6                   # 보기로 보일 용도 수
+NOT_KEEP = {"식사", "배달", "생필품", "편의점"}          # 줄일 수 없는 생활비이거나 줄일 후보라서, 지키고 싶은 것으로 묻지 않는다
+KEEP_LABEL = {"외식": "외식·약속"}                      # 낱말에 '외식'이 들어 있어 제안 금지 판정에도 걸린다
 FIXED = (("생활", "평소 생활을 알려 주세요. (직장·학교, 출퇴근·통학, 근무 시간 등)"),
-         ("지키고 싶은 지출", "줄이고 싶지 않은 소비가 있나요?"),
+         (KEEP, "줄이고 싶지 않은 소비가 있나요?"),
          ("고민", "요즘 돈 때문에 가장 신경 쓰이는 것은 무엇인가요?"))
 GOAL = (("목표", "무엇을 위해, 얼마를, 언제까지 모으고 싶으세요?"),
         ("목표 조정", "금액이나 시점을 바꿀 여지가 있나요?"))
@@ -59,8 +63,12 @@ class FlowError(RuntimeError):
 class CoachService:
     """유저 한 명의 흐름."""
 
-    def __init__(self, store: Store, user_id: str, engine: Engine, brain: Brain):
+    def __init__(self, store: Store, user_id: str, engine: Engine, brain: Brain, ask_goal: bool = True,
+                 ask_worry: bool = True, group_food: bool = False, goal_hint: bool = False):
         self.store, self.engine, self.brain = store.user(user_id), engine, brain
+        self.ask_goal = ask_goal                              # 아니면 목표 질문 없이 목표 화면에서 직접 정한다
+        self.goal_hint = goal_hint                            # 목표 질문이 없어도 판단기가 낸 목표안을 쓴다 (시연용 예시. 실제 판단기는 근거가 없어 쓰지 않는다)
+        self.ask_worry, self.group_food = ask_worry, group_food     # 고민 질문을 빼고, 식사·배달·외식을 '식비' 하나로 묻는다
         self.last_search_panels: list[dict] = []            # UI 직행 검색 창 이벤트 (docs/06: DB 에 저장하지 않는다)
 
     # ================================================================ 온보딩
@@ -94,11 +102,11 @@ class CoachService:
         for q in self.store.questions(at):
             have.setdefault("spare" if q["kind"] == "reason" and len(have.get("reason", [])) >= MAX_REASON else q["kind"], []).append(q)
         makers: dict[str, Callable[[], list[dict]]] = {
-            "fixed": lambda: [{"target": t, "text": x} for t, x in FIXED],
+            "fixed": lambda: self._fixed_questions(at),
             "reason": lambda: self._reason_questions(at),
             "spare": lambda: self._spare_question(at),
             "confirm": lambda: [{**s, "options": CONFIRM} for s in self._confirm_statements(at)],
-            "goal": lambda: [{"target": t, "text": x} for t, x in GOAL],
+            "goal": lambda: [{"target": t, "text": x} for t, x in GOAL] if self.ask_goal else [],
         }
         kinds = list(makers)
         for i, kind in enumerate(kinds):
@@ -112,9 +120,22 @@ class CoachService:
                 return left
         return []
 
+    def _fixed_questions(self, at: str) -> list[dict]:
+        """고정 질문. '지키고 싶은 지출'은 거래 내역에서 금액이 큰 용도를 보기로 준다 (계산 코드가 고른다, LLM 없음)."""
+        picks = self.engine.pick_questions(self.store.view(at), 99)
+        uses = [KEEP_LABEL.get(i["target"], i["target"]) for i in picks if i["target"] not in NOT_KEEP][:MAX_KEEP]
+        return [{"target": t, "text": x, **({"options": uses, "multi": True} if t == KEEP and uses else {})}
+                for t, x in FIXED if self.ask_worry or t != "고민"]
+
+    def reason_items(self, view: View, limit: int) -> list[dict]:
+        """이유를 물을 항목. 식비 묶음을 켰으면 식사·배달·외식이 하나로 나온다."""
+        if not self.group_food:
+            return self.engine.pick_questions(view, limit)
+        return qs.group(self.engine.pick_questions(view, 99))[:limit]
+
     def _reason_questions(self, at: str) -> list[dict]:
         view = self.store.view(at)
-        items = self.engine.pick_questions(view, MAX_REASON)[:MAX_REASON]
+        items = self.reason_items(view, MAX_REASON)[:MAX_REASON]
         return gates.clean_questions(items, self.brain.question_options(view, items)) if items else []
 
     def _spare_question(self, at: str) -> list[dict]:
@@ -124,7 +145,7 @@ class CoachService:
         if len(reasons) < MAX_REASON or not any(a["choices"] == [UNKNOWN] for _, a in reasons):
             return []
         asked = {q["target"] for q, _ in reasons}
-        items = [i for i in self.engine.pick_questions(view, MAX_REASON + 1) if i["target"] not in asked][:1]
+        items = [i for i in self.reason_items(view, MAX_REASON + 1) if i["target"] not in asked][:1]
         return gates.clean_questions(items, self.brain.question_options(view, items)) if items else []
 
     def _confirm_statements(self, at: str) -> list[dict]:
@@ -149,6 +170,8 @@ class CoachService:
             raise FlowError(f"묻지 않은 질문이다: {question_id}")
         if not choices and not text:
             raise FlowError("답이 비었다")
+        if UNKNOWN in choices and len(choices) > 1:
+            raise FlowError(f"'{UNKNOWN}'는 다른 보기와 함께 고를 수 없다")
         if (odd := [c for c in choices if c not in (*q["options"], UNKNOWN)]):
             raise FlowError(f"보기에 없는 답: {', '.join(odd)}")
         if len(choices) > 1 and not q["multi"]:
@@ -214,6 +237,15 @@ class CoachService:
             raise FlowError(f"모르는 제안이다: {proposal_id}")
         if decision not in DECISIONS:
             raise FlowError(f"{', '.join(DECISIONS)} 중 하나여야 한다")
+        if decision == "수락":
+            view = self.store.view(at)
+            mine = [x for x in view.reactions if x["proposal_id"] == proposal_id]
+            if mine and mine[-1]["decision"] == "수락":
+                return mine[-1]                                            # 이미 수락했다. 다시 눌러 기준일을 새로 잡지 못하게 한다
+            if any(x["decision"] == "수락" for x in mine):                 # 수락했다가 바꾼 제안: 수락을 그대로 뒀다면 지켰을지 본다
+                kept = dataclasses.replace(view, reactions=tuple(x for x in view.reactions if x["proposal_id"] != proposal_id or x["decision"] == "수락"))
+                if any(f["proposal_id"] == proposal_id and f["state"] == "안 지킴" for f in self.engine.follow_ups(kept)):
+                    raise FlowError("지키지 못한 제안은 다시 수락할 수 없다")
         r: Reaction = {"proposal_id": proposal_id, "decision": decision, "reacted_at": at}
         self.store.add_reaction(r)
         return r
@@ -244,6 +276,7 @@ class CoachService:
         # 1~2. 그 시점까지로 고정하고, 지난 피드백 뒤에 쓴 코멘트에 이유를 붙인다
         view = self.store.view(at)
         new = self.store.comments(at, after=reports[-1]["feedback_at"] if reports else None)
+        new = list({c["tx_id"]: c for c in new}.values())          # 같은 거래를 고쳐 썼으면 마지막 글만 읽는다 (낡은 글은 판단구간에 보이지 않는다)
         labels = self._label(view, new)
         view = dataclasses.replace(view, labels={**view.labels, **{x["comment_id"]: x for x in labels}})
         # 3~4. 계산: 집계, 장부 상태, 예상. 이번 주 코멘트에서 나온 맥락은 맨 끝에 저장하므로 view 에는 지난주까지만 있다
@@ -392,7 +425,7 @@ class CoachService:
 
     def _goal_proposal(self, d: Draft, board: Board) -> dict | None:
         """온보딩 목표안에 필요 월 저축액과 부족분을 계산해 붙인다. 금액과 시점은 유저가 말한 것에서 판단 구간이 고른다."""
-        if board.kind != "onboarding" or d.goal_proposal is None:
+        if board.kind != "onboarding" or d.goal_proposal is None or not (self.ask_goal or self.goal_hint):
             return None
         g = {"name": str(d.goal_proposal["name"]), "amount": int(d.goal_proposal["amount"]), "deadline": str(d.goal_proposal["deadline"])[:10]}
         return {**g, "plan": self.engine.goal_plan(board.view, g["amount"], g["deadline"])}

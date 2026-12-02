@@ -128,7 +128,8 @@ def _own_numbers(d: Draft) -> str:
 
 # ---------------------------------------------------------------- 지키고 싶은 지출·쿨다운
 def protected_text(view: View) -> str:
-    return " ".join(a["text"] for q, a in view.answers if q["kind"] == "fixed" and "지키고" in q["target"])
+    return " ".join(w for q, a in view.answers if q["kind"] == "fixed" and "지키고" in q["target"]
+                    for w in (*(c for c in a["choices"] if c != "모르겠어요"), a["text"]))        # 고른 보기도 글로 쓴 말과 같이 읽는다
 
 
 def is_protected(target: str, text: str) -> bool:
