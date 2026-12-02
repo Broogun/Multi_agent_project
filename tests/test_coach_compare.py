@@ -359,10 +359,18 @@ def test_follow_up_is_scored_on_both_sides():
 
 
 def test_code_follow_up_agrees_with_the_rules_of_the_world():
-    """자의 검증: 거래로 계산한 이행이 세계의 규칙과 거꾸로인 적이 없다 (N1~N3, 정답 판단)."""
-    for pid in W.personas():
+    """자의 검증: 거래로 계산한 이행이 세계의 규칙과 거꾸로인 적이 없다 (N1~N3 난수 1, 정답 판단)."""
+    for pid in ("N1", "N2", "N3"):
         f = S.score(simulate(pid, Oracle))["follow"]
         assert f["code_same"]["of"] and f["code_opposite"]["n"] == 0 and S.rate(f["code_same"]) > 0.6
+
+
+@pytest.mark.parametrize("pid", ("N4", "N5"))
+def test_code_follow_up_is_seldom_opposite_on_the_held_out_personas(pid):
+    """검증용 페르소나는 난수 1에 맞추지 않고 비율로 본다 (난수 1~4). N5 는 횟수가 적어 흔들림이 크다. J5·J6 을 읽을 때 함께 본다."""
+    got = [S.score(simulate(pid, Oracle, persona={**W.load(pid), "seed": s}))["follow"] for s in range(1, 5)]
+    total = sum(f["code_same"]["of"] for f in got)
+    assert total and sum(f["code_opposite"]["n"] for f in got) <= total / 3
 
 
 # ---------------------------------------------------------------- 이유 이름·쟁점

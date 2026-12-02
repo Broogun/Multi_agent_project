@@ -529,7 +529,7 @@ def test_score_tracks_skip_flipped_and_wall_seconds():
 
 
 # ---------------------------------------------------------------- 10. N1~N3 전 페르소나 완주 (일반화)
-@pytest.mark.parametrize("pid", ("N1", "N2", "N3"))
+@pytest.mark.parametrize("pid", ("N1", "N2", "N3", "N4", "N5"))
 def test_dynamic_brain_completes_all_personas_cleanly(pid):
     run = simulate(pid, lambda w: DynamicBrain(stub.stub_llm(), RuleEngine()))
     s = score(run)
