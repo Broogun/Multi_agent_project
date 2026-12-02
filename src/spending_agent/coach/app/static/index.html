@@ -102,7 +102,7 @@ details{font-size:12px;color:var(--sub)}details>summary{cursor:pointer;min-heigh
 .say{margin-top:6px;background:var(--tint2);border-radius:6px 14px 14px 14px;padding:8px 12px;font-size:13px}
 .day{font-size:12px;font-weight:700;color:var(--sub);padding:6px 4px 0}
 .cm{display:flex;gap:8px;margin-top:6px}.cm input{flex:1;min-width:0;height:44px;border:1px solid var(--line);border-radius:12px;padding:0 12px;font-size:14px;outline:none}
-.cm input:focus{border-color:var(--brand)}.cm button{flex:none;height:44px;border:0;border-radius:12px;background:var(--brand);color:#fff;font-weight:700;padding:0 14px;cursor:pointer}
+.cm input:focus{border-color:var(--brand)}.cm button:disabled{background:#E4E1EA;color:var(--mute);cursor:default}.cm button{flex:none;height:44px;border:0;border-radius:12px;background:var(--brand);color:#fff;font-weight:700;padding:0 14px;cursor:pointer}
 .warn{border:1.5px solid #FED7AA}.ic{width:32px;height:32px;border-radius:10px;background:var(--warn-bg);display:grid;place-items:center;flex:none}
 nav.tabs{height:78px;border-top:1px solid var(--line2);background:#fff;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:8px 8px 18px;flex:none}
 nav.tabs button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:0;background:none;cursor:pointer;color:var(--mute);font-size:11px;font-weight:500}
@@ -251,8 +251,9 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
   let rep = { latest: null, key: null, full: false, all: false, issue: null };
   const POKES = ["거래마다 왜 썼는지\n한 줄만 남겨 줘!", "새 거래는\n기록 탭에서 볼 수 있어.", "일요일마다\n주간 점검이 와.", "제안은 수락·보류·거절 중에\n네가 골라."];
 
+  // 돌려주는 값: 요청이 끝나고 오류가 없으면 true. 이미 다른 요청 중이라 무시했거나 오류가 오면 false (호출한 쪽이 성공으로 착각하지 않게)
   async function call(path, body) {
-    if (busy) return; busy = true;
+    if (busy) return false; busy = true;
     try {
       const r = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const j = await r.json().catch(() => ({}));
@@ -263,8 +264,9 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
       if (j && j.error && S) S.error = j.error;
     } catch (e) { S = Object.assign(S || {}, { error: "서버와 연결이 끊겼어요. 서버가 켜져 있는지 확인해 주세요." }); }
     busy = false; render();
+    return !(S && S.error);
   }
-  const post = (p, b) => call(p, b || {});
+  const post =(p, b) => call(p, b || {});
   const val = (id) => (document.getElementById(id) || {}).value || "";
   // 달력은 min 으로 막는다. 직접 타자로 지난 날짜를 넣은 경우는 보내기 전에 여기서 막는다
   const dateOk = (id) => { const el = document.getElementById(id); el.setCustomValidity(""); if (el.value && el.value >= el.min) return true; el.setCustomValidity("오늘 이후 날짜를 골라 주세요."); el.reportValidity(); el.oninput = () => el.setCustomValidity(""); return false; };
@@ -764,7 +766,7 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
     let armed = false;
     erase.onclick = () => {
       if (!armed) { armed = true; erase.textContent = "정말 지울까요? 한 번 더 누르세요"; erase.style.background = "var(--warn-bg)"; erase.style.color = "var(--warn-fg)"; return; }
-      picked = {}; answered = {}; rep.latest = null; nAns = 0; started = false; inSettings = false; opened = new Set(); tab = "홈"; post("/api/reset", { confirm: true });
+      resetLocal(); post("/api/reset", { confirm: true });
     };
     bindNav();
   }
@@ -849,7 +851,15 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
   const askFor = (r) => (/편의점|생필품|쇼핑|선물|가구|온라인/.test(r.소분류 || r.대분류 || "") ? "뭘 샀나요?" : "왜 썼나요?");
   let opened = new Set();
   const editing = new Set();      // 저장한 코멘트를 고치는 중인 거래 ID
+  const cdraft = {};              // 거래 ID → 입력칸에 쓰던 글. 저장이 성공할 때까지 남겨서, 실패하거나 화면이 다시 그려져도 글이 사라지지 않게 한다
   let focusC = null;
+  // 화면이 들고 있는 값을 모두 처음으로 되돌린다 (연결 해제·처음부터 다시). 한 곳에서만 하므로 빠뜨리는 값이 없다
+  function resetLocal() {
+    picked = {}; answered = {}; opened = new Set(); rep = { latest: null, key: null, full: false, all: false, issue: null };
+    Object.keys(drafts).forEach((k) => delete drafts[k]); Object.keys(cdraft).forEach((k) => delete cdraft[k]); editing.clear();
+    nAns = 0; started = false; poke = 0; review = null; inSettings = false; tab = "홈"; lastPct = 0; focusC = null;
+    clearInterval(codeTimer); clearTimeout(suggestTimer); clearTimeout(loadTimer);
+  }
   function records() {
     // 오늘은 펼치고, 지난 것은 이번 달 안에서 접어 둔다: 코멘트 안 단 지출 · 단 지출 · 수입과 이체
     const all = (S.rows || []).map((r, i) => [r, i]);
@@ -858,7 +868,7 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
         <div class="m"><div class="n">${E(r.내용)}</div><div class="sub">${E(r.시간)} · ${E(r.소분류 || r.대분류)}</div></div>
         <div class="a ${r.금액 > 0 ? "in" : ""}">${r.금액 > 0 ? "+" : ""}${num(r.금액)}</div>
         ${r.comment && !editing.has(r.거래ID) ? `<div class="say2"><div class="say">${E(r.comment)}</div><button class="ed" data-e="${i}" aria-label="${E(r.내용)} 코멘트 수정"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19z"></path></svg>수정</button></div>`
-          : r.타입 === "지출" ? `<div class="cm"><input type="text" maxlength="100" id="c${i}" aria-label="코멘트" value="${E(r.comment || "")}" placeholder="${askFor(r)}"><button data-i="${i}">저장</button></div>${r.comment ? `<div class="cx"><button data-x="${i}">취소</button></div>` : ""}` : ""}</div>`;
+          : r.타입 === "지출" ? `<div class="cm"><input type="text" maxlength="100" id="c${i}" aria-label="코멘트" value="${E(cdraft[r.거래ID] ?? r.comment ?? "")}" placeholder="${askFor(r)}"><button data-i="${i}">저장</button></div>${r.comment ? `<div class="cx"><button data-x="${i}">취소</button></div>` : ""}` : ""}</div>`;
     const byDay = (list) => [...new Set(list.map(([r]) => r.날짜))].map((d) => `<div class="day" style="padding:6px 0 0">${E(koDayW(d))}</div>${list.filter(([r]) => r.날짜 === d).map(tx).join("")}`).join("");
     const fold = (key, label, list, tone) => (list.length ? `<details class="fold" data-fold="${key}" ${opened.has(key) ? "open" : ""}><summary><span>${label}</span><span class="pill ${tone}">${list.length}건</span></summary>${byDay(list)}</details>` : "");
     scr.className = "scr";
@@ -871,14 +881,15 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
       ${fold("etc", "지난 수입·이체", past.filter(([r]) => r.타입 !== "지출"), "")}</main>` + nav();
     scr.querySelectorAll("details[data-fold]").forEach((d) => d.ontoggle = () => { d.open ? opened.add(d.dataset.fold) : opened.delete(d.dataset.fold); });
     const keep = (fn) => async () => { const m = scr.querySelector("main"), y = m ? m.scrollTop : 0; await fn(); const n = scr.querySelector("main"); if (n) n.scrollTop = y; };
+    scr.querySelectorAll(".cm input").forEach((el) => el.oninput = () => { cdraft[S.rows[+el.id.slice(1)].거래ID] = el.value; });
     scr.querySelectorAll("button[data-i]").forEach((b) => b.onclick = keep(async () => {
       const r = S.rows[+b.dataset.i], text = val("c" + b.dataset.i);
-      if (editing.has(r.거래ID) && text.trim() === r.comment) { editing.delete(r.거래ID); return records(); }      // 그대로면 보내지 않는다
-      await post("/api/comment", { tx_id: r.거래ID, text });
-      if (!S.error) { editing.delete(r.거래ID); records(); }
+      cdraft[r.거래ID] = text;                                   // 저장이 성공하기 전에는 글을 지우지 않는다
+      if (editing.has(r.거래ID) && text.trim() === r.comment) { delete cdraft[r.거래ID]; editing.delete(r.거래ID); return records(); }      // 그대로면 보내지 않는다
+      if (await post("/api/comment", { tx_id: r.거래ID, text })) { delete cdraft[r.거래ID]; editing.delete(r.거래ID); records(); }
     }));
     scr.querySelectorAll("button[data-e]").forEach((b) => b.onclick = keep(async () => { const id = S.rows[+b.dataset.e].거래ID; editing.add(id); focusC = "c" + b.dataset.e; records(); }));
-    scr.querySelectorAll("button[data-x]").forEach((b) => b.onclick = keep(async () => { editing.delete(S.rows[+b.dataset.x].거래ID); S.error = ""; records(); }));
+    scr.querySelectorAll("button[data-x]").forEach((b) => b.onclick = keep(async () => { const id = S.rows[+b.dataset.x].거래ID; delete cdraft[id]; editing.delete(id); S.error = ""; records(); }));
     if (focusC) { const el = document.getElementById(focusC); focusC = null; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }
   }
   // 목표 이름에 맞는 도착점 그림. 위에서부터 먼저 맞는 것을 쓰고, 모르면 깃발
@@ -970,16 +981,18 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
     const rest = r.tone.why.filter((w) => !(broken.length && / 제안을 안 지킴$/.test(w))).map((w) => String(w).replace(/ 나빠짐$/, " 지출이 늘었어요"));
     return [...broken, ...rest];
   }
+  // 실제 LLM 이 아니면 피드백 글은 판단기가 자리만 채운 문구("확인용")라 사용자 화면에서는 보이지 않는다 (?dev=1 에서는 보인다)
+  const showMsg = () => DEV || !!(S.mode && S.mode.real);
   function opening(r) {
     return `${DEV && S.mode && !S.mode.real ? `<div style="font-size:12px;color:#EDE9FE">${E(S.mode.note)}</div>` : ""}
       ${DEV && r.safe ? '<div style="font-size:13px;color:#EDE9FE">검증을 통과하지 못해 안전 문구로 대신해요.</div>' : ""}
-      <div id="msg" class="${rep.full ? "" : "clamp"}" style="font-size:16px;font-weight:700;line-height:1.55">${msg(r.message)}</div>
-      <button class="more" id="more" aria-expanded="${rep.full}">${rep.full ? "접기" : "더 보기"}</button>
+      ${showMsg() ? `<div id="msg" class="${rep.full ? "" : "clamp"}" style="font-size:16px;font-weight:700;line-height:1.55">${msg(r.message)}</div>
+      <button class="more" id="more" aria-expanded="${rep.full}">${rep.full ? "접기" : "더 보기"}</button>` : ""}
       ${toneWhy(r.tone)}
       ${r.tone && r.tone.why && r.tone.why.length ? `<details class="why"><summary>왜 이렇게 말하나요?</summary><div class="calc">${E(whyLines(r).join("\n"))}</div></details>` : ""}`;
   }
   const questions = (r) => openQuestions(r).map((q) => `<section class="card"><div class="lab">모아의 질문</div><div style="font-size:16px;font-weight:700;line-height:1.5">${E(q.text)}</div>
-    <div class="cm"><input type="text" id="q${q.question_id}" maxlength="200" aria-label="답"><button data-q="${E(q.question_id)}">답하기</button></div></section>`).join("");
+    <div class="cm"><input type="text" id="q${q.question_id}" maxlength="200" aria-label="답"><button data-q="${E(q.question_id)}" disabled>답하기</button></div></section>`).join("");
   function promises(r, heading) {
     const fu = r.follow_ups || [];
     if (!fu.length) return "";
@@ -1046,7 +1059,7 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
     const next = todo ? title("다음 달에 해 볼 것") + todo
       : missedOne ? `<section class="card"><div style="font-size:16px;font-weight:700">다음 달엔 이것 하나만</div><div class="split"><b>${E(missedOne.target)} ${E(missedOne.action)} 마무리하기</b>${plan && plan.monthly > 0 ? `<span class="sub" style="white-space:nowrap">월 ${won(plan.monthly)}</span>` : ""}</div></section>` : "";
     return `<section class="hero month"><div class="split pad" style="font-size:13px"><span>${E(koDay(day(r)))}</span>${toneChip(r.tone)}</div>${score}</section>
-      <section class="hero">${opening(r)}</section>
+      ${opening(r).trim() ? `<section class="hero">${opening(r)}</section>` : ""}
       ${understood(r)}${step}${trend(r)}${promises(r, "이번 달 약속")}${next}${questions(r)}`;
   }
   const reportName = (r) => (r.kind === "monthly" ? `${+r.feedback_at.slice(5, 7)}월 돌아보기` : `${+r.feedback_at.slice(5, 7)}월 ${Math.ceil(+r.feedback_at.slice(8, 10) / 7)}주 점검`);
@@ -1084,7 +1097,11 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
       const o = scr.querySelector("#all details.row1[open]"); if (o) o.scrollIntoView({ block: "nearest" });
     });
     scr.querySelectorAll("button[data-d]").forEach((b) => b.onclick = () => post("/api/react", { proposal_id: b.dataset.p, decision: b.dataset.d }));
-    scr.querySelectorAll("button[data-q]").forEach((b) => b.onclick = () => { answered[b.dataset.q] = true; post("/api/answer", { question_id: b.dataset.q, choices: [], text: val("q" + b.dataset.q) }); });
+    scr.querySelectorAll("button[data-q]").forEach((b) => {
+      const id = b.dataset.q, input = document.getElementById("q" + id);
+      input.oninput = () => { b.disabled = !input.value.trim(); };       // 빈 답은 보내지 않는다
+      b.onclick = async () => { if (await post("/api/answer", { question_id: id, choices: [], text: input.value })) { answered[id] = true; render(); } };      // 서버가 받은 뒤에만 '답했음'으로 둔다
+    });
   }
 
   // ------------------------------------------------------------------ 그리기
@@ -1104,7 +1121,7 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
     let armed = false;
     rs.onclick = () => {
       if (!armed) { armed = true; rs.textContent = "한 번 더 누르면 처음부터"; rs.className = "warn"; return; }
-      picked = {}; answered = {}; rep.latest = null; nAns = 0; started = false; tab = "홈"; post("/api/reset", { confirm: true });
+      resetLocal(); post("/api/reset", { confirm: true });
     };
   }
   function render() {
