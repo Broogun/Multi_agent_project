@@ -635,10 +635,9 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
   // 홈의 모아 말: 상황에 맞는 말과 평소 말을 번갈아 보인다. LLM 을 쓰지 않고, 숫자는 서버가 계산해 준 값만 넣는다
   function homeLines(g, h) {
     const now = [], f = h.forecast;
-    if (beforeStart()) now.push(`내일부터 같이 시작하자!\n잘 부탁해.`);
     if (isFresh()) now.push(`오늘 ${subject(KIND[latestReport().kind])} 도착했어!\n리포트 탭에서 봐.`);
     if (h.pending) now.push(`답을 기다리는 제안이 ${h.pending}개 있어.\n리포트에서 골라 줘!`);
-    const spent = (S.rows || []).filter((r) => !beforeStart() && r.날짜 === S.today && r.타입 === "지출" && !r.comment).length;
+    const spent = (S.rows || []).filter((r) => r.날짜 === S.today && r.타입 === "지출" && !r.comment).length;
     if (spent) now.push(`오늘 쓴 돈 ${spent}건,\n왜 썼는지 남겨 줄래?`);
     if (g) {
       const p = pct(g, savedNow(g));
@@ -654,7 +653,6 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
     }
     return out;
   }
-  const beforeStart = () => S.start && S.today < S.start;
   const GEAR = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM19.4 13.500l1.6 1.2-2 3.500-1.900-.8-1.900 1.100-.3 2h-4l-.3-2-1.900-1.100-1.900.8-2-3.500 1.600-1.200v-2.200L3.400 10.100l2-3.500 1.900.8 1.900-1.100.3-2h4l.3 2 1.900 1.100 1.9-.8 2 3.500-1.6 1.200z"></path></svg>';
   let inSettings = false;
   function settings() {
@@ -698,7 +696,7 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
     const lines = homeLines(g, h), say = lines[poke % lines.length];
     const plans = h.plans || [];
     scr.className = "scr";
-    const head = beforeStart() ? ["곧 시작해요", `내일 ${koDay(S.start)}부터`] : ["안녕하세요,", "오늘 " + koDay(S.today)], old = leftovers();
+    const head = ["안녕하세요,", "오늘 " + koDay(S.today)], old = leftovers();
     scr.innerHTML = `<header class="hd"><div><div class="s">${E(head[0])}</div><h1>${E(head[1])}</h1></div><button class="gear" id="gear" aria-label="설정">${GEAR}</button></header><main class="mn">${err()}
       ${old ? `<button class="past" id="old"><b>지난 제안 ${old.n}개가 남았어요</b><span class="pill v">보기</span></button>` : ""}
       <section class="moabox"><button id="moa" aria-label="모아 캐릭터, 눌러서 한마디 듣기">${MOA(96)}</button><div class="bubble say-home"><span>${E(say)}</span><small>모아를 눌러 보세요</small></div></section>
