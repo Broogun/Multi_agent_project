@@ -28,7 +28,7 @@ D0 = "2026-12-01T00:00:00"
 SUN, SUN2, MONTH = dt.date(2026, 12, 6), dt.date(2026, 12, 13), dt.date(2026, 12, 31)
 GOAL = {"name": "여행", "amount": 1_000_000, "deadline": "2027-04-30", "current_saved": 0}
 SECRET = "비밀하소연"                         # 유저의 원문에만 들어 있는 말. 판단에게 보이면 안 된다
-PERSONAS = ("N1", "N2", "N3")
+PERSONAS = ("N1", "N2", "N3", "N4", "N5")
 
 
 def row(tid, day, use="배달", name="한끼배달", amount=-20_000, time="19:00"):

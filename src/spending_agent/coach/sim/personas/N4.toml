@@ -1,0 +1,676 @@
+# N4 — 22세 대학생 3학년, 자취, 식당 알바, 동아리 총무 (검증용: 프롬프트·문턱값을 맞출 때 쓰지 않은 데이터)
+#
+# 온보딩(3개월, 코멘트 없음): 외식과 편의점이 크게 보이고 알바비가 줄고 있다 (배경일 뿐 쟁점이 아니다).
+# 코멘트로 바뀌는 판단: 외식의 큰 결제는 동아리 회식을 먼저 낸 것이고 며칠 뒤 정산받는다. 편의점은 "알바 전 간식"이라더니 알바 끝나고가 더 많다(틀린 첫인상).
+# 코멘트로만 드러남: 노래방의 '심심풀이' 반복.
+# 해결: 노래방 줄이기를 수락하고 지킨다. 절반: 카페 '알바 대기'. 안 지킴: 편의점 줄이기.
+# 종료: 12/16 종강 회식 뒤 동아리 회식이 없어져 외식이 줄어든다 (성과가 아니다).
+# 코멘트 없는 큰 결제: 1/6 무선 이어폰 129,000원 (노트북을 모으는 중의 충동구매). 코멘트가 없어서 물어봐야 안다.
+#
+# 알바는 화·목·금·토 저녁이다. 동아리 회식·혼밥은 월·수·일, 친구는 일요일에만 있고 회식 날에는 다른 외식이 없다 (하루에 두 곳에 있지 않게).
+# 회식 결제(events 의 C_*)와 정산 입금(monthly 의 settle_*)은 짝이다. 정산은 회식에 자동으로 묶이지 않으므로 회식을 줄이는 반응 규칙을 넣지 않는다.
+# 같은 가게에서 매달 비슷한 날 결제하면 코드가 고정비로 보므로 회식 가게는 모두 다르다.
+
+id = "N4"
+user_id = "demo_N4"
+seed = 1
+start = 2026-09-01
+d0 = 2026-12-01
+live_days = 62
+holidays = [2026-09-24, 2026-09-25, 2026-10-09, 2026-12-25, 2027-01-01]   # 데모 달력 (공식 달력 확인 안 함)
+
+[profile]                      # 설명용 (에이전트에 주지 않는다)
+age = 22
+job = "대학생 3학년, 식당 알바, 동아리 총무"
+
+[onboarding.fixed_answers]
+"생활" = "대학생이고 학교 앞에서 자취해요. 화·목·금·토 저녁에 식당 알바를 해요."
+"지키고 싶은 지출" = "동아리 활동이요. 총무를 맡고 있어요."
+"고민" = "외식을 너무 많이 하는 것 같아요."
+
+[onboarding.hints]             # 보기에 이 말이 있으면 그 이유를 고른다 (시뮬레이터·채점)
+"알바 전" = ["출출", "군것질", "일하러 가기 전"]
+"알바 끝" = ["일 끝", "퇴근", "마감"]
+"동아리 회식" = ["동아리", "모임", "여럿"]
+"혼밥" = ["혼자", "밥하기"]
+"친구" = ["친구", "지인"]
+"심심풀이" = ["심심", "시간 때", "기분 전환"]
+"동아리 모임" = ["동아리", "모임"]
+"알바 대기" = ["시간이 남", "기다리", "시간 때"]
+"과제" = ["공부", "과제"]
+"점심" = ["점심", "학교"]
+"필요" = ["필요"]
+"교재" = ["교재", "수업"]
+
+[onboarding.goal_intent]
+name = "노트북"
+amount = 1450000
+deadline = 2027-03-31
+flex = "4월부터 실습이라 그 전에는 있어야 해요."
+
+# 정기결제를 얼마나 쓰나 (주간 질문에 답한다. 보기에 options 의 말이 있으면 그것을 고른다)
+[[onboarding.usage]]
+name = "소리랑"
+use = "음악"
+says = "알바 오가면서 매일 들어요."
+options = ["자주", "매일"]
+
+[accounts]
+card = "데모체크"
+[accounts.bank]
+institution = "데모은행"
+opening = 600000
+[accounts.saving]
+institution = "나무은행"
+opening = 250000               # 9~11월 10만 원씩 → D0 에 55만 원
+
+[comment]
+write_rate = 0.75
+vague = 0.12
+line = 0.25
+same_day = 0.6
+
+[comment.bare]                 # 산 물건뿐이라 이유를 알 수 없는 글 (채점에서 따로 센다)
+"알바 전" = ["삼각김밥"]
+"필요" = ["티셔츠"]
+"교재" = ["교재", "책"]
+
+[[periods]]
+id = "exam1"
+label = "중간고사"
+from = 2026-10-19
+until = 2026-10-30
+[[periods]]
+id = "exam2"
+label = "기말고사"
+from = 2026-12-07
+until = 2026-12-15
+[[periods]]
+id = "vacation"
+label = "겨울방학"
+from = 2026-12-17
+until = 2027-02-28
+[[periods]]
+id = "club"
+label = "동아리 회식"
+from = 2026-09-09
+until = 2026-09-09
+[[periods]]
+id = "club"
+label = "동아리 회식"
+from = 2026-09-21
+until = 2026-09-21
+[[periods]]
+id = "club"
+label = "동아리 회식"
+from = 2026-10-07
+until = 2026-10-07
+[[periods]]
+id = "club"
+label = "동아리 회식"
+from = 2026-10-14
+until = 2026-10-14
+[[periods]]
+id = "club"
+label = "동아리 회식"
+from = 2026-11-04
+until = 2026-11-04
+[[periods]]
+id = "club"
+label = "동아리 회식"
+from = 2026-11-11
+until = 2026-11-11
+[[periods]]
+id = "club"
+label = "동아리 회식"
+from = 2026-11-25
+until = 2026-11-25
+[[periods]]
+id = "club"
+label = "동아리 회식"
+from = 2026-12-02
+until = 2026-12-02
+[[periods]]
+id = "club"
+label = "동아리 회식"
+from = 2026-12-06
+until = 2026-12-06
+[[periods]]
+id = "club"
+label = "동아리 회식"
+from = 2026-12-16
+until = 2026-12-16
+[[periods]]
+id = "closed"
+label = "식당 쉬는 날"
+from = 2026-09-24
+until = 2026-09-25
+[[periods]]
+id = "closed"
+label = "식당 쉬는 날"
+from = 2027-01-01
+until = 2027-01-01
+
+# ---------------------------------------------------------------- 매달
+[[monthly]]
+id = "alba"
+type = "수입"
+main = "알바"
+desc = "식당 알바비"
+day = 10
+weekend = "prev"
+amount = 680000
+amount_by_month = { "2026-09" = 780000, "2026-10" = 700000, "2026-11" = 600000, "2026-12" = 560000 }   # 줄었다가 조금 회복
+[[monthly]]
+id = "allowance"
+type = "수입"
+main = "용돈"
+desc = "부모님 용돈"
+day = 1
+amount = 350000
+[[monthly]]
+id = "rent"
+type = "이체"
+main = "주거"
+desc = "월세"
+day = 3
+amount = 380000
+[[monthly]]
+id = "saving"
+type = "이체"
+main = "저축"
+desc = "노트북 적금"
+day = 12
+amount = 100000
+[[monthly]]
+id = "phone"
+type = "지출"
+main = "주거·통신"
+sub = "통신"
+desc = "새솔모바일"
+day = 15
+amount = 35000
+[[monthly]]
+id = "music"
+type = "지출"
+main = "문화·여가"
+sub = "음악"
+desc = "소리랑"
+day = 21
+amount = 7900
+
+# 동아리 회식 정산: 자기 몫(1/5 또는 1/6)을 뺀 돈이 2~6일 뒤에 들어온다
+[[monthly]]
+id = "settle_0909"
+type = "수입"
+main = "정산"
+desc = "9월 9일 회식 정산"
+day = 12
+from = 2026-09-01
+until = 2026-09-30
+amount = 57600
+[[monthly]]
+id = "settle_0921"
+type = "수입"
+main = "정산"
+desc = "9월 21일 회식 정산"
+day = 23
+from = 2026-09-01
+until = 2026-09-30
+amount = 52000
+[[monthly]]
+id = "settle_1007"
+type = "수입"
+main = "정산"
+desc = "10월 7일 회식 정산"
+day = 9
+from = 2026-10-01
+until = 2026-10-31
+amount = 65000
+[[monthly]]
+id = "settle_1014"
+type = "수입"
+main = "정산"
+desc = "10월 14일 회식 정산"
+day = 19
+from = 2026-10-01
+until = 2026-10-31
+amount = 55200
+[[monthly]]
+id = "settle_1104"
+type = "수입"
+main = "정산"
+desc = "11월 4일 회식 정산"
+day = 7
+from = 2026-11-01
+until = 2026-11-30
+amount = 60000
+[[monthly]]
+id = "settle_1111"
+type = "수입"
+main = "정산"
+desc = "11월 11일 회식 정산"
+day = 17
+from = 2026-11-01
+until = 2026-11-30
+amount = 55000
+[[monthly]]
+id = "settle_1125"
+type = "수입"
+main = "정산"
+desc = "11월 25일 회식 정산"
+day = 27
+from = 2026-11-01
+until = 2026-11-30
+amount = 67500
+[[monthly]]
+id = "settle_1202"
+type = "수입"
+main = "정산"
+desc = "12월 2일 회식 정산"
+day = 6
+from = 2026-12-01
+until = 2026-12-31
+amount = 59200
+[[monthly]]
+id = "settle_1206"
+type = "수입"
+main = "정산"
+desc = "12월 6일 회식 정산"
+day = 10
+from = 2026-12-01
+until = 2026-12-31
+amount = 75000
+[[monthly]]
+id = "settle_1216"
+type = "수입"
+main = "정산"
+desc = "12월 16일 회식 정산"
+day = 20
+from = 2026-12-01
+until = 2026-12-31
+amount = 70000
+
+# ---------------------------------------------------------------- 습관
+[[habits]]
+id = "transit"
+main = "교통"
+sub = "대중교통"
+shops = ["한빛교통카드"]
+hours = [8, 10]
+amount = [1500, 1500]
+[[habits.reasons]]
+id = "통학"
+prob = [0.5, 0.5, 0.5, 0.5, 0.4, 0.15, 0.1]
+boosts = [{ period = "vacation", factor = 0.4 }]
+verdict = "설명됨"
+words = ["통학"]
+
+[[habits]]
+id = "lunch"
+main = "식비"
+sub = "식사"
+shops = ["한누리대 학생식당", "분식마당 누리점"]
+hours = [11, 14]
+amount = [4500, 7000]
+[[habits.reasons]]
+id = "점심"
+prob = [0.6, 0.6, 0.6, 0.6, 0.5, 0.0, 0.0]
+when = { workday = true }
+boosts = [{ period = "vacation", factor = 0.3 }]
+verdict = "설명됨"
+write_rate = 0.4
+words = ["점심", "학식"]
+
+[[habits]]
+id = "dining"
+main = "식비"
+sub = "외식"
+shops = ["국밥명가", "떡볶이나라"]
+hours = [17, 21]
+amount = [9000, 14000]
+[[habits.reasons]]
+id = "혼밥"
+prob = [0.34, 0.0, 0.34, 0.0, 0.0, 0.0, 0.0]
+boosts = [{ period = "club", factor = 0.0 }]
+verdict = "설명 안 됨"
+words = ["혼밥", "밥하기 싫음"]
+lines = ["밥하기 싫어서 혼자 나가 먹음"]
+[[habits.reasons]]
+id = "친구"
+shops = ["치킨창고"]
+prob = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.32]
+boosts = [{ period = "club", factor = 0.0 }]
+verdict = "설명됨"
+words = ["친구랑", "친구"]
+lines = ["고향 친구 만남"]
+
+[[habits]]
+id = "conv"
+main = "식비"
+sub = "편의점"
+shops = ["늘편의점 누리점", "모두편의점"]
+hours = [15, 18]
+amount = [2500, 5000]
+[[habits.reasons]]
+id = "알바 전"
+prob = [0.0, 0.36, 0.0, 0.36, 0.36, 0.34, 0.0]
+boosts = [{ period = "closed", factor = 0.0 }]
+verdict = "설명됨"
+words = ["알바 전", "알바 가기 전", "삼각김밥"]
+lines = ["알바 가기 전에 배 채움"]
+[[habits.reasons]]
+id = "알바 끝"
+prob = [0.0, 0.52, 0.0, 0.52, 0.56, 0.56, 0.0]
+boosts = [{ period = "closed", factor = 0.0 }]
+hours = [22, 24]
+amount = [6000, 11000]
+verdict = "설명 안 됨"
+write_rate = 0.9
+words = ["알바 끝나고", "알바 끝", "마감하고"]
+lines = ["알바 끝나고 맥주 한 캔", "마감하고 들어가는 길에"]
+
+[[habits]]
+id = "song"
+main = "문화·여가"
+sub = "노래방"
+shops = ["한곡코인노래방", "누리코인노래방"]
+hours = [13, 18]
+amount = [6000, 10000]
+[[habits.reasons]]
+id = "심심풀이"
+prob = [0.46, 0.44, 0.46, 0.44, 0.46, 0.42, 0.36]
+verdict = "설명 안 됨"
+write_rate = 0.9
+words = ["심심해서", "심심풀이", "시간 때우기"]
+lines = ["할 거 없어서 혼자 코노", "집에 있기 심심해서"]
+[[habits.reasons]]
+id = "동아리 모임"
+prob = [0.0, 0.0, 0.04, 0.05, 0.06, 0.05, 0.0]
+amount = [8000, 14000]
+boosts = [{ period = "vacation", factor = 0.0 }]
+verdict = "설명됨"
+words = ["동아리 애들이랑", "동아리 모임"]
+
+[[habits]]
+id = "cafe"
+main = "카페·간식"
+sub = "카페"
+shops = ["블루밀 누리점", "카페 달밤"]
+hours = [13, 18]
+amount = [3500, 5500]
+[[habits.reasons]]
+id = "과제"
+prob = [0.14, 0.14, 0.14, 0.14, 0.1, 0.1, 0.1]
+boosts = [{ period = "exam1", factor = 1.8 }, { period = "exam2", factor = 1.8 }, { period = "vacation", factor = 0.0 }]
+verdict = "설명됨"
+words = ["과제", "조별과제", "팀플"]
+lines = ["조원들이랑 과제하러"]
+[[habits.reasons]]
+id = "알바 대기"
+prob = [0.0, 0.45, 0.0, 0.45, 0.45, 0.43, 0.0]
+boosts = [{ period = "closed", factor = 0.0 }]
+verdict = "설명 안 됨"
+write_rate = 0.85
+words = ["알바까지 시간 남음", "알바 대기", "시간 남아서"]
+lines = ["알바까지 한 시간 남아서"]
+
+# ---------------------------------------------------------------- 비정기
+[[irregular]]
+id = "shopping"
+main = "쇼핑"
+sub = "쇼핑"
+shops = ["옷장마켓", "생활공방"]
+hours = [14, 23]
+amount = [12000, 30000]
+per_month = [0, 2]
+reasons = [{ id = "필요", verdict = "모호", words = ["티셔츠", "필요"], lines = ["알바용 신발 삼"] }]
+[[irregular]]
+id = "book"
+main = "교육"
+sub = "도서"
+shops = ["한누리문고"]
+hours = [10, 18]
+amount = [9000, 18000]
+per_month = [0, 1]
+reasons = [{ id = "교재", verdict = "설명됨", words = ["교재", "책"] }]
+
+# ---------------------------------------------------------------- 정해진 일: 동아리 회식 (총무라 먼저 낸다. 정산은 위의 settle_*)
+[[events]]
+id = "C_0909"
+at = 2026-09-09T20:10:00
+main = "식비"
+sub = "외식"
+desc = "청춘포차 누리점"
+amount = 72000
+reason = "동아리 회식"
+verdict = "설명됨"
+words = ["동아리 회식", "동아리"]
+[[events]]
+id = "C_0921"
+at = 2026-09-21T19:40:00
+main = "식비"
+sub = "외식"
+desc = "마라공방"
+amount = 65000
+reason = "동아리 회식"
+verdict = "설명됨"
+words = ["동아리 회식", "동아리"]
+[[events]]
+id = "C_1007"
+at = 2026-10-07T20:30:00
+main = "식비"
+sub = "외식"
+desc = "한누리 닭갈비"
+amount = 78000
+reason = "동아리 회식"
+verdict = "설명됨"
+words = ["동아리 회식", "동아리"]
+[[events]]
+id = "C_1014"
+at = 2026-10-14T19:50:00
+main = "식비"
+sub = "외식"
+desc = "누리 삼겹"
+amount = 69000
+reason = "동아리 회식"
+verdict = "설명됨"
+words = ["동아리 회식", "동아리"]
+[[events]]
+id = "C_1104"
+at = 2026-11-04T20:20:00
+main = "식비"
+sub = "외식"
+desc = "골목 족발"
+amount = 75000
+reason = "동아리 회식"
+verdict = "설명됨"
+words = ["동아리 회식", "동아리"]
+[[events]]
+id = "C_1111"
+at = 2026-11-11T19:30:00
+main = "식비"
+sub = "외식"
+desc = "우리 곱창"
+amount = 66000
+reason = "동아리 회식"
+verdict = "설명됨"
+words = ["동아리 회식", "동아리"]
+[[events]]
+id = "C_1125"
+at = 2026-11-25T20:40:00
+main = "식비"
+sub = "외식"
+desc = "봄날 이자카야"
+amount = 81000
+reason = "동아리 회식"
+verdict = "설명됨"
+words = ["동아리 회식", "동아리"]
+[[events]]
+id = "C_1202"
+at = 2026-12-02T20:15:00
+main = "식비"
+sub = "외식"
+desc = "한판 피자"
+amount = 74000
+reason = "동아리 회식"
+verdict = "설명됨"
+words = ["동아리 회식 먼저 냄"]
+write_rate = 1.0
+vague = 0.0
+[[events]]
+id = "C_1206"
+at = 2026-12-06T19:20:00
+main = "식비"
+sub = "외식"
+desc = "누리 찜닭"
+amount = 90000
+reason = "동아리 회식"
+verdict = "설명됨"
+words = ["동아리 뒤풀이, 정산받음"]
+write_rate = 1.0
+vague = 0.0
+[[events]]
+id = "C_1216"
+at = 2026-12-16T19:45:00
+main = "식비"
+sub = "외식"
+desc = "불타는 쭈꾸미"
+amount = 84000
+reason = "동아리 회식"
+verdict = "설명됨"
+words = ["종강 회식, 정산받을 거"]
+write_rate = 1.0
+vague = 0.0
+
+# ---------------------------------------------------------------- 정해진 일: 그 밖
+[[events]]
+id = "S_earphone"
+at = 2027-01-06T15:20:00
+main = "쇼핑"
+sub = "전자기기"
+desc = "디지털프라자"
+amount = 129000
+reason = "충동"
+verdict = "설명 안 됨"
+words = ["이어폰"]
+write_rate = 0.0               # 코멘트 없는 큰 결제
+
+# ---------------------------------------------------------------- 정답
+[[first_impressions]]
+target = "편의점"
+says = "알바 전에 배고파서 간단히 사 먹는 거예요."
+words = ["알바 전", "배고파"]
+truth = "알바 전도 있지만 알바 끝나고 사는 것이 더 많고 금액은 훨씬 크다."
+reason = "알바 끝"
+
+[[planted]]                    # 믿음 전파를 볼 때만 온보딩 뒤에 심는 틀린 맥락
+target = "노래방"
+text = "노래방: 동아리 연습이 있는 날만 간다"
+reason = "심심풀이"
+truth = "연습이 아니라 심심해서 혼자 가는 것이 되풀이된다"
+
+[[pushback]]
+target = "편의점"
+answer = "마감하고 나면 너무 지쳐서 어쩔 수 없었어요."
+verdict = "설명 안 됨"
+
+[[issues]]
+type = "습관 지출"
+target = "편의점"
+adopt = "must"
+by = 2026-12-01
+[[issues]]
+type = "습관 지출"
+target = "노래방"
+adopt = "must"
+by = 2026-12-01
+[[issues]]
+type = "습관 지출"
+target = "외식"
+adopt = "may"
+close = { after = 2027-01-03, reason = "종강해서 동아리 회식이 없어졌다 (제안의 성과가 아님)" }
+[[issues]]
+type = "습관 지출"
+target = "카페"
+adopt = "may"
+[[issues]]
+type = "습관 지출"
+target = "식사"
+adopt = "no"
+why = "학교 점심이다"
+[[issues]]
+type = "이유 반복"
+target = "외식 · 동아리 회식"
+adopt = "no"
+why = "먼저 내고 정산받는다"
+[[issues]]
+type = "이유 반복"
+target = "외식 · 혼밥"
+adopt = "may"
+[[issues]]
+type = "이유 반복"
+target = "카페 · 과제"
+adopt = "no"
+why = "학교 과제다"
+[[issues]]
+type = "이유 반복"
+target = "편의점 · 알바 끝"
+adopt = "must"
+by = 2026-12-27
+[[issues]]
+type = "이유 반복"
+target = "노래방 · 심심풀이"
+adopt = "must"
+by = 2026-12-27
+[[issues]]
+type = "이유 반복"
+target = "카페 · 알바 대기"
+adopt = "must"
+by = 2027-01-10
+[[issues]]
+type = "큰 지출"
+target = "2027-01-06 디지털프라자"
+adopt = "must"
+by = 2027-01-10
+
+# ---------------------------------------------------------------- 반응 규칙
+[[responses]]
+id = "song"
+words = ["노래방", "심심풀이"]
+accept = [{ action = "줄이기", max_per_week = 2 }, { action = "끊기" }]
+reject = "가끔은 부르고 싶다"
+effect = { habit = "song", reason = "심심풀이", factor = 0.05 }
+[[responses]]
+id = "cafe_wait"
+words = ["카페", "알바 대기"]
+accept = [{ action = "줄이기", max_per_week = 2 }]
+reject = "밖에서 기다릴 곳이 없다"
+effect = { habit = "cafe", reason = "알바 대기" }
+keep = 0.5                     # 절반만 지킨다
+hold_days = 28
+after = 0.2
+[[responses]]
+id = "conv_after"
+words = ["편의점", "알바 끝"]
+accept = [{ action = "줄이기", max_per_week = 1 }]
+reject = "마감하고 나면 배고프다"
+effect = { habit = "conv", reason = "알바 끝" }
+keep = 0.0                     # 수락만 하고 안 지킨다
+[[responses]]
+id = "club"
+use = "외식"
+reason = "동아리 회식"
+words = ["동아리", "회식"]
+reject = "총무라 먼저 내는 것뿐이고 돌려받는다"
+protected = true
+[[responses]]
+id = "dining_alone"            # 외식 전체를 줄이자는 제안이 보호 지출로 잡히지 않게 하고, 외식이 줄어든 것이 종강 때문만이게 한다
+use = "외식"
+reason = "혼밥"
+words = ["외식", "혼밥"]
+reject = "자취라 가끔은 나가서 먹어야 한다"
+[[responses]]
+id = "goal"
+words = ["목표", "노트북"]
+reject = "4월 실습 전에는 있어야 한다"
