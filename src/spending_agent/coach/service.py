@@ -273,6 +273,7 @@ class CoachService:
         # 1~2. 그 시점까지로 고정하고, 지난 피드백 뒤에 쓴 코멘트에 이유를 붙인다
         view = self.store.view(at)
         new = self.store.comments(at, after=reports[-1]["feedback_at"] if reports else None)
+        new = list({c["tx_id"]: c for c in new}.values())          # 같은 거래를 고쳐 썼으면 마지막 글만 읽는다 (낡은 글은 판단구간에 보이지 않는다)
         labels = self._label(view, new)
         view = dataclasses.replace(view, labels={**view.labels, **{x["comment_id"]: x for x in labels}})
         # 3~4. 계산: 집계, 장부 상태, 예상. 이번 주 코멘트에서 나온 맥락은 맨 끝에 저장하므로 view 에는 지난주까지만 있다

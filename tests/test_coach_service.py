@@ -549,3 +549,16 @@ def test_goal_proposal_is_dropped_without_goal_questions_unless_hinted():
 
     assert goal(ask_goal=False) is None                    # 묻지 않은 목표는 지어내지 않는다
     assert goal(ask_goal=False, goal_hint=True)["name"] == "여행"
+
+
+def test_a_comment_rewritten_before_the_check_is_read_once_with_the_last_text():
+    """저장한 글을 고쳐 쓰면 낡은 글은 판단 구간에 가지 않고, 메모도 마지막 글이다."""
+    b = Brain(labels={"고쳐 쓴 글": "귀찮아서"})
+    sv = live(b)
+    sv.add_day([row("N1", "2026-12-02")], "2026-12-02T10:00:00")
+    sv.comment("N1", "처음 쓴 글", "2026-12-02T13:00:00")
+    sv.comment("N1", "고쳐 쓴 글", "2026-12-02T14:00:00")
+    r = sv.weekly(SUN)
+    assert [c[0] for c in b.label_calls] == [["고쳐 쓴 글"]]               # 판단 구간은 마지막 글만 읽는다
+    assert [c["text"] for c in b.boards[-1].new_comments] == ["고쳐 쓴 글"]
+    assert next(x for x in sv.store.view("2026-12-08").rows if x["거래ID"] == "N1")["메모"] == "고쳐 쓴 글" and r["kind"] == "weekly"

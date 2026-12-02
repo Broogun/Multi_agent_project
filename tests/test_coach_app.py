@@ -335,3 +335,19 @@ def test_each_persona_has_its_own_saved_data_in_one_file(tmp_path):
     one.service.store.close()
     other = _file_session(path, "N2")
     assert other.phase == "new"                                         # 다른 인물의 데이터가 섞이지 않는다
+
+
+def test_editing_a_saved_comment_shows_the_last_text_once_in_the_next_check():
+    """기록에서 저장한 글을 고치면 화면에는 새 글이 보이고, 점검이 '이해한 것'에는 마지막 글 하나만 나온다."""
+    s = AppSessionN1()
+    _drive(s, 1)
+    tx = next(r for r in s.snapshot()["rows"] if r["타입"] == "지출")
+    assert s.comment(tx["거래ID"], "처음 쓴 글")
+    assert s.comment(tx["거래ID"], "고쳐 쓴 글")
+    assert next(r for r in s.snapshot()["rows"] if r["거래ID"] == tx["거래ID"])["comment"] == "고쳐 쓴 글"
+    for _ in range(14):
+        assert s.advance(), s.error
+        if s.reports:
+            break
+    got = [x["text"] for x in s.snapshot()["reports"][-1]["understood"]]
+    assert got == ["고쳐 쓴 글"]

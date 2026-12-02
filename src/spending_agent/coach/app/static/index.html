@@ -92,7 +92,10 @@ details{font-size:12px;color:var(--sub)}details>summary{cursor:pointer;min-heigh
 .bubble span{position:relative;display:block}.bubble small{position:relative;display:block;margin-top:4px;font-size:11px;color:var(--sub)}
 .banner{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:0;background:var(--brand);color:#fff;border-radius:20px;padding:14px 16px;cursor:pointer}
 .banner b{display:block;font-size:15px}.banner span.x{font-size:12px;color:#DDD6FE}
-.tx{display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:12px;align-items:start;padding:12px 0;border-bottom:1px solid var(--line2)}.tx>.cm{grid-column:2/-1}.tx:last-child{border-bottom:0}
+.tx{display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:12px;align-items:start;padding:12px 0;border-bottom:1px solid var(--line2)}.tx>.cm,.tx>.say2,.tx>.cx{grid-column:2/-1}
+.say2{display:flex;gap:8px;align-items:center;margin-top:6px}.say2 .say{flex:1;margin-top:0;min-width:0;overflow-wrap:anywhere}
+.ed{flex:none;display:flex;align-items:center;gap:4px;height:34px;font-size:12px;font-weight:700;color:var(--brand-d);padding:0 10px;border-radius:10px;background:#fff;border:1px solid #D9D2FA;cursor:pointer}
+.cx{display:flex;justify-content:flex-end;margin-top:4px}.cx button{border:0;background:transparent;color:var(--sub);font-size:12px;padding:6px 4px;cursor:pointer}.tx:last-child{border-bottom:0}
 .gl{flex:none;width:40px;height:40px;border-radius:14px;background:var(--tint);color:var(--brand-d);display:grid;place-items:center;font-weight:900;font-size:15px}
 .tx .m{flex:1;min-width:0}.tx .n{font-size:15px;font-weight:700;overflow-wrap:anywhere}
 .tx .a{font-size:15px;font-weight:900;white-space:nowrap}.tx .a.in{color:var(--brand-d)}
@@ -845,15 +848,17 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
   // 가게 이름만으로 뭘 샀는지 알 수 없는 분류는 "뭘 샀나요?", 용도가 뻔한 곳은 "왜 썼나요?" (docs/11 §3)
   const askFor = (r) => (/편의점|생필품|쇼핑|선물|가구|온라인/.test(r.소분류 || r.대분류 || "") ? "뭘 샀나요?" : "왜 썼나요?");
   let opened = new Set();
+  const editing = new Set();      // 저장한 코멘트를 고치는 중인 거래 ID
+  let focusC = null;
   function records() {
     // 오늘은 펼치고, 지난 것은 이번 달 안에서 접어 둔다: 코멘트 안 단 지출 · 단 지출 · 수입과 이체
     const all = (S.rows || []).map((r, i) => [r, i]);
     const today = all.filter(([r]) => r.날짜 === S.today), past = all.filter(([r]) => r.날짜 !== S.today);
     const tx = ([r, i]) => `<div class="tx"><div class="gl" aria-hidden="true" title="${E(r.소분류 || r.대분류)}">${catIcon(r)}</div>
-        <div class="m"><div class="n">${E(r.내용)}</div><div class="sub">${E(r.시간)} · ${E(r.소분류 || r.대분류)}</div>
-        ${r.comment ? `<div class="say">${E(r.comment)}</div>` : ""}</div>
+        <div class="m"><div class="n">${E(r.내용)}</div><div class="sub">${E(r.시간)} · ${E(r.소분류 || r.대분류)}</div></div>
         <div class="a ${r.금액 > 0 ? "in" : ""}">${r.금액 > 0 ? "+" : ""}${num(r.금액)}</div>
-        ${!r.comment && r.타입 === "지출" ? `<div class="cm"><input type="text" maxlength="100" id="c${i}" aria-label="코멘트" placeholder="${askFor(r)}"><button data-i="${i}">저장</button></div>` : ""}</div>`;
+        ${r.comment && !editing.has(r.거래ID) ? `<div class="say2"><div class="say">${E(r.comment)}</div><button class="ed" data-e="${i}" aria-label="${E(r.내용)} 코멘트 수정"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19z"></path></svg>수정</button></div>`
+          : r.타입 === "지출" ? `<div class="cm"><input type="text" maxlength="100" id="c${i}" aria-label="코멘트" value="${E(r.comment || "")}" placeholder="${askFor(r)}"><button data-i="${i}">저장</button></div>${r.comment ? `<div class="cx"><button data-x="${i}">취소</button></div>` : ""}` : ""}</div>`;
     const byDay = (list) => [...new Set(list.map(([r]) => r.날짜))].map((d) => `<div class="day" style="padding:6px 0 0">${E(koDayW(d))}</div>${list.filter(([r]) => r.날짜 === d).map(tx).join("")}`).join("");
     const fold = (key, label, list, tone) => (list.length ? `<details class="fold" data-fold="${key}" ${opened.has(key) ? "open" : ""}><summary><span>${label}</span><span class="pill ${tone}">${list.length}건</span></summary>${byDay(list)}</details>` : "");
     scr.className = "scr";
@@ -865,7 +870,16 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
       ${fold("done", "코멘트 단 지난 지출", past.filter(([r]) => r.타입 === "지출" && r.comment), "v")}
       ${fold("etc", "지난 수입·이체", past.filter(([r]) => r.타입 !== "지출"), "")}</main>` + nav();
     scr.querySelectorAll("details[data-fold]").forEach((d) => d.ontoggle = () => { d.open ? opened.add(d.dataset.fold) : opened.delete(d.dataset.fold); });
-    scr.querySelectorAll("button[data-i]").forEach((b) => b.onclick = async () => { const y = scr.querySelector("main").scrollTop; await post("/api/comment", { tx_id: S.rows[+b.dataset.i].거래ID, text: val("c" + b.dataset.i) }); const m = scr.querySelector("main"); if (m) m.scrollTop = y; });
+    const keep = (fn) => async () => { const m = scr.querySelector("main"), y = m ? m.scrollTop : 0; await fn(); const n = scr.querySelector("main"); if (n) n.scrollTop = y; };
+    scr.querySelectorAll("button[data-i]").forEach((b) => b.onclick = keep(async () => {
+      const r = S.rows[+b.dataset.i], text = val("c" + b.dataset.i);
+      if (editing.has(r.거래ID) && text.trim() === r.comment) { editing.delete(r.거래ID); return records(); }      // 그대로면 보내지 않는다
+      await post("/api/comment", { tx_id: r.거래ID, text });
+      if (!S.error) { editing.delete(r.거래ID); records(); }
+    }));
+    scr.querySelectorAll("button[data-e]").forEach((b) => b.onclick = keep(async () => { const id = S.rows[+b.dataset.e].거래ID; editing.add(id); focusC = "c" + b.dataset.e; records(); }));
+    scr.querySelectorAll("button[data-x]").forEach((b) => b.onclick = keep(async () => { editing.delete(S.rows[+b.dataset.x].거래ID); S.error = ""; records(); }));
+    if (focusC) { const el = document.getElementById(focusC); focusC = null; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }
   }
   // 목표 이름에 맞는 도착점 그림. 위에서부터 먼저 맞는 것을 쓰고, 모르면 깃발
   const GOAL_ICON = [[/여행|항공|비행|휴가|유학/, "✈️"], [/노트북|컴퓨터|맥북|PC/i, "💻"], [/휴대폰|핸드폰|스마트폰|아이폰|갤럭시/, "📱"], [/자동차|중고차|면허|오토바이/, "🚗"],

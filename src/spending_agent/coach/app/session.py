@@ -262,7 +262,7 @@ class AppSession:
         since = max((x["feedback_at"] for x in self.reports if x["feedback_at"] < until), default="")
         view = self.service.store.view(until)
         out = []
-        for c in view.comments:
+        for c in {c["tx_id"]: c for c in view.comments}.values():                    # 고쳐 쓴 거래는 마지막 글만
             tx = self.sent.get(c["tx_id"])
             if tx and since < c["written_at"] <= until:
                 out.append({"날짜": tx["날짜"], "내용": tx["내용"], "text": c["text"],
