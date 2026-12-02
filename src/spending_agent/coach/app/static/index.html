@@ -699,7 +699,7 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
       <section class="card">
         ${typeof cf.monthly_leftover === "number" ? `<div class="split"><span class="sub">한 달 평균 남는 돈</span><b style="color:var(--brand-d)">${won(cf.monthly_leftover)}</b></div>` : ""}
         ${DEV && gp.plan && gp.plan.calc ? `<details><summary>계산 보기</summary><div class="calcbox">${E(gp.plan.calc)}</div></details>` : ""}
-        ${gp.name && S.mode && !S.mode.real ? '<div class="sub" style="font-size:12px">시연용 예시 값이에요. 마음대로 고쳐도 돼요.</div>' : ""}
+        ${DEV && gp.name && S.mode && !S.mode.real ? '<div class="sub" style="font-size:12px">시연용 예시 값이에요. 마음대로 고쳐도 돼요.</div>' : ""}
         <label class="fld">이름<input type="text" id="gn" value="${E(gp.name || "")}"></label>
         <label class="fld">목표 금액 (원)<input type="number" id="ga" inputmode="numeric" value="${E(gp.amount || "")}"></label>
         <label class="fld">언제까지<input type="date" id="gd" min="${E(S.goal_min)}" value="${E(gp.deadline || "")}"></label>
