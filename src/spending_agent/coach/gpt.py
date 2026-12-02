@@ -10,6 +10,7 @@ import time
 from typing import Any
 
 from ..baseline.llm import OpenAIResponses, Step, ToolCall
+from .security import prepare_request
 
 EFFORTS = ("none", "low", "medium", "high", "xhigh", "max")
 
@@ -23,6 +24,7 @@ class GPT(OpenAIResponses):
         self.model = f"{model}@{effort}"             # 기록과 리포트에 남는 이름. 세기가 바뀌면 다른 모델로 본다
 
     def step(self, system: str, transcript: list[dict], tools: list[dict]) -> Step:
+        system, transcript, tools = prepare_request(system, transcript, tools)
         t0 = time.time()
         specs = [{"type": "function", **t} for t in tools]
         r = self.client.responses.create(model=self.name, instructions=system, input=self.to_input(transcript), reasoning={"effort": self.effort},

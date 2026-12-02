@@ -19,7 +19,8 @@ def stopped(e: Exception) -> ProviderStop:
         why = "계정 잔액이 부족하다"
     else:
         why = "연결 실패" if code is None else WHY.get(code, "요청을 거절했다")
-    return ProviderStop(f"{why} ({code or type(e).__name__}): {said[:300]}")
+    # 제공자가 돌려준 본문에는 요청 원문·식별자가 포함될 수 있다.
+    return ProviderStop(f"{why} ({code or type(e).__name__})")
 
 
 class Guard:
@@ -32,4 +33,4 @@ class Guard:
         try:
             return self.llm.step(system, transcript, tools)
         except self.errors as e:
-            raise stopped(e) from e
+            raise stopped(e) from None

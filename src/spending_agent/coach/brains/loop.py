@@ -15,6 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from ...baseline.llm import LLM
+from ..security import POLICY_VERSION, call_llm
 from . import gates
 
 MAX_STEPS = 6
@@ -89,7 +90,7 @@ class Meter:
         with self._lock:
             return {"calls": self.calls, "input_tokens": self.input_tokens, "output_tokens": self.output_tokens,
                     "seconds": round(self.seconds, 1), "tool_calls": self.tools, "cached_tokens": self.cached_tokens, "reasoning_tokens": self.reasoning_tokens, "by_role": dict(self.by_role),
-                    "stops": dict(self.stops), "blocked": self.blocked}
+                    "stops": dict(self.stops), "blocked": self.blocked, "security_policy": POLICY_VERSION}
 
 
 def parse_json(text: str) -> dict | None:
@@ -124,7 +125,7 @@ def talk(llm: LLM, role: str, system: str, transcript: list[dict], tools: list[T
         last = n >= MAX_STEPS
         if last and tools:
             transcript.append({"role": "user", "text": NO_MORE, "closed": [t.spec() for t in tools]})   # 연결부가 닫힌 목록을 알아야 할 때가 있다
-        step = llm.step(system, transcript, [] if last else [t.spec() for t in tools])
+        step = call_llm(llm, role, system, transcript, [] if last else [t.spec() for t in tools])
         meter.add(role, step)
         transcript.append({"role": "assistant", "text": step.text, "calls": step.calls, "native": step.native})
         if step.calls:
@@ -157,7 +158,7 @@ def turn(llm: LLM, role: str, system: str, transcript: list[dict], tools: list[T
         last = n >= MAX_STEPS
         if last:
             transcript.append({"role": "user", "text": NO_MORE_MOVE + names})
-        step = llm.step(system, transcript, specs)
+        step = call_llm(llm, role, system, transcript, specs)
         meter.add(role, step)
         transcript.append({"role": "assistant", "text": step.text, "calls": step.calls, "native": step.native})
         for c in step.calls:

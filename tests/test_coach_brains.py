@@ -1312,7 +1312,7 @@ def test_saved_context_is_not_a_ground_for_numbers(board):
     ctx = {"context_id": "X9", "text": "월세 87,654원", "start": "2026-12-01", "end": None, "source": "comment", "ref": "C1", "certainty": "추정",
            "created_at": "2026-12-06T21:00:00"}
     with_ctx = lambda source: dataclasses.replace(board, view=dataclasses.replace(board.view, contexts=({**ctx, "source": source},)))
-    assert ok(Draft(message="87,654원"), with_ctx("comment")) and ok(Draft(message="87,654원"), with_ctx("answer")) == []
+    assert ok(Draft(message="87,654원"), with_ctx("comment")) and ok(Draft(message="87,654원"), with_ctx("answer"))
 
 
 def test_commented_transaction_amounts_may_be_said(board):
