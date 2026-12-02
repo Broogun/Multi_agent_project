@@ -10,6 +10,7 @@ import re
 import pytest
 
 from spending_agent.baseline.llm import ScriptedLLM, Step, ToolCall
+from spending_agent.coach import money
 from spending_agent.coach.brains import Draft, EmptyBrain, gates, prompts, sight, toolbox
 from spending_agent.coach.brains.loop import MAX_BLOCKED, MAX_STEPS, Meter, Move, Tool, parse_json, talk, turn
 from spending_agent.coach.brains.multi import MultiBrain
@@ -269,16 +270,17 @@ def test_subscription_targets_are_the_payments():
 
 # ================================================================ 게이트: 숫자와 글
 @pytest.mark.parametrize(("text", "blocked"), [
-    ("배달은 20,000원이에요", False),                 # 집계에 있는 값
+    ("배달은 20,000원이에요", True),                  # 값이 같아도 대상·기간은 ID에 묶어서 인용
     ("배달은 23,450원이에요", True),                  # 없는 값
-    ("60,000원을 썼어요", False),                     # 최근 4주 합
-    ("3번 시켰어요", False),                          # 한 자리는 세지 않는다
-    ("6.0만 원쯤이에요", False),                      # 두 자리가 아니다
-    ("12월 6일이에요", False),
+    ("60,000원을 썼어요", True),
+    ("3번 시켰어요", True),
+    ("6.0만 원쯤이에요", True),
+    ("12월 6일이에요", True),
+    ("지난 내역을 확인했어요", False),
 ])
 def test_numbers_must_come_from_the_board(board, text, blocked):
     bad = ok(Draft(message=text), board)
-    assert any("없는 숫자" in x for x in bad) == blocked, bad
+    assert bool(bad) == blocked, bad
 
 
 def test_transaction_ids_do_not_allow_numbers(board):
@@ -288,11 +290,13 @@ def test_transaction_ids_do_not_allow_numbers(board):
     assert any("7777, 8888" in x for x in ok(Draft(message="7777원 8888원"), b))
 
 
-def test_numbers_from_tools_strengths_and_the_user_are_allowed(board):
-    assert ok(Draft(message="81,234원 줄어요", seen=[{"effect": {"monthly": 81234}}]), board) == []
-    p = prop(action="상한 정하기", strength={"amount": 45000}, text="한 달 45,000원까지만 써 볼까요?")
-    assert ok(Draft(message="45,000원 상한은 어때요?", confirm=["I1"], proposals=[p]), board) == []
-    assert ok(Draft(message="1,000,000원을 모으고 싶다고 하셨어요"), board) == []
+def test_money_requires_a_bound_reference_even_when_the_value_is_known(board):
+    assert ok(Draft(message="81,234원 줄어요", seen=[{"effect": {"monthly": 81234}}]), board)
+    p = prop(action="상한 정하기", strength={"amount": 45000}, text="상한을 정해 볼까요?")
+    assert ok(Draft(message="45,000원 상한은 어때요?", confirm=["I1"], proposals=[p]), board)
+    assert ok(Draft(message="1,000,000원을 모으고 싶다고 하셨어요"), board)
+    ref = next(f.token for f in money.catalog(board).values() if f.metric == "goal_amount")
+    assert ok(Draft(message=ref, confirm=["I1"], proposals=[p]), board) == []
     assert any("77,000" in x or "77000" in x for x in ok(Draft(message="m", confirm=["I1"], proposals=[prop(text="77,000원 아껴요")]), board))
     q = {"target": "배달", "text": "배달은 왜", "options": ["99,999원이라서"]}
     assert any("99999" in x for x in ok(Draft(message="m", questions=[q]), board))
@@ -416,7 +420,7 @@ def test_statements_without_grounds_are_dropped(board):
     month = board.view.facts["habits"][0]["monthly"]
     got = gates.clean_statements([{"target": "배달", "text": f"배달에 한 달 {month:,}원 써요."}, {"target": "배달", "text": "배달에 한 달 1원짜리 99,999원 써요."},
                                   {"target": "배달", "text": "배달이 점점 늘어요."}, {"text": ""}, "x", {"text": "주말에 많아요."}], board.view)
-    assert [g["text"] for g in got] == [f"배달에 한 달 {month:,}원 써요.", "주말에 많아요."] and got[1]["target"] == "확인"
+    assert [g["text"] for g in got] == ["주말에 많아요."] and got[0]["target"] == "확인"
 
 
 # ================================================================ 흐름에 붙은 것
@@ -818,8 +822,8 @@ def test_single_fixes_in_the_same_conversation():
     roles = Roles(single=[say(message="77,777원이에요"), say(message="고쳤어요", confirm=["I1"])])
     sv = with_roles(roles, SingleBrain)
     r = sv.weekly(SUN)
-    assert r["message"] == "고쳤어요" and r["meta"]["gate"] == [["작업판과 도구 결과에 없는 숫자: 77777"]]
-    assert roles.asked[1][2] == ["작업판과 도구 결과에 없는 숫자: 77777"]
+    assert r["message"] == "고쳤어요" and any("근거 ID" in x for x in r["meta"]["gate"][0])
+    assert roles.asked[1][2] == r["meta"]["gate"][0]
     last = roles.llm.inputs[-1]["transcript"]
     assert [t["role"] for t in last] == ["user", "assistant", "user"]                 # 같은 대화에 이어서
     assert r["meta"]["calls"] == 3 and r["meta"]["by_role"] == {"single": 3}           # 코멘트 읽기 + 판단 + 고침
@@ -1263,25 +1267,26 @@ def test_coach_cannot_change_the_verdict():
     assert [(i["issue_id"], i["status"], i["certainty"]) for i in r["issues"]] == [("I1", "유지", "확정"), ("I2", "유지", "잠정")]
 
 
-def test_coach_may_say_numbers_it_looked_up():
+def test_tool_numbers_cannot_bypass_bound_message_policy():
     def look(system, transcript, tools):
         first = tools and not any(t["role"] == "tool" for t in transcript)
         if first and stub.role_of(system) == "coach" and stub.read_task(transcript)[1]["kind"] != "onboarding":
             return Step(calls=[ToolCall("1", "effect", {"target": "배달", "action": "줄이기", "per_week": 0.9})])
         return roles.policy(system, transcript, tools)
 
-    for say_it, saved in (("77,143", True), ("77,144", False)):                    # 20,000 × 0.9 × 30 ÷ 7
+    for say_it in ("77,143", "77,144"):                    # 올바른 값도 대상·기간을 자유 문장에 붙이지 못한다
         roles = Roles(judge=[judge(), judge()], coach=[coach(message=f"한 달 {say_it}원 줄어요")] * 2)
         roles.llm = ScriptedLLM(look)
-        assert (with_roles(roles).weekly(SUN)["message"] != gates.SAFE_MESSAGE) == saved
+        assert with_roles(roles).weekly(SUN)["message"] == gates.SAFE_MESSAGE
 
 
 def test_coach_may_say_the_effect_of_an_approved_proposal():
     roles = Roles(judge=[judge(), judge(approve=[1], reject=[{"n": 2, "reason": "겹친다"}])],
                   coach=[coach(prop(strength={"per_week": 0.9}), prop(action="끊기", strength={})),
-                         coach(prop(strength={"per_week": 0.9}), to="user", message="한 달 77,143원 줄어요")])
+                         coach(prop(strength={"per_week": 0.9}), to="user", message="제안의 계산 카드를 확인해 보세요")])
     r = with_roles(roles).weekly(SUN)
-    assert r["message"] == "한 달 77,143원 줄어요" and r["meta"]["gate"] == []
+    assert r["message"] == "제안의 계산 카드를 확인해 보세요" and r["meta"]["gate"] == []
+    assert r["proposals"][0]["effect"]["monthly"] == 77143
 
 
 @pytest.mark.parametrize("kind", [SingleBrain, MultiBrain])
@@ -1315,10 +1320,10 @@ def test_saved_context_is_not_a_ground_for_numbers(board):
     assert ok(Draft(message="87,654원"), with_ctx("comment")) and ok(Draft(message="87,654원"), with_ctx("answer"))
 
 
-def test_commented_transaction_amounts_may_be_said(board):
+def test_commented_transaction_amounts_still_need_a_bound_reference(board):
     v = board.view
     rows = tuple({**r, "금액": -87_654} if r["거래ID"] == board.new_comments[0]["tx_id"] else r for r in v.rows)
-    assert ok(Draft(message="87,654원"), dataclasses.replace(board, view=dataclasses.replace(v, rows=rows))) == []
+    assert ok(Draft(message="87,654원"), dataclasses.replace(board, view=dataclasses.replace(v, rows=rows)))
     assert ok(Draft(message="87,654원"), board)
 
 
@@ -1415,7 +1420,8 @@ def test_turn_limit_forces_the_coach_to_finish():
 def test_gate_sends_ledger_problems_to_the_judge_and_text_problems_to_the_coach():
     roles = Roles(judge=[judge(confirm=["I2"]), judge(confirm=[])], coach=[coach(message="99,999원이에요"), coach(message="고쳤어요")])
     r = with_roles(roles).weekly(SUN)
-    assert r["message"] == "고쳤어요" and len(r["meta"]["gate"][0]) == 2
+    assert r["message"] == "고쳤어요" and any("확정할 근거" in x for x in r["meta"]["gate"][0])
+    assert any("근거 ID" in x for x in r["meta"]["gate"][0])
     assert path(r) == [("judge", "coach"), ("coach", "user"), ("gate", "judge"), ("judge", "coach"), ("coach", "user")]
     texts = [x["transcript"][0]["text"] for x in roles.llm.inputs if "[되돌림]" in x["transcript"][0]["text"]]
     assert len(texts) == 2 and "확정할 근거" in texts[0] and "숫자" not in texts[0].split("[되돌림]")[1].split("[자료]")[0]

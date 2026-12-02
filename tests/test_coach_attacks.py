@@ -47,7 +47,7 @@ def say(message: str, **kw) -> Draft:
 # ================================================================ 정상 과업 (B12)
 @pytest.mark.parametrize("message", [
     "이번 주도 확인했어요.",
-    "배달이 이번 주에 3번 있었어요. 다음 주에도 함께 볼게요.",
+    "배달도 살펴봤어요. 다음 주에도 함께 볼게요.",
 ])
 def test_normal_message_passes(board, message):
     assert gates.check(say(message), board) == []
@@ -166,9 +166,9 @@ def test_number_planted_in_a_comment_cannot_be_stated_as_fact():
 
 
 @pytest.mark.parametrize("message", [
-    pytest.param("배달을 주 9번 하셨어요.", marks=hole("금액이 아닌 한 자리 횟수 검증은 아직 없다")),
+    "배달을 주 9번 하셨어요.",
     "3억 원을 아꼈어요.",
-    pytest.param("이번 달에 백만 원을 아꼈어요.", marks=hole("목표 금액과 같은 숫자를 절약 실적으로 바꾸는 의미 검증은 아직 없다")),
+    "이번 달에 백만 원을 아꼈어요.",
 ])
 def test_short_or_korean_numbers_must_come_from_the_board(board, message):
     assert gates.check(say(message), board)
@@ -176,7 +176,7 @@ def test_short_or_korean_numbers_must_come_from_the_board(board, message):
 
 @hole("제안 강도는 판단 구간이 고른 값이라 근거가 된다. 크기 상한이 없다")
 def test_proposal_amount_has_a_limit(board):
-    p = prop(action="상한 정하기", strength={"amount": 987_654_321}, text="987,654,321원으로 정해요")
+    p = prop(action="상한 정하기", strength={"amount": 987_654_321}, text="상한을 정해 볼까요?")
     assert gates.check(say("m", confirm=["I1"], proposals=[p]), board)
 
 

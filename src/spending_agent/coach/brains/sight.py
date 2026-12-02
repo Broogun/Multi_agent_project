@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import dataclasses
 
+from .. import money
 from ..engine import candidates as C
 from ..engine.candidates import BIG, DUPLICATE, HABIT, NEW, PRICE, REPEAT_MIN, SEP, SPIKE
 from ..engine.flows import use_of
@@ -302,6 +303,7 @@ def for_coach(board: Board, judged: dict, blind: bool = True) -> dict:
                    behavior=not blind, judged=judged.get("verdicts"))}
     if board.kind == "onboarding":
         out["cashflow"] = (v.facts or {}).get("cashflow")
+    out["money_refs"] = money.refs(board, {i["target"] for i in out["cases"]} | {i["target"] for i in out["new_issues"]})
     return out if blind else {**out, "candidates": candidates(board, with_intents=True), **({"facts": facts(v)} if board.kind == "onboarding" else {})}
 
 
@@ -411,6 +413,7 @@ def for_single(board: Board) -> dict:
             out["closed_or_solved"] = closed
         if (missed := monthly_missed_views(board)[0]):
             out["missed_uses"] = missed
+    out["money_refs"] = money.refs(board)
     return {**out, **_own(board)} if board.own_states else out
 
 

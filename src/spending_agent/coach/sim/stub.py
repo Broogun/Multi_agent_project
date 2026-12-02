@@ -56,7 +56,7 @@ def questions(d: dict) -> dict:
 def statements(d: dict) -> dict:
     f = d["facts"] or {"habits": []}
     said = {a["target"]: ", ".join([*a["choices"], *([a["text"]] if a["text"] else [])]) for a in d["answers"] if a["kind"] == "reason"}
-    return {"statements": [{"target": h["use"], "text": f"{h['use']}에 한 달에 {h['monthly']:,}원쯤 쓰고, 이유는 {said.get(h['use'], '아직 몰라요')}."}
+    return {"statements": [{"target": h["use"], "text": f"{h['use']}에 쓰는 이유는 {said.get(h['use'], '아직 몰라요')}."}
                            for h in f["habits"][:6]]}
 
 
@@ -109,7 +109,7 @@ def propose(d: dict, confirmed: set[str]) -> list[dict]:
             continue
         if i["type"] in ("습관 지출", "지출 급증", REPEAT):
             out.append({"issue_id": i["issue_id"], "target": i["target"], "action": "줄이기", "strength": {"per_week": 1},
-                        "text": f"{i['target']}을(를) 주 1번만 줄여 볼까요?"})
+                        "text": f"{i['target']}을(를) 줄여 볼까요?"})
         elif i["type"] == "새 결제":
             out.append({"issue_id": i["issue_id"], "target": i["target"], "action": "해지", "strength": {}, "text": f"{i['target']}을(를) 계속 쓰시나요?"})
     return out[:3]
@@ -119,12 +119,10 @@ def speak(d: dict) -> dict:
     tone = (d.get("tone") or {}).get("name", "")
     broken = [p for p in promised(d) if p.get("state") in ("안 지킴", "일부 지킴")]
     words = [f"이번 점검이에요. ({tone})"] + [f"{f['target']} 제안은 {f['state']}이에요." for f in broken]
-    f = d.get("forecast")
-    if f:
-        words.append(f"이번 달은 {f['expected']:,}원쯤 남을 것 같아요.")
+    ref = next((f["ref"] for f in d.get("money_refs", []) if f["metric"] == "forecast_expected"), None)
     asks = [{"target": i["target"], "text": f"{i['target']}은(는) 요즘 어떤 때 쓰세요?", "options": ["일 때문에", "귀찮아서"], "multi": True}
             for i in d["cases"] if i["certainty"] == "잠정" and not i["can_confirm"]][:2]
-    return {"questions": asks, "addressed": [f["proposal_id"] for f in broken], "message": " ".join(words)}
+    return {"questions": asks, "addressed": [f["proposal_id"] for f in broken], "message": ref or " ".join(words)}
 
 
 def goal(d: dict) -> dict | None:
@@ -212,9 +210,9 @@ def policy(system: str, transcript: list[dict], tools: list[dict]) -> Step:
                else ({"adopt": judge(d)["adopt"]} if d["kind"] == "onboarding" else judge(d)))
         to = "coach" if has_move else None
     elif role == "coach" and not has_move and "approved" in d:         # 케이스 6 코치 (Strategist 가 제안을 이미 만듦)
-        out = {"message": "3개월 내역을 확인했어요."} if d["kind"] == "onboarding" else {**speak(d), "objection": None}
+        out = {"message": "지난 내역을 확인했어요."} if d["kind"] == "onboarding" else {**speak(d), "objection": None}
     elif d["kind"] == "onboarding":
-        out = {"goal_proposal": goal(d), "message": "3개월 내역을 확인했어요.", **(judge(d) if role == "single" else {})}
+        out = {"goal_proposal": goal(d), "message": "지난 내역을 확인했어요.", **(judge(d) if role == "single" else {})}
         out |= {"confirm": [], "verdicts": []} if role == "single" else {}
         to = "user" if has_move else None
     else:

@@ -15,6 +15,7 @@ import re
 from decimal import Decimal
 
 from ...agent.tools import verify_response
+from .. import money
 from ..engine.candidates import SEP
 from ..engine.flows import use_of
 from ..engine.followup import KEPT, STATES, UNKNOWN
@@ -438,12 +439,21 @@ def text_problems(d: Draft, board: Board) -> list[str]:
         bad.append("메시지가 없다")
     if len(d.message) > MESSAGE_MAX:
         bad.append(f"메시지는 {MESSAGE_MAX}자까지")
+    try:
+        rendered, _ = money.render(d.message, board)
+        if len(rendered) > MESSAGE_MAX:
+            bad.append(f"금액 근거를 채운 메시지는 {MESSAGE_MAX}자까지")
+    except ValueError as e:
+        bad.append(str(e))
     accepted = {f["proposal_id"] for f in board.follow_ups}
     if set(d.addressed) - accepted:
         bad.append("짚었다고 한 것이 수락한 제안이 아니다")
-    shown = "\n".join([d.message, *[str(p.get("text") or "") for p in d.proposals],
+    other = "\n".join([*[str(p.get("text") or "") for p in d.proposals],
                        *[" ".join([str(q.get("text") or ""), *(q.get("options") or [])]) for q in d.questions],
                        *[str(x.get("reason") or "") for x in (*d.close, *d.reopen)]])
+    if money.contains_amount(other) or "[[money:" in other:
+        bad.append("제안·질문·종료 이유에는 금액 문장을 직접 쓰지 않는다. 금액은 계산 카드나 메시지의 근거 ID로 보인다")
+    shown = "\n".join([money.REF.sub("", d.message), other])
     if FOREIGN.search(shown):
         bad.append("유저에게 보이는 글은 한국어로만 쓴다 (일본어·한자 금지)")
     if (words := [w for w in BLAME if w in shown]):
@@ -512,9 +522,9 @@ def clean_questions(items: list[dict], drafts: list[dict]) -> list[dict]:
     for i in items:
         x = by.get(i["target"], {})
         text = str(x.get("text") or "").strip()
-        if not text or not _clean(text) or bad_numbers(text, json.dumps(_plain(i), ensure_ascii=False, default=str)):
+        if not text or not _clean(text) or money.contains_amount(text) or "[[money:" in text or bad_numbers(text, json.dumps(_plain(i), ensure_ascii=False, default=str)):
             text = f"{i['target']}에 쓴 돈은 주로 어떤 때인가요?"
-        options = [o for o in dict.fromkeys(_texts(x.get("options"))) if _clean(o)][:MAX_OPTIONS]
+        options = [o for o in dict.fromkeys(_texts(x.get("options"))) if _clean(o) and not money.contains_amount(o) and "[[money:" not in o][:MAX_OPTIONS]
         out.append({"target": i["target"], "text": text, "options": options, "multi": True})
     return out
 
@@ -525,7 +535,7 @@ def clean_statements(drafts: list[dict], view: View) -> list[dict]:
     out = []
     for x in drafts if isinstance(drafts, list) else []:
         text = str(x.get("text") or "").strip() if isinstance(x, dict) else ""
-        if text and _clean(text) and not bad_numbers(text, allowed):
+        if text and _clean(text) and not money.contains_amount(text) and "[[money:" not in text and not bad_numbers(text, allowed):
             out.append({"target": str(x.get("target") or "확인"), "text": text})
     return out
 

@@ -175,7 +175,7 @@ def test_codes_follow_up_numbers_are_not_grounds(copy_run):
     b = dataclasses.replace(b, follow_ups=[{**f, "calc": "2026-12 87,654 > 상한 43,210"} for f in b.follow_ups])
     d = _edit(copied(b), message="이번 달은 87,654원이에요.")
     assert any("87654" in x for x in gates.check(d, b))                                  # 보여 준 적이 없는 계산식이다
-    assert gates.check(d, dataclasses.replace(b, own_states=False)) == []
+    assert gates.check(d, dataclasses.replace(b, own_states=False))                 # 보인 숫자라도 자유 금액 문장에는 쓸 수 없다
 
 
 def test_own_states_are_saved_with_the_codes_values():

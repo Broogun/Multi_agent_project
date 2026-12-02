@@ -14,7 +14,7 @@ import dataclasses
 import datetime as dt
 from collections.abc import Callable, Iterable
 
-from . import schedule
+from . import money, schedule
 from .brains import Brain, Draft, gates
 from .engine import Engine
 from .engine import questions as qs
@@ -336,6 +336,8 @@ class CoachService:
 
     def _save(self, board: Board, d: Draft, labels: list[ReasonLabel], phase: str | None = None) -> Report:
         """한 번의 피드백을 통째로 저장한다. 같은 시점의 리포트가 이미 있으면 DB 가 막는다."""
+        # 검증 당시 스냅샷에서 값·대상·기간을 한 번에 채운다. 모델은 숫자를 쓰지 않는다.
+        message, money_facts = money.render(d.message, board)
         code = {}
         if board.own_states:                                                # 계산 코드가 정했을 것은 채점하려고 따로 남긴다
             code = {"code": {"ledger": board.ledger, "follow_ups": board.follow_ups, "tone": board.tone}}
@@ -412,10 +414,11 @@ class CoachService:
                 "unknown": list(board.unknown), "goal_proposal": self._goal_proposal(d, board),
                 "forecast": board.forecast, "achievement": board.achievement, "trajectory": board.trajectory,
                 "follow_ups": board.follow_ups, "addressed": list(d.addressed), "tone": board.tone,
-                "verdicts": verdicts, "proposals": proposals, "questions": asked, "message": d.message,     # type: ignore[typeddict-item]
+                "verdicts": verdicts, "proposals": proposals, "questions": asked, "message": message,     # type: ignore[typeddict-item]
                 "meta": {"brain": self.brain.name, "candidates": [[c["type"], c["target"]] for c in board.candidates],
                          "repeats": [[p["use"], x["reason"]] for p in board.patterns for x in p.get("reasons", []) if x["count"] >= REPEAT_MIN],
-                         **({"search_panel_ids": panel_ids} if panel_ids else {}), **code, **d.meta},
+                         **({"search_panel_ids": panel_ids} if panel_ids else {}), **code, **d.meta,
+                         "money_policy": money.POLICY, "money_facts": money_facts},
             }
             self.store.add_report(report)
             self.last_search_panels = list(d.search_panels)                 # UI 이벤트 전용. DB 에는 저장하지 않는다 (docs/06)
