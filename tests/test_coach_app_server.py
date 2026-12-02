@@ -16,10 +16,14 @@ from spending_agent.coach.app import server as srv
 
 class StubSession:
     made = 0
+    erased = 0
 
     def __init__(self):
         StubSession.made += 1
         self.calls = []
+
+    def erase(self):
+        StubSession.erased += 1
 
     def snapshot(self):
         return {"phase": "new", "mode": {"id": "stub", "label": "시험", "real": False, "note": "시험용"}}
@@ -141,12 +145,12 @@ def test_oversized_body_is_refused_before_reading(running):
 
 def test_reset_needs_confirmation(running):
     _, port = running
-    before = StubSession.made
+    before, erased = StubSession.made, StubSession.erased
     assert call(port, "POST", "/api/reset", {})[0] == 400
     assert call(port, "POST", "/api/reset", {"confirm": "true"})[0] == 400              # 문자열 "true" 도 확인으로 보지 않는다
-    assert StubSession.made == before
+    assert StubSession.made == before and StubSession.erased == erased        # 확인이 없으면 지우지 않는다
     assert call(port, "POST", "/api/reset", {"confirm": True})[0] == 200
-    assert StubSession.made == before + 1
+    assert StubSession.made == before + 1 and StubSession.erased == erased + 1  # 저장된 옛 데이터를 지우고 새로 시작한다
 
 
 def test_internal_errors_do_not_leak_details(running):

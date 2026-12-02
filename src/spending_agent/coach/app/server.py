@@ -9,7 +9,7 @@ POST /api/goal         {"name", "amount", "deadline", "current_saved"}
 POST /api/advance      하루 넘기기 (피드백 날이면 주간·월간이 돈다)
 POST /api/comment      {"tx_id": "T...", "text": "..."}
 POST /api/react        {"proposal_id": "P1", "decision": "수락|보류|거절"}
-POST /api/reset        {"confirm": true}  처음부터 (확인 없이는 받지 않는다)
+POST /api/reset        {"confirm": true}  처음부터 = 저장된 데이터까지 지우고 새로 시작 (확인 없이는 받지 않는다)
 
 로컬 시연용이다 (127.0.0.1, 세션 하나). 파이썬 `http.server` 의 보안 검사는 기본 수준이라 아래를 덧붙였다. 서비스로 쓰는 것은 아니다.
 - 허용한 Host·Origin 만 받는다 (다른 사이트가 이 주소로 요청을 보내거나 DNS 를 바꿔 치기해서 부르는 것을 막는다).
@@ -179,6 +179,7 @@ def make_server(factory: Callable[[], AppSession], port: int = 8766) -> HTTPServ
     box = {"s": factory()}
 
     def reset() -> None:
+        box["s"].erase()                       # 저장 파일의 데이터도 지운다. 안 지우면 새 세션이 옛 데이터를 이어 받는다
         box["s"] = factory()
 
     # 한 번에 한 요청만 받는다: 저장소(SQLite)는 만든 스레드에서만 쓸 수 있고, 로컬에서 한 명이 쓰는 화면이다

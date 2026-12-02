@@ -21,6 +21,7 @@ from .candidates import BIG, DUPLICATE, NEW, PRICE, REPEAT, SEP
 from .facts import fixed_items, is_active
 from .flows import DAY, between, flow, is_purchase, use_of
 from .patterns import WEEK, baseline, label_by_tx, stat, today_of, variable_rows, week_end, week_stats
+from .questions import covers
 
 DOWN, UP = 0.75, 1.25        # 방향: 최근 2주 평균이 평소의 75% 이하면 좋아짐, 125% 이상이면 나빠짐
 SOLVED_WEEKS, SOLVED_SUM = 4, 0.65           # 해결: 4주 합 65% 이하 + 최근 2주 각각 75% 이하
@@ -137,7 +138,7 @@ def can_confirm(issue: Issue, view: View) -> bool:
     정기결제·새 결제·큰 지출은 거래로, 이유 반복은 이미 3번이라 확정할 수 있다."""
     if issue["type"] in (DUPLICATE, PRICE, NEW, BIG, REPEAT):
         return True
-    if any(q["kind"] in ("reason", "weekly") and issue["target"] in q["target"] and (a["text"] or a["choices"] != ["모르겠어요"])
+    if any(q["kind"] in ("reason", "weekly") and (issue["target"] in q["target"] or covers(q["target"], issue["target"].partition(SEP)[0])) and (a["text"] or a["choices"] != ["모르겠어요"])
            for q, a in view.answers):
         return True
     labels = label_by_tx(view)

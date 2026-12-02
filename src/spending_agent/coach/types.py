@@ -190,6 +190,7 @@ class View:
     proposals: tuple[Proposal, ...]
     reactions: tuple[Reaction, ...]
     verdicts: tuple[tuple[str, Verdict], ...] = ()      # (피드백 시각, 판정)
+    broken: tuple[tuple[str, tuple[str, ...]], ...] = ()    # (피드백 시각, 그때 안 지킨 제안의 쟁점 ID) — 말투 단계가 지난 주를 다시 셀 때 쓴다
 
     @property
     def today(self) -> str:
