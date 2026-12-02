@@ -90,9 +90,11 @@ class AppSession:
     # ------------------------------------------------------------------ 저장과 이어 가기
     def _save(self) -> None:
         """화면이 따로 들고 있는 값(시계·날짜·밀린 피드백)을 남긴다. 거래·답·리포트는 서비스가 이미 저장했다."""
+        proposed = getattr(self.service.brain, "proposed", None)          # 확인용 판단기가 메모리에 들고 있는 '이미 제안한 규칙' (실제 판단기에는 없다)
         self.service.store.save_app_state({"persona": self.pid, "clock": self.clock.isoformat(),
                                            "day": self.day.isoformat() if self.day else None,
-                                           "pending": self.pending.isoformat() if self.pending else None})
+                                           "pending": self.pending.isoformat() if self.pending else None,
+                                           **({"proposed": sorted(proposed)} if isinstance(proposed, set) else {})})
 
     def _restore(self) -> None:
         """저장된 파일이 있으면 이어 간다. 리포트·코멘트·반응·들어온 거래는 저장소에서 다시 만든다."""
@@ -106,6 +108,8 @@ class AppSession:
         self.clock = max(dt.datetime.fromisoformat(saved["clock"]), dt.datetime.fromisoformat(late) + dt.timedelta(minutes=1)) if late             else dt.datetime.fromisoformat(saved["clock"])
         self.day = dt.date.fromisoformat(saved["day"]) if saved["day"] else None
         self.pending = dt.date.fromisoformat(saved["pending"]) if saved["pending"] else None
+        if isinstance(getattr(self.service.brain, "proposed", None), set):
+            self.service.brain.proposed |= set(saved.get("proposed") or [])
         reports = st.reports()
         self.report0 = next((r for r in reports if r["kind"] == "onboarding"), None)
         self.reports = [r for r in reports if r["kind"] in ("weekly", "monthly")]

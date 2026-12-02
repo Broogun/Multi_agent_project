@@ -22,8 +22,9 @@ from __future__ import annotations
 
 import json
 import pathlib
+import threading
 from collections.abc import Callable
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .session import AppSession
 
@@ -50,6 +51,8 @@ def allowed_origins(port: int) -> set[str]:
 
 
 def make_handler(get: Callable[[], AppSession], reset: Callable[[], None]):
+    gate = threading.Lock()                  # 세션·저장소를 만지는 일은 한 번에 하나만 (연결만 열어 둔 요청이 다른 요청을 막지 않게 서버는 스레드로 받는다)
+
     class Handler(BaseHTTPRequestHandler):
         timeout = REQUEST_TIMEOUT
 
@@ -127,7 +130,8 @@ def make_handler(get: Callable[[], AppSession], reset: Callable[[], None]):
                 if path in ("/", "/index.html"):
                     self._send(200, (STATIC / "index.html").read_bytes(), "text/html; charset=utf-8")
                 elif path == "/api/state":
-                    self._json(200, get().snapshot())
+                    with gate:
+                        self._json(200, get().snapshot())
                 else:
                     self._json(404, {"error": "없는 주소"})
             except Exception as e:  # noqa: BLE001  요청 경계의 마지막 안전망: 종류만 서버 콘솔에 남기고 응답에는 넣지 않는다
@@ -143,28 +147,29 @@ def make_handler(get: Callable[[], AppSession], reset: Callable[[], None]):
                 return
             path = self.path.split("?", 1)[0]
             try:
-                if path == "/api/reset":
-                    if body.get("confirm") is not True:
-                        return self._json(400, {"error": "처음부터 다시 하려면 확인이 필요하다"})
-                    reset()
-                    return self._json(200, {"ok": True, "state": get().snapshot()})
-                s = get()
-                actions = {
-                    "/api/connect": lambda: s.connect([str(x) for x in body.get("consents") or []]),
-                    "/api/answer": lambda: s.answer(str(body.get("question_id", "")), [str(x) for x in body.get("choices") or []],
-                                                    str(body.get("text", ""))),
-                    "/api/onboarding": s.onboarding,
-                    "/api/goal": lambda: s.set_goal(str(body.get("name", "")), int(body.get("amount")), str(body.get("deadline", "")),
-                                                    int(body.get("current_saved"))),
-                    "/api/advance": s.advance,
-                    "/api/comment": lambda: s.comment(str(body.get("tx_id", "")), str(body.get("text", ""))),
-                    "/api/react": lambda: s.react(str(body.get("proposal_id", "")), str(body.get("decision", ""))),
-                }
-                act = actions.get(path)
-                if act is None:
-                    return self._json(404, {"error": "없는 주소"})
-                ok = act()
-                return self._json(200 if ok else 409, {"ok": bool(ok), "state": s.snapshot()})
+                with gate:
+                    if path == "/api/reset":
+                        if body.get("confirm") is not True:
+                            return self._json(400, {"error": "처음부터 다시 하려면 확인이 필요하다"})
+                        reset()
+                        return self._json(200, {"ok": True, "state": get().snapshot()})
+                    s = get()
+                    actions = {
+                        "/api/connect": lambda: s.connect([str(x) for x in body.get("consents") or []]),
+                        "/api/answer": lambda: s.answer(str(body.get("question_id", "")), [str(x) for x in body.get("choices") or []],
+                                                        str(body.get("text", ""))),
+                        "/api/onboarding": s.onboarding,
+                        "/api/goal": lambda: s.set_goal(str(body.get("name", "")), int(body.get("amount")), str(body.get("deadline", "")),
+                                                        int(body.get("current_saved"))),
+                        "/api/advance": s.advance,
+                        "/api/comment": lambda: s.comment(str(body.get("tx_id", "")), str(body.get("text", ""))),
+                        "/api/react": lambda: s.react(str(body.get("proposal_id", "")), str(body.get("decision", ""))),
+                    }
+                    act = actions.get(path)
+                    if act is None:
+                        return self._json(404, {"error": "없는 주소"})
+                    ok = act()
+                    return self._json(200 if ok else 409, {"ok": bool(ok), "state": s.snapshot()})
             except (TypeError, ValueError):
                 return self._json(400, {"error": "값의 형식이 맞지 않는다"})
             except Exception as e:  # noqa: BLE001  같은 이유
@@ -174,7 +179,7 @@ def make_handler(get: Callable[[], AppSession], reset: Callable[[], None]):
     return Handler
 
 
-def make_server(factory: Callable[[], AppSession], port: int = 8766) -> HTTPServer:
+def make_server(factory: Callable[[], AppSession], port: int = 8766) -> ThreadingHTTPServer:
     """서버를 만든다 (127.0.0.1 에만 연다). 시험에서 포트 0 으로 불러 쓸 수 있다."""
     box = {"s": factory()}
 
@@ -182,8 +187,8 @@ def make_server(factory: Callable[[], AppSession], port: int = 8766) -> HTTPServ
         box["s"].erase()                       # 저장 파일의 데이터도 지운다. 안 지우면 새 세션이 옛 데이터를 이어 받는다
         box["s"] = factory()
 
-    # 한 번에 한 요청만 받는다: 저장소(SQLite)는 만든 스레드에서만 쓸 수 있고, 로컬에서 한 명이 쓰는 화면이다
-    return HTTPServer((HOST, port), make_handler(lambda: box["s"], reset))
+    # 연결은 스레드로 받고, 세션·저장소를 쓰는 일은 gate 로 한 번에 하나만 한다 (저장소 연결은 check_same_thread=False)
+    return ThreadingHTTPServer((HOST, port), make_handler(lambda: box["s"], reset))
 
 
 def serve(factory: Callable[[], AppSession], port: int = 8766) -> None:
