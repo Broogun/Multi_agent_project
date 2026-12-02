@@ -649,6 +649,15 @@ def test_tone_signal_is_an_unaccepted_reason_not_a_missing_comment():
     assert tone_after([BAD, SAME], broken=["안 지킴"])["level"] == 2
 
 
+def test_tone_counts_broken_promises_of_past_weeks():
+    """약속을 연속으로 놓치면 이번 주만이 아니라 지난 주 것도 신호로 센다 (이전에는 단계가 1에 머물렀다)."""
+    at = [f"{dt.date(2026, 12, 6) + 7 * n * DAY}T21:00:00" for n in range(4)]
+    v = dataclasses.replace(view(HIST, at=at[-1]), broken=tuple((t, ("I1",)) for t in at[:3]),
+                            issues=({"issue_id": "I1", "type": C.HABIT, "target": "배달", "found_at": at[0], "certainty": "확정", "evidence": []},))
+    got = T.tone(v, [], [{"issue_id": "I1", "state": "안 지킴"}])
+    assert got["recent"] == [True] * 4 and got["level"] == 3
+
+
 def test_tone_counts_a_week_once():
     """12/27(일) 주간과 12/31(목) 월간은 다른 주다. 같은 주에 두 번 나가면 뒤의 것만 센다."""
     v = view(HIST, at="2026-12-13T21:00:00")

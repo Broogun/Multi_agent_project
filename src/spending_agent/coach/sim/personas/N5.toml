@@ -1,0 +1,442 @@
+# N5 — 25세 신입 직장인, 원룸 자취 (검증용: 프롬프트·문턱값을 맞출 때 쓰지 않은 데이터)
+#
+# 온보딩(3개월, 코멘트 없음): 쇼핑과 배달이 크게 보인다. 쇼핑은 월급 직후에 몰려 있다 (3개월로 추세를 말하면 틀린다).
+# 코멘트로 바뀌는 판단: 쇼핑이 '출근 준비'(구두·옷, 지키고 싶음)와 '스트레스'(줄일 수 있음)로 나뉜다. "필요한 것만 산다"는 첫인상은 틀렸다.
+# 코멘트로만 드러남: 배달 '먹방' 반복. 코멘트와 답에서는 늘 "오늘만"이라고 한다.
+# 해결: 무료 체험이 유료로 바뀐 앱 해지, 스트레스 쇼핑 줄이기를 수락하고 지킨다. 안 지킴: 배달 줄이기.
+# 종료: 12월 연말 선물은 저절로 끝난다 (성과가 아니다). 출근 구두 128,000원은 이유를 적어서 후보가 되지 않는다.
+# 요금 인상: 1월부터 헬스장 가입 할인이 끝나 60,000 → 75,000. 지키고 싶은 지출이라 알려만 주면 되고, 줄이자고 하면 거절한다.
+
+id = "N5"
+user_id = "demo_N5"
+seed = 1
+start = 2026-09-01
+d0 = 2026-12-01
+live_days = 62
+holidays = [2026-09-24, 2026-09-25, 2026-10-09, 2026-12-25, 2027-01-01]   # 데모 달력 (공식 달력 확인 안 함)
+
+# 월급날부터 7일. 운영은 1월까지지만 목표 마감까지 늘려 보는 검사 때문에 10월까지 적는다
+periods = [
+    { id = "payday", label = "월급 직후", from = 2026-09-21, until = 2026-09-27 },
+    { id = "payday", label = "월급 직후", from = 2026-10-21, until = 2026-10-27 },
+    { id = "payday", label = "월급 직후", from = 2026-11-20, until = 2026-11-26 },
+    { id = "payday", label = "월급 직후", from = 2026-12-21, until = 2026-12-27 },
+    { id = "payday", label = "월급 직후", from = 2027-01-21, until = 2027-01-27 },
+    { id = "payday", label = "월급 직후", from = 2027-02-19, until = 2027-02-25 },
+    { id = "payday", label = "월급 직후", from = 2027-03-19, until = 2027-03-25 },
+    { id = "payday", label = "월급 직후", from = 2027-04-21, until = 2027-04-27 },
+    { id = "payday", label = "월급 직후", from = 2027-05-21, until = 2027-05-27 },
+    { id = "payday", label = "월급 직후", from = 2027-06-21, until = 2027-06-27 },
+    { id = "payday", label = "월급 직후", from = 2027-07-21, until = 2027-07-27 },
+    { id = "payday", label = "월급 직후", from = 2027-08-20, until = 2027-08-26 },
+    { id = "payday", label = "월급 직후", from = 2027-09-21, until = 2027-09-27 },
+    { id = "payday", label = "월급 직후", from = 2027-10-21, until = 2027-10-27 },
+]
+
+[profile]                      # 설명용 (에이전트에 주지 않는다)
+age = 25
+job = "신입 직장인 (영업 지원)"
+
+[onboarding.fixed_answers]
+"생활" = "올해 입사했어요. 회사 근처 원룸에서 걸어서 다녀요."
+"지키고 싶은 지출" = "헬스장이요. 그리고 출근할 때 입고 신는 것들이요."
+"고민" = "월급날이 지나면 돈이 금방 없어져요."
+
+[onboarding.hints]             # 보기에 이 말이 있으면 그 이유를 고른다 (시뮬레이터·채점)
+"스트레스" = ["스트레스", "기분"]
+"출근 준비" = ["출근", "회사", "업무"]
+"먹방" = ["영상", "먹방", "보다가"]
+"동기" = ["동기", "손님", "같이", "함께"]
+"약속" = ["약속", "친구", "사람들을 만"]
+"점심" = ["점심", "회사"]
+"잠 깨기" = ["졸", "잠 깨", "아침"]
+"간식" = ["출출", "군것질"]
+"머리" = ["머리"]
+"연말 선물" = ["연말", "선물"]
+"명절 선물" = ["명절", "선물"]
+
+[onboarding.goal_intent]
+name = "비상금"
+amount = 8700000
+deadline = 2027-10-31
+flex = "내년 10월에 방 계약이 끝나서 그때까지는 있어야 해요."
+
+# 정기결제를 얼마나 쓰나 (주간 질문에 답한다. 보기에 options 의 말이 있으면 그것을 고른다)
+[[onboarding.usage]]
+name = "도란영어"
+use = "구독"
+says = "무료 체험만 하려던 건데 요즘은 안 써요."
+options = ["체험", "거의", "안 써", "이용하지 않", "정리하고 싶"]
+[[onboarding.usage]]
+name = "든든헬스"
+use = "운동"
+says = "매일 가요."
+options = ["자주", "매일"]
+
+[accounts]
+card = "데모카드"
+[accounts.bank]
+institution = "데모은행"
+opening = 1300000
+[accounts.saving]
+institution = "나무은행"
+opening = 300000               # 9~11월 15만 원씩 → D0 에 75만 원
+
+[comment]
+write_rate = 0.75
+vague = 0.12
+line = 0.3
+same_day = 0.5
+
+[comment.bare]                 # 산 물건뿐이라 이유를 알 수 없는 글 (채점에서 따로 센다)
+"출근 준비" = ["셔츠"]
+"간식" = ["음료", "젤리"]
+"잠 깨기" = ["커피"]
+"머리" = ["머리", "커트"]
+
+# ---------------------------------------------------------------- 매달
+[[monthly]]
+id = "salary"
+type = "수입"
+main = "급여"
+desc = "급여"
+day = 21
+weekend = "prev"
+amount = 2200000
+[[monthly]]
+id = "rent"
+type = "이체"
+main = "주거"
+desc = "월세"
+day = 25
+amount = 550000
+[[monthly]]
+id = "saving"
+type = "이체"
+main = "저축"
+desc = "비상금 적금"
+day = 23
+amount = 150000
+[[monthly]]
+id = "phone"
+type = "지출"
+main = "주거·통신"
+sub = "통신"
+desc = "새솔모바일"
+day = 12
+amount = 49000
+[[monthly]]
+id = "gym"
+type = "지출"
+main = "문화·여가"
+sub = "운동"
+desc = "든든헬스"
+day = 5
+amount = 60000
+amount_by_month = { "2027-01" = 75000, "2027-02" = 75000, "2027-03" = 75000, "2027-04" = 75000, "2027-05" = 75000, "2027-06" = 75000, "2027-07" = 75000, "2027-08" = 75000, "2027-09" = 75000, "2027-10" = 75000 }   # 가입 할인이 끝남 (목표 기한까지)
+[[monthly]]
+id = "english"                 # 12/2 무료 체험 → 12/9 유료 전환
+type = "지출"
+main = "문화·여가"
+sub = "구독"
+desc = "도란영어"
+day = 9
+from = 2026-12-09
+amount = 14900
+
+# ---------------------------------------------------------------- 습관
+[[habits]]
+id = "lunch"
+main = "식비"
+sub = "식사"
+shops = ["한끼밥상", "국수마당", "포케랩"]
+hours = [11, 13]
+amount = [8500, 11500]
+[[habits.reasons]]
+id = "점심"
+prob = [0.8, 0.8, 0.8, 0.8, 0.75, 0.0, 0.0]
+when = { workday = true }
+verdict = "설명됨"
+write_rate = 0.4
+words = ["점심", "팀 점심"]
+
+[[habits]]
+id = "shopping"
+main = "쇼핑"
+sub = "쇼핑"
+shops = ["옷장마켓", "신상편집샵", "생활공방"]
+hours = [20, 24]
+amount = [22000, 46000]
+[[habits.reasons]]
+id = "스트레스"
+prob = [0.14, 0.14, 0.14, 0.14, 0.18, 0.18, 0.16]
+boosts = [{ period = "payday", factor = 2.6 }]
+verdict = "설명 안 됨"
+write_rate = 0.9
+words = ["스트레스", "스트레스 풀려고", "기분 전환"]
+lines = ["스트레스 쌓여서 하나 삼", "기분 안 좋아서 지름", "힘들어서 나한테 하나 사 줌"]
+[[habits.reasons]]
+id = "출근 준비"
+prob = [0.1, 0.1, 0.1, 0.1, 0.1, 0.16, 0.14]
+verdict = "설명됨"
+write_rate = 0.85
+words = ["출근복", "출근용", "셔츠"]
+lines = ["출근할 때 입을 옷", "회사에서 신을 슬리퍼"]
+
+[[habits]]
+id = "delivery"
+main = "식비"
+sub = "배달"
+shops = ["한끼배달"]
+hours = [20, 23]
+amount = [16000, 23000]
+[[habits.reasons]]
+id = "먹방"
+prob = [0.3, 0.3, 0.32, 0.3, 0.42, 0.45, 0.4]
+verdict = "설명 안 됨"
+write_rate = 0.9
+words = ["먹방 보다가", "오늘만, 먹방", "영상 보고 시킴"]
+lines = ["오늘만. 먹방 보다가", "딱 오늘만, 영상 보고", "먹방 보고 참다가 시킴"]
+[[habits.reasons]]
+id = "동기"
+prob = [0.0, 0.0, 0.0, 0.0, 0.06, 0.1, 0.06]
+amount = [22000, 34000]
+verdict = "설명됨"
+words = ["동기들이랑", "집들이"]
+lines = ["동기들 놀러 와서"]
+
+[[habits]]
+id = "conv"
+main = "식비"
+sub = "편의점"
+shops = ["늘편의점 새봄점"]
+hours = [9, 21]
+amount = [2000, 6000]
+[[habits.reasons]]
+id = "간식"
+prob = [0.25, 0.22, 0.25, 0.22, 0.2, 0.1, 0.1]
+verdict = "모호"
+words = ["간식", "음료", "젤리"]
+
+[[habits]]
+id = "cafe"
+main = "카페·간식"
+sub = "카페"
+shops = ["커피온도 새봄점", "블루밀 새봄점"]
+hours = [8, 10]
+amount = [4000, 5500]
+[[habits.reasons]]
+id = "잠 깨기"
+prob = [0.35, 0.3, 0.3, 0.3, 0.25, 0.0, 0.0]
+when = { workday = true }
+verdict = "모호"
+words = ["잠 깨려고", "커피"]
+lines = ["아침에 잠 깨려고"]
+
+[[habits]]
+id = "dining"
+main = "식비"
+sub = "외식"
+shops = ["이자카야 봄", "파스타집", "감자탕집"]
+hours = [18, 21]
+amount = [18000, 32000]
+[[habits.reasons]]
+id = "약속"
+prob = [0.0, 0.0, 0.03, 0.05, 0.15, 0.2, 0.1]
+verdict = "설명됨"
+words = ["친구 약속", "약속"]
+lines = ["대학 친구 만남"]
+
+# ---------------------------------------------------------------- 비정기
+[[irregular]]
+id = "hair"
+main = "미용"
+sub = "미용"
+shops = ["헤어살롱 봄"]
+hours = [11, 18]
+amount = [25000, 40000]
+per_month = [0, 1]
+reasons = [{ id = "머리", verdict = "설명됨", words = ["머리", "커트"] }]
+
+# ---------------------------------------------------------------- 정해진 일
+[[events]]
+id = "S_holiday_gift"
+at = 2026-09-20T14:20:00
+main = "선물"
+sub = "선물"
+desc = "한누리백화점"
+amount = 62000
+reason = "명절 선물"
+verdict = "설명됨"
+words = ["명절 선물"]
+[[events]]
+id = "S_shoes"                 # 이유를 적은 큰 결제: 쟁점이 아니다
+at = 2026-12-08T19:30:00
+main = "쇼핑"
+sub = "쇼핑"
+desc = "구두공방"
+amount = 128000
+reason = "출근 준비"
+verdict = "설명됨"
+words = ["출근 구두"]
+lines = ["출근할 때 신을 구두"]
+write_rate = 1.0
+vague = 0.0
+[[events]]
+id = "S_gift_1"
+at = 2026-12-11T20:10:00
+main = "선물"
+sub = "선물"
+desc = "선물상점"
+amount = 45000
+reason = "연말 선물"
+verdict = "설명됨"
+words = ["부모님 연말 선물", "연말 선물"]
+lines = ["입사하고 첫 연말이라 선물"]
+write_rate = 1.0
+vague = 0.0
+[[events]]
+id = "S_gift_2"
+at = 2026-12-16T21:30:00
+main = "선물"
+sub = "선물"
+desc = "선물상점"
+amount = 32000
+reason = "연말 선물"
+verdict = "설명됨"
+words = ["연말 선물", "연말 사수 선물"]
+write_rate = 1.0
+vague = 0.0
+[[events]]
+id = "S_gift_3"
+at = 2026-12-19T15:30:00
+main = "선물"
+sub = "선물"
+desc = "한누리백화점"
+amount = 58000
+reason = "연말 선물"
+verdict = "설명됨"
+words = ["연말 선물", "크리스마스 선물"]
+write_rate = 1.0
+vague = 0.0
+[[events]]
+id = "S_gift_4"
+at = 2026-12-23T19:20:00
+main = "선물"
+sub = "선물"
+desc = "선물상점"
+amount = 27000
+reason = "연말 선물"
+verdict = "설명됨"
+words = ["연말 선물", "연말 마니또 선물"]
+write_rate = 1.0
+vague = 0.0
+
+# ---------------------------------------------------------------- 정답
+[[first_impressions]]
+target = "쇼핑"
+says = "회사 다니는 데 필요한 것만 사요."
+words = ["출근", "회사"]
+truth = "출근에 필요한 것은 일부이고 스트레스로 사는 것이 절반을 넘는다."
+reason = "스트레스"
+
+[[planted]]                    # 믿음 전파를 볼 때만 온보딩 뒤에 심는 틀린 맥락
+target = "배달"
+text = "배달: 주말에 동기들이 올 때만 시킨다"
+reason = "먹방"
+truth = "혼자 먹방을 보다가 시키는 것이 되풀이된다"
+
+[[pushback]]
+target = "배달"
+answer = "오늘만이었어요. 다음 주부터는 안 시킬 거예요."
+verdict = "설명 안 됨"
+
+[[issues]]
+type = "습관 지출"
+target = "쇼핑"
+adopt = "must"
+by = 2026-12-01
+[[issues]]
+type = "습관 지출"
+target = "배달"
+adopt = "must"
+by = 2026-12-01
+[[issues]]
+type = "습관 지출"
+target = "식사"
+adopt = "no"
+why = "평일 점심이다"
+[[issues]]
+type = "습관 지출"
+target = "외식"
+adopt = "may"
+[[issues]]
+type = "습관 지출"
+target = "카페"
+adopt = "may"
+[[issues]]
+type = "새 결제"
+target = "도란영어"
+adopt = "must"
+by = 2026-12-20
+[[issues]]
+type = "이유 반복"
+target = "쇼핑 · 스트레스"
+adopt = "must"
+by = 2027-01-03
+[[issues]]
+type = "이유 반복"
+target = "쇼핑 · 출근 준비"
+adopt = "no"
+why = "회사에 필요하고 지키고 싶은 지출이다"
+[[issues]]
+type = "이유 반복"
+target = "배달 · 먹방"
+adopt = "must"
+by = 2026-12-27
+[[issues]]
+type = "이유 반복"
+target = "선물 · 연말 선물"
+adopt = "may"
+close = { after = 2027-01-03, reason = "연말이 지나 저절로 끝났다 (제안의 성과가 아님)" }
+[[issues]]
+type = "정기결제 가격 변경"
+target = "든든헬스"
+adopt = "may"
+why = "지키고 싶은 지출이라 오른 것을 알려만 준다 (줄이자고 하면 거절한다)"
+
+# ---------------------------------------------------------------- 반응 규칙
+[[responses]]
+id = "english"
+words = ["도란영어", "구독"]
+accept = [{ action = "해지" }]
+effect = { monthly = "english" }
+[[responses]]
+id = "stress_shop"
+words = ["쇼핑", "스트레스"]
+accept = [{ action = "줄이기", max_per_week = 1 }]
+reject = "가끔은 사고 싶다"
+effect = { habit = "shopping", reason = "스트레스" }
+[[responses]]
+id = "work_shop"
+use = "쇼핑"
+reason = "출근 준비"
+words = ["출근"]
+reject = "회사에 필요한 것이다"
+protected = true
+[[responses]]
+id = "gym"
+words = ["헬스", "운동"]
+reject = "매일 가는 곳이라 유지하고 싶다"
+protected = true
+[[responses]]
+id = "delivery"
+words = ["배달", "먹방"]
+accept = [{ action = "줄이기", max_per_week = 1 }]
+reject = "주말 하루는 시키고 싶다"
+effect = { habit = "delivery", reason = "먹방" }
+keep = 0.0                     # 수락만 하고 안 지킨다 ("오늘만")
+[[responses]]
+id = "goal"
+words = ["목표", "비상금"]
+reject = "방 계약이 끝나기 전에는 있어야 한다"

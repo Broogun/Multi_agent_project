@@ -17,9 +17,14 @@ body{margin:0;background:#E9E6F1;font-family:'Noto Sans KR',sans-serif;color:var
 a{color:var(--brand-d)}
 button,input,textarea{font:inherit;color:inherit}
 button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
-.stage{min-height:100vh;display:flex;justify-content:center;align-items:center;padding:16px}
-.phone{width:390px;height:844px;max-width:100%;max-height:calc(100vh - 32px);border-radius:44px;overflow:hidden;box-shadow:0 24px 60px rgba(23,19,31,.18);position:relative;background:var(--bg)}
-@media (max-width:430px){.stage{padding:0}.phone{width:100%;height:100vh;height:100dvh;max-height:none;border-radius:0;box-shadow:none}}
+/* 시연 조작은 서비스에 없는 것이라 휴대폰 화면 밖에 둔다 */
+.stage{min-height:100vh;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:12px;padding:16px}
+.demobar{width:390px;max-width:100%;display:flex;align-items:center;gap:8px;padding:8px 12px;border:1.5px dashed #A9A3B8;border-radius:16px;font-size:12px;color:var(--sub)}
+.demobar[hidden]{display:none}.demobar b{flex:1;font-weight:700}
+.demobar button{height:34px;border:0;border-radius:10px;background:var(--ink);color:#fff;font-size:12px;font-weight:700;padding:0 12px;cursor:pointer}
+.demobar button.g{background:#fff;color:var(--ink)}.demobar button.warn{background:var(--warn-bg);color:var(--warn-fg)}.demobar button:disabled{opacity:.4;cursor:default}
+.phone{width:390px;height:844px;max-width:100%;max-height:calc(100vh - 96px);border-radius:44px;overflow:hidden;box-shadow:0 24px 60px rgba(23,19,31,.18);position:relative;background:var(--bg)}
+@media (max-width:430px){.stage{padding:0;gap:0;height:100vh;height:100dvh;min-height:0}.phone{width:100%;flex:1;min-height:0;height:auto;max-height:none;border-radius:0;box-shadow:none}.demobar{border-width:1.5px 0 0;border-radius:0}}
 .scr{width:100%;height:100%;display:flex;flex-direction:column;overflow:hidden}
 .scr.white{background:#fff}.scr.intro{background:var(--intro)}
 @keyframes moa-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
@@ -54,16 +59,19 @@ h2.t2{margin:0;font-size:18px;font-weight:900;line-height:1.4;letter-spacing:-.0
 .btn.s{height:50px;font-size:14px}
 .btn:disabled{background:#E4E1EA;color:var(--mute);cursor:default}
 .btn.txt{background:transparent;color:var(--sub);font-weight:500;font-size:14px;height:48px}
+.skipgap{height:48px;flex:none}
 .row{display:flex;gap:8px}.row>.btn{flex:1}.row>.btn.p{flex:1.4}
 .err{background:var(--warn-bg);color:var(--warn-fg);border-radius:16px;padding:12px 14px;font-size:14px;display:flex;gap:10px;align-items:flex-start}
 .chip{display:flex;gap:14px;align-items:center;width:100%;text-align:left;background:#fff;border:1.5px solid var(--line);border-radius:20px;padding:16px;cursor:pointer;margin:0 0 10px}
-.chip .rd{width:22px;height:22px;border-radius:50%;border:2px solid #CFCAD9;flex:none;display:grid;place-items:center}.chip .rd i{width:10px;height:10px;border-radius:50%;background:transparent}
+.chip .rd{width:22px;height:22px;border-radius:50%;border:2px solid #CFCAD9;flex:none;display:grid;place-items:center}.chip .rd i{width:10px;height:10px;border-radius:50%;background:transparent}.chip .rd.sq{border-radius:7px}.chip .rd.sq i{border-radius:3px}
 .chip[aria-pressed=true]{border-color:var(--brand)}.chip[aria-pressed=true] .rd{border-color:var(--brand)}.chip[aria-pressed=true] .rd i{background:var(--brand)}
 .chip b{font-size:15px}.chip[disabled]{cursor:default}
 .fld{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:500;color:var(--sub)}
 .fld input,.ta{height:54px;border:1px solid var(--line);border-radius:14px;padding:0 16px;font-size:16px;color:var(--ink);outline:none;background:#fff;width:100%}
 .fld input:focus,.ta:focus{border-color:var(--brand)}
 textarea.ta{height:auto;min-height:92px;padding:12px 16px;resize:vertical}
+textarea.ta.sm{min-height:56px;height:56px}
+.stick{position:sticky;bottom:-28px;margin:0 -24px -28px;padding:12px 24px 28px;background:linear-gradient(rgba(255,255,255,0),#fff 14px);display:flex;flex-direction:column;gap:8px}
 .pill{font-size:12px;font-weight:700;border-radius:8px;padding:4px 8px;white-space:nowrap;background:var(--ghost);color:#4A4458}
 .pill.v{background:#EDE9FE;color:var(--brand-d)}.pill.o{background:var(--warn-bg);color:var(--warn-fg)}.pill.b{background:var(--blue-bg);color:var(--blue-fg)}
 .split{display:flex;justify-content:space-between;align-items:center;gap:10px}
@@ -80,10 +88,14 @@ details{font-size:12px;color:var(--sub)}details>summary{cursor:pointer;min-heigh
 .moabox>button{flex:none;width:96px;height:96px;border:0;background:transparent;padding:0;cursor:pointer}
 .bubble{flex:1;position:relative;background:#fff;border-radius:18px;padding:12px 14px;font-size:14px;line-height:1.55;font-weight:500}
 .bubble::before{content:"";position:absolute;left:-6px;top:50%;margin-top:-6px;width:12px;height:12px;background:#fff;transform:rotate(45deg);border-radius:2px}
+.bubble{word-break:keep-all}
 .bubble span{position:relative;display:block}.bubble small{position:relative;display:block;margin-top:4px;font-size:11px;color:var(--sub)}
 .banner{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:0;background:var(--brand);color:#fff;border-radius:20px;padding:14px 16px;cursor:pointer}
 .banner b{display:block;font-size:15px}.banner span.x{font-size:12px;color:#DDD6FE}
-.tx{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-bottom:1px solid var(--line2)}.tx:last-child{border-bottom:0}
+.tx{display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:12px;align-items:start;padding:12px 0;border-bottom:1px solid var(--line2)}.tx>.cm,.tx>.say2,.tx>.cx{grid-column:2/-1}
+.say2{display:flex;gap:8px;align-items:center;margin-top:6px}.say2 .say{flex:1;margin-top:0;min-width:0;overflow-wrap:anywhere}
+.ed{flex:none;display:flex;align-items:center;gap:4px;height:34px;font-size:12px;font-weight:700;color:var(--brand-d);padding:0 10px;border-radius:10px;background:#fff;border:1px solid #D9D2FA;cursor:pointer}
+.cx{display:flex;justify-content:flex-end;margin-top:4px}.cx button{border:0;background:transparent;color:var(--sub);font-size:12px;padding:6px 4px;cursor:pointer}.tx:last-child{border-bottom:0}
 .gl{flex:none;width:40px;height:40px;border-radius:14px;background:var(--tint);color:var(--brand-d);display:grid;place-items:center;font-weight:900;font-size:15px}
 .tx .m{flex:1;min-width:0}.tx .n{font-size:15px;font-weight:700;overflow-wrap:anywhere}
 .tx .a{font-size:15px;font-weight:900;white-space:nowrap}.tx .a.in{color:var(--brand-d)}
@@ -106,25 +118,115 @@ nav.tabs button[aria-current=page]{color:var(--brand);font-weight:700}
 .leg{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--sub)}.leg b{color:var(--ink)}
 .leg i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
 .tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.tiles>div{background:var(--bg);border-radius:14px;padding:10px 12px}.tiles .k{font-size:11px;color:var(--sub)}.tiles .v{font-size:13px;font-weight:700;white-space:nowrap}
+.tiles>div{display:flex;flex-direction:column;justify-content:space-between;gap:4px}.tiles .k{line-height:1.45;word-break:keep-all}
 .hb{display:grid;grid-template-columns:30px 1fr auto;gap:8px;align-items:center;font-size:12px;color:var(--sub);margin-top:4px}
 .hb.wide{grid-template-columns:52px 1fr auto}.hb .t{height:8px;border-radius:0 6px 6px 0}.hb .t i{display:block;height:100%;border-radius:0 6px 6px 0;background:var(--brand)}.hb.base .t i{background:#CFCAD9}.hb .n{font-weight:700;color:var(--ink);font-size:12px}
 .cta{padding:8px 20px 10px;background:var(--bg);display:flex;gap:8px;flex:none}.cta .btn{flex:1}.cta .btn.p{flex:1.5}
-.sheetbg{position:absolute;inset:0;background:rgba(23,19,31,.45);display:flex;flex-direction:column;justify-content:flex-end;z-index:5}
-.sheet{background:#fff;border-radius:28px 28px 0 0;padding:20px 20px 24px;display:flex;flex-direction:column;gap:10px;max-height:88%;overflow:auto}
 .sec{display:flex;justify-content:space-between;align-items:baseline;padding:4px 4px 0}.sec b{font-size:17px;font-weight:900}.sec a,.sec button{font-size:13px;color:var(--sub);background:none;border:0;cursor:pointer;text-decoration:none;padding:0}
 .goalc{border-radius:24px;padding:18px 20px;display:flex;flex-direction:column;gap:10px}
-.dash{height:56px;border:1.5px dashed #CFCAD9;background:transparent;border-radius:20px;font-size:14px;font-weight:500;color:#4A4458;cursor:pointer;width:100%}
 .tone{display:inline-flex;gap:6px;align-items:center;font-size:12px;font-weight:700;color:#fff;background:rgba(255,255,255,.18);border-radius:999px;padding:4px 10px}
 .tone i{display:inline-block;width:3px;border-radius:1px;background:#fff;opacity:.35;vertical-align:bottom;margin-right:2px}.tone i.on{opacity:1}
+/* 리포트: 최신 하나만 펼치고, 안은 세 칸(할 일·돈 흐름·쟁점)으로 나눈다 */
+main.mn>*{flex-shrink:0}
+/* 스크롤 막대가 생길 때 내용이 옆으로 밀리지 않게 휴대폰처럼 막대를 숨긴다 (휠·터치 스크롤은 그대로) */
+main.mn,main.ob{scrollbar-width:none}main.mn::-webkit-scrollbar,main.ob::-webkit-scrollbar{display:none}
+.clamp{max-height:4.9em;overflow:hidden}
+.more{align-self:flex-start;border:0;background:rgba(255,255,255,.18);color:#fff;border-radius:999px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer}
+details.row1{background:#fff;border-radius:18px;padding:12px 16px}
+details.row1>summary{display:flex;align-items:center;gap:8px;min-height:30px;font-size:14px;color:var(--ink);list-style:none}
+details.row1>summary::-webkit-details-marker{display:none}
+details.row1>summary::after{content:"›";color:var(--mute);font-size:18px;transition:transform .2s}
+details.row1[open]>summary::after{transform:rotate(90deg)}
+details.row1>summary .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
+details.row1 .in{display:flex;flex-direction:column;gap:8px;padding-top:10px}
+details.row1 .in .card{padding:0;border:0;border-radius:0}details.row1 .in .card>.split{display:none}
+.link{align-self:flex-start;border:0;background:none;padding:0;min-height:28px;color:var(--brand-d);font-size:13px;font-weight:700;cursor:pointer}
+.past{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:0;background:#fff;border-radius:18px;padding:14px 16px;font-size:14px;cursor:pointer}
+.past b{flex:1}
+/* 동의 화면: 목업의 "전체 동의 + 필수·선택 목록" */
+.back{width:44px;height:44px;margin-left:-12px;flex:none;border:0;background:transparent;cursor:pointer;display:grid;place-items:center}
+.all{display:flex;align-items:center;gap:12px;width:100%;min-height:64px;margin-top:14px;text-align:left;border:0;border-radius:16px;background:#F6F5F9;padding:0 16px;font-size:17px;font-weight:700;cursor:pointer}
+.all i{width:24px;height:24px;flex:none;border-radius:50%;background:#CFCAD9;display:grid;place-items:center}.all[aria-pressed=true] i{background:var(--brand)}
+.term{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;flex:none;text-align:left;border:0;background:transparent;padding:0 16px;font-size:14px;cursor:pointer}
+.term svg{flex:none;color:#CFCAD9}.term[aria-pressed=true] svg{color:var(--brand)}
+.term em{font-style:normal;font-weight:700;color:var(--sub)}.term em.req{color:var(--brand-d)}
+/* 가입 단계: 본인 확인 → 인증번호 → 기본 정보 → 금융사 → 인증서 → 불러오기 → 결과 (목업 화면) */
+main.ob>*{flex-shrink:0}
+.h-ob{margin:0;font-size:26px;font-weight:900;line-height:1.35;letter-spacing:-.03em}
+.box{height:54px;border:1px solid var(--line);border-radius:14px;padding:0 16px;font-size:17px;color:var(--ink);outline:none;background:#fff;width:100%;min-width:0}
+.box:focus{border-color:var(--brand)}
+.code{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin-top:14px}
+.code div{height:58px;border-radius:14px;background:#F6F5F9;display:grid;place-items:center;font-size:24px;font-weight:900}
+.code div.on{background:#fff;box-shadow:inset 0 0 0 2px var(--brand)}
+.foot.kb{padding:8px 24px 0}
+.kbd{margin:8px -24px 0;padding:6px 4px 10px;background:#D2D4DB;display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.kbd .sg{grid-column:1/-1;height:44px;border:0;border-radius:6px;background:transparent;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.15;color:var(--ink);cursor:pointer;font-size:12px}
+.kbd .sg b{font-size:15px;letter-spacing:.04em}.kbd .sg.on{animation:sug .25s ease-out}.kbd .sg:not(.on){cursor:default}
+.kbd .k{height:46px;border:0;border-radius:6px;background:#fff;box-shadow:0 1px 0 #8E9097;font-size:22px;color:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1;cursor:pointer}
+.kbd .k small{font-size:9px;letter-spacing:.12em;margin-top:2px;color:#000}.kbd .k.dim{background:#ADB0B8;box-shadow:0 1px 0 #8E9097;font-size:17px;cursor:default}
+.kbd .k:active{background:#E7E8EC}
+@keyframes sug{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.kbd .sg.on{animation:none}}
+.pick{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:60px;text-align:left;border:1.5px solid var(--line2);border-radius:16px;background:#fff;padding:10px 16px;font-size:16px;cursor:pointer}
+.pick[aria-pressed=true]{border-color:var(--brand);background:#F8F6FF;font-weight:700}
+.pick i{width:22px;height:22px;flex:none;border-radius:50%;border:2px solid #CFCAD9;display:grid;place-items:center}
+.pick[aria-pressed=true] i{border-color:var(--brand)}.pick[aria-pressed=true] i::after{content:"";width:10px;height:10px;border-radius:50%;background:var(--brand)}
+.orgs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.org{height:66px;border:1.5px solid var(--line2);border-radius:16px;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:13px;cursor:pointer}.org .logo{width:28px;height:28px}
+.foot{flex:none;display:flex;flex-direction:column;gap:6px;padding:8px 24px 16px;background:#fff}
+.org[aria-pressed=true]{border-color:var(--brand);background:#F8F6FF;font-weight:700}
+.logo{width:32px;height:32px;flex:none;border-radius:10px;color:#fff;display:grid;place-items:center;font-size:14px;font-weight:900;font-style:normal}
+.spin{width:20px;height:20px;border-radius:50%;border:3px solid var(--line2);border-top-color:var(--brand);animation:spin .9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+.ghost-link{border:0;background:none;color:var(--sub);font-size:13px;text-decoration:underline;cursor:pointer;min-height:32px;padding:0}
+select.box{width:110px;flex:none;font-size:14px;padding:0 8px}
+.cert{display:flex;align-items:center;gap:14px;width:100%;text-align:left;border:1.5px solid var(--line2);border-radius:18px;background:#fff;padding:14px 18px;cursor:pointer}
+.cert[aria-pressed=true]{border-color:var(--brand);background:#F8F6FF}
+.cert .ci{width:40px;height:40px;flex:none;border-radius:12px;background:var(--ghost);display:grid;place-items:center}
+.cert b{display:block;font-size:15px}.cert span span{display:block;font-size:12px;color:var(--sub)}
+/* 살펴볼 것: 종류별로 묶고, 한 줄을 누르면 어떤 결제인지 펼친다 */
+.group{display:flex;flex-direction:column;gap:6px}
+.group>h3{margin:4px 4px 0;font-size:14px;font-weight:900}.group>p{margin:0 4px 2px;font-size:12px;color:var(--sub)}
+/* 첫 화면: 모아가 위쪽 공간을 돌아다니고, 누르면 동전이 터진다 */
+.play{position:relative;width:100%;flex:1;min-height:180px;overflow:hidden}
+.pet{position:absolute;left:50%;top:100%;width:150px;height:150px;margin:-150px 0 0 -75px;border:0;background:transparent;padding:0;cursor:pointer;transition:transform 1.4s cubic-bezier(.45,.05,.35,1)}
+.pet>span{display:block}.pet:active>span{transform:scale(.92)}
+.hint{position:absolute;left:50%;bottom:100%;margin-bottom:2px;transform:translateX(-50%);background:#fff;border-radius:14px;padding:7px 12px;font-size:13px;font-weight:700;white-space:nowrap;box-shadow:0 4px 14px rgba(75,47,201,.18);animation:pop .35s 1s both;pointer-events:none}
+.hint::after{content:"";position:absolute;left:50%;bottom:-4px;width:10px;height:10px;margin-left:-5px;background:#fff;transform:rotate(45deg)}
+@keyframes pop{from{opacity:0;transform:translateX(-50%) scale(.6)}to{opacity:1;transform:translateX(-50%) scale(1)}}
+@media (prefers-reduced-motion:reduce){.hint{display:none}}
+svg.moa{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.coin{position:absolute;z-index:6;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;background:#FFC93C;border:2px solid #E9A800;color:#9A6A00;font-size:13px;font-weight:900;display:grid;place-items:center;pointer-events:none}
+/* 답한 제안: 수락·거절·보류를 색과 표시 모양으로 나눈다 */
+.dec{flex:none;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;color:#fff}
+.pill.dec-yes,.dec.dec-yes{background:#15803D;color:#fff}.pill.dec-no,.dec.dec-no{background:#BE123C;color:#fff}.pill.dec-later,.dec.dec-later{background:#B45309;color:#fff}
+details.row1.done-yes{background:#F0FDF4}details.row1.done-no{background:#FFF1F2}details.row1.done-later{background:#FFFBEB}
+/* 목표 탭: 모아가 도착점까지 걸어가는 길 */
+.path{position:relative;height:116px}.path .at{position:absolute;left:50%;bottom:calc(100% + 4px);transform:translateX(-50%);background:#fff;color:var(--brand-d);border-radius:12px;padding:3px 10px;font-size:18px;font-weight:900;white-space:nowrap}.path .road{position:absolute;left:0;right:0;bottom:8px;height:10px;border-radius:99px;background:rgba(255,255,255,.25)}.path .road i{display:block;height:100%;border-radius:99px;background:#fff}
+.path .walker{position:absolute;bottom:10px;width:68px;height:68px;border-radius:50%;background:#EFEBFF;display:grid;place-items:center}.path .dest{position:absolute;right:0;bottom:20px;font-size:34px;line-height:1}
+.bubble .one{display:block;font-weight:500;white-space:nowrap;font-size:min(13.5px,3.5vw);letter-spacing:-.02em}
+.meter{height:14px;border-radius:99px;background:var(--tint)}.meter i{display:block;height:100%;border-radius:99px;background:var(--brand)}
+details.why{background:#FFF4CC;border-radius:14px;padding:8px 14px;color:#4A3A10}details.why>summary{color:#92400E;font-weight:700;font-size:12.5px;display:list-item;align-content:center;min-height:28px;line-height:28px}details.why .calc{padding:4px 0 6px;font-size:12.5px}
+.hero.month{background:#2B1E66}.track.gold i{background:#FFC93C}
+.trend{display:flex;gap:8px;align-items:flex-end;margin-top:4px}.trend>div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;font-size:11px;color:var(--sub)}.trend i{display:block;width:100%;border-radius:7px 7px 0 0;background:#C9BEFA}.trend>div:last-child i{background:var(--brand)}.trend b{font-size:10.5px}
+.bubble.say-home{padding:12px 10px;min-width:0}.bubble.say-home span{white-space:pre-line;font-size:min(14px,3.5vw);letter-spacing:-.02em}
+.moabox>#moa{width:84px;height:84px}.moabox>#moa svg{width:84px;height:84px}
+.gear{flex:none;width:44px;height:44px;border:0;border-radius:14px;background:#fff;cursor:pointer;display:grid;place-items:center;color:var(--ink)}
+.set{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line2);font-size:14px}.set:last-child{border-bottom:0}
+.out{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--ghost);border-radius:14px;padding:13px 14px;font-size:14px;font-weight:700;color:var(--ink);text-decoration:none}
+details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>summary{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:48px;font-size:14px;font-weight:700;color:var(--ink)}
 </style>
 </head>
 <body>
-<div class="stage"><div class="phone"><div class="scr" id="scr"><div style="margin:auto;color:#6A6478">불러오는 중…</div></div></div></div>
+<div class="stage"><div class="phone"><div class="scr" id="scr"><div style="margin:auto;color:#6A6478">불러오는 중…</div></div></div><div class="demobar" id="demobar" role="group" aria-label="시연 조작" hidden></div></div>
 <script>
 (function () {
   const E = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const num = (n) => (typeof n === "number" ? n.toLocaleString("ko-KR") : "-");
   const won = (n) => num(n) + "원";
+  const koDay = (d) => (d ? `${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일` : "");
+  const koDayW = (d) => `${koDay(d)} (${"일월화수목금토"[new Date(d + "T00:00:00").getDay()]})`;
   const KIND = { onboarding: "가입 보고서", weekly: "주간 점검", monthly: "월말 돌아보기" };
   const ICON = { 홈: "M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z", 기록: "M5 4h14v16H5zM9 9h6M9 13h6M9 17h3",
     목표: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", 리포트: "M4 20V10M10 20V4M16 20v-6M22 20H2" };
@@ -144,8 +246,10 @@ nav.tabs button[aria-current=page]{color:var(--brand);font-weight:700}
     <text x="78" y="80.5" text-anchor="middle" font-size="12" font-weight="900" fill="#9A6A00" font-family="sans-serif">₩</text>
     <path d="M84 66 C88 68 89 72 87 74" stroke="#7C5CFF" stroke-width="5" stroke-linecap="round" fill="none"></path></svg>`;
   const scr = document.getElementById("scr");
-  let S = null, tab = "홈", picked = {}, answered = {}, busy = false, nAns = 0, started = false, poke = 0, sheetOpen = false;
-  const POKES = ["거래마다 왜 썼는지 한 줄만 남겨 줘!", "하루를 넘기면 새 거래가 들어와.", "일요일마다 주간 점검이 와.", "제안은 수락·보류·거절 중에 네가 골라."];
+  let S = null, tab = "홈", picked = {}, answered = {}, busy = false, nAns = 0, started = false, poke = 0;
+  // 리포트 탭에서 보고 있는 것. 새 리포트가 오면 최신·할 일 칸으로 돌아간다
+  let rep = { latest: null, key: null, full: false, all: false, issue: null };
+  const POKES = ["거래마다 왜 썼는지\n한 줄만 남겨 줘!", "새 거래는\n기록 탭에서 볼 수 있어.", "일요일마다\n주간 점검이 와.", "제안은 수락·보류·거절 중에\n네가 골라."];
 
   async function call(path, body) {
     if (busy) return; busy = true;
@@ -162,6 +266,8 @@ nav.tabs button[aria-current=page]{color:var(--brand);font-weight:700}
   }
   const post = (p, b) => call(p, b || {});
   const val = (id) => (document.getElementById(id) || {}).value || "";
+  // 달력은 min 으로 막는다. 직접 타자로 지난 날짜를 넣은 경우는 보내기 전에 여기서 막는다
+  const dateOk = (id) => { const el = document.getElementById(id); el.setCustomValidity(""); if (el.value && el.value >= el.min) return true; el.setCustomValidity("오늘 이후 날짜를 골라 주세요."); el.reportValidity(); el.oninput = () => el.setCustomValidity(""); return false; };
 
   // ------------------------------------------------------------------ 조각
   const err = () => S.error ? `<div class="err" role="alert">${WARN}<span>${E(S.error)}</span></div>` : "";
@@ -184,25 +290,62 @@ nav.tabs button[aria-current=page]{color:var(--brand);font-weight:700}
   }
   const msg = rich;
   const plain = (t) => fmtNum(E(String(t || "").split("\n").find((l) => l.trim()) || "").replace(/\*\*(.+?)\*\*/g, "$1").replace(/^[-•*#\s]+/, ""));
-  const top = (pct) => `<header class="bar0"><div class="t"><i style="width:${pct}%"></i></div><span class="d">데모</span></header>`;
-  // 판단 방식(실제 LLM / 확인용 / 가짜 LLM)을 항상 보인다. 실제가 아닌 것을 실제처럼 보이게 하지 않는다.
+  let lastPct = 0;     // 화면을 다시 그려도 막대가 이전 위치에서 부드럽게 이어지게 한다
+  const BACK = '<button class="back" id="back" aria-label="이전 질문"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#17131F" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg></button>';
+  const GHOST = BACK.replace('<button class="back"', '<button class="back" style="visibility:hidden" tabindex="-1" aria-hidden="true" disabled');      // 화살표가 없는 화면도 같은 자리를 비워 둔다
+  const top = (pct, back, hold) => { const from = lastPct; lastPct = pct; requestAnimationFrame(() => requestAnimationFrame(() => { const i = document.querySelector(".bar0 .t i"); if (i) i.style.width = pct + "%"; }));
+    return `<header class="bar0">${back ? BACK : hold ? GHOST : ""}<div class="t"><i style="width:${from}%"></i></div>${DEV ? '<span class="d">데모</span>' : ""}</header>`; };
+  // 판단 방식(실제 LLM / 확인용 / 가짜 LLM)과 가상 데이터 표시는 주소에 ?dev=1 을 붙였을 때만 보인다 (사용자 화면에서는 뺀다)
+  const DEV = new URLSearchParams(location.search).has("dev");
   const modePill = () => (S && S.mode ? `<span class="demo mode ${S.mode.real ? "" : "fake"}" title="${E(S.mode.note)}">${E(S.mode.label)}</span>` : "");
-  const hd = (small, title) => `<header class="hd"><div><div class="s">${E(small)}</div><h1>${E(title)}</h1></div><span class="demo-wrap">${modePill()}<span class="demo">가상 데이터</span></span></header>`;
+  const hd = (small, title) => `<header class="hd"><div><div class="s">${E(small)}</div><h1>${E(title)}</h1></div>${DEV ? `<span class="demo-wrap">${modePill()}<span class="demo">가상 데이터</span></span>` : ""}</header>`;
   const nav = () => `<nav class="tabs" aria-label="하단 탭">${TABS.map((t) => `<button data-tab="${t}" aria-current="${t === tab ? "page" : "false"}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICON[t]}"></path></svg>${t}</button>`).join("")}</nav>`;
   function toneChip(t) {
     if (!t) return "";
     const h = [6, 9, 12];
-    return `<span class="tone" title="말투 단계는 코드가 정해요"><span aria-hidden="true">${[1, 2, 3].map((i) => `<i class="${i <= t.level ? "on" : ""}" style="height:${h[i - 1]}px"></i>`).join("")}</span>말투 ${E(t.name)}</span>`;
+    return `<span class="tone"><span aria-hidden="true">${[1, 2, 3].map((i) => `<i class="${i <= t.level ? "on" : ""}" style="height:${h[i - 1]}px"></i>`).join("")}</span>말투 ${E(t.name)}</span>`;
   }
+  function missed(f) {
+    if (f.action === "해지") { const m = /^\d{4}-(\d{2})-(\d{2}) 다시 결제/.exec(f.calc || ""); return m ? `${+m[1]}월 ${+m[2]}일에 또 결제됐어요` : "또 결제됐어요"; }
+    if (f.action === "줄이기" || f.action === "끊기") return "아직 줄지 않았어요";
+    if (f.action === "상한 정하기") return "상한을 넘었어요";
+    if (f.action === "경비 청구") return "아직 안 들어왔어요";
+    return "이번엔 놓쳤어요";
+  }
+  const stateText = (f) => (f.state === "안 지킴" ? missed(f) : f.state === "아직 모름" ? "확인 중" : f.state);
+  const subject = (w) => w + ((w.charCodeAt(w.length - 1) - 0xAC00) % 28 ? "이" : "가");
   const stateStyle = (s) => ({ 지킴: "v", "일부 지킴": "b", "안 지킴": "o" }[s] || "");
-  function issue(i) {
+  const KINDS = {
+    "정기결제 중복": ["겹치는 구독", "같은 종류의 구독을 2개 이상 내고 있어요"],
+    "정기결제 가격 변경": ["구독료가 올랐어요", "최근에 결제 금액이 바뀌었어요"],
+    "습관 지출": ["자주 쓰는 지출", "되풀이해서 나가는 지출이에요"],
+    "지출 급증": ["갑자기 늘어난 지출", "2주 연속 평소보다 많이 나갔어요"],
+    "이유 반복": ["같은 이유로 반복", "같은 이유를 남긴 지출이 되풀이돼요"],
+    "새 결제": ["새로 생긴 결제", "처음 보이는 정기성 결제예요"],
+    "큰 지출": ["큰 지출", "한 번에 크게 나간 돈이에요"],
+  };
+  const md = (d) => +d.slice(5, 7) + "월 " + +d.slice(8, 10) + "일";
+  function issueSummary(i) {
+    if (i.value == null) return "";
+    if (i.type === "정기결제 중복") return "월 " + won(i.value);
+    if (i.type === "정기결제 가격 변경" && i.base != null) return `${num(i.base)} → ${won(i.value)}`;
+    if ((i.type === "습관 지출" || i.type === "지출 급증") && (i.base == null || i.base === i.value)) return "주 평균 " + won(i.value);
+    return won(i.value);
+  }
+  function issueRow(i, openId, onboarding) {
     const worse = i.direction === "나빠짐";
-    const dir = i.direction ? `<span class="pill ${worse ? "o" : i.direction === "좋아짐" ? "v" : ""}">${E(i.direction)}</span>` : "";
-    const hi = Math.max(i.value || 0, i.base || 0, 1), w = (v) => (v == null ? 0 : Math.max(2, Math.round(v / hi * 100)));
-    const bars = i.value != null ? `<div class="hb"><span>이번</span><div class="t"><i style="width:${w(i.value)}%"></i></div><span class="n">${won(i.value)}</span></div>` +
-      (i.base != null ? `<div class="hb base"><span>기준</span><div class="t"><i style="width:${w(i.base)}%"></i></div><span class="n">${won(i.base)}</span></div>` : "") : "";
-    return `<div class="card ${worse ? "warn" : ""}" style="gap:8px"><div class="split"><span style="display:flex;gap:10px;align-items:center">${worse ? `<span class="ic">${WARN}</span>` : ""}<b style="font-size:16px">${E(i.target)}</b></span>
-      <span style="display:flex;gap:6px">${i.certainty === "잠정" ? '<span class="pill">잠정</span>' : ""}${dir}</span></div><div class="body">${E(i.type)} · ${E(i.status)}</div>${bars}</div>`;
+    const state = i.status === "해결" ? "해결" : i.direction && i.direction !== "그대로" ? i.direction : "";
+    const names = i.type === "정기결제 중복" ? (i.items || []).map((x) => x.내용).join(" · ") : "";
+    const compare = i.base != null && i.value != null && i.base !== i.value && i.type !== "정기결제 가격 변경" ? `<div class="body">평소 ${won(i.base)} → 최근 ${won(i.value)}</div>` : "";
+    const rows = (i.items || []).map((x) => `<div class="li"><span>${E(x.내용)} <span class="sub">${md(x.날짜)}</span></span><b>${won(Math.abs(x.금액))}</b></div>`).join("");
+    return `<details class="row1 ${worse ? "warn" : ""}" ${openId === i.issue_id ? "open" : ""}><summary><span class="grow">${E(i.target)}${names ? `<br><span class="sub" style="font-weight:400;font-size:12px">${E(names)}</span>` : ""}</span>
+      ${i.certainty === "잠정" && !onboarding ? '<span class="pill">추정</span>' : ""}${state ? `<span class="pill ${worse ? "o" : "v"}">${state}</span>` : ""}<b style="white-space:nowrap;font-size:13px">${issueSummary(i)}</b></summary><div class="in">${compare}${rows ? `<div class="sub" style="font-size:12px">${i.type === "습관 지출" || i.type === "지출 급증" ? "최근 결제" : "해당 결제"}</div><div>${rows}</div>` : ""}</div></details>`;
+  }
+  function issueGroups(list, openId, onboarding) {
+    return [...new Set(list.map((i) => i.type))].map((type) => {
+      const [title, desc] = KINDS[type] || [type, ""];
+      return `<div class="group"><h3>${E(title)}</h3><p>${E(desc)}</p>${list.filter((i) => i.type === type).map((i) => issueRow(i, openId, onboarding)).join("")}</div>`;
+    }).join("");
   }
 
   // 이번 달 예상 범위 그래프: 막대(예상 범위) 위에 예상 값(점), 월 목표(검은 선), 0(회색 선)
@@ -215,212 +358,765 @@ nav.tabs button[aria-current=page]{color:var(--brand);font-weight:700}
       <div class="leg"><span><i style="background:var(--brand)"></i>예상 <b>${won(f.expected)}</b></span>${f.target != null ? `<span><i style="background:var(--ink)"></i>월 목표 <b>${won(f.target)}</b></span>` : ""}<span><i style="background:#C9BEFA"></i>범위 <b>${won(f.low)} ~ ${won(f.high)}</b></span></div>`;
   }
   const JUDGE = { "닿을 것 같음": "v", "모자랄 것 같음": "o", "아직 모름": "" };
+  const judgeText = (j) => (j === "아직 모름" ? "더 지켜봐야 해요" : j);
+  const over = (f) => f && f.days_left === 0 && f.target != null;
+  // [꼬리표 글, 색] 또는 null
+  const verdict = (f) => over(f) ? (f.expected >= f.target ? ["목표 달성", "v"] : ["목표 못 채움", "o"]) : f && f.judge ? [judgeText(f.judge), JUDGE[f.judge]] : null;
+  function resultCard(f, asOf) {
+    const diff = f.expected - f.target, m = +f.month.slice(5);
+    return `<section class="card"><div class="split sub"><span>${m}월에 남은 돈</span><span>${m}월 마감</span></div>
+      <div class="big" style="font-size:34px;color:var(--ink);white-space:nowrap">${num(f.expected)}<span style="font-size:16px;font-weight:700">원</span></div>
+      <div style="font-size:15px;font-weight:700;color:${diff >= 0 ? "#15803D" : "var(--warn-fg)"}">${diff >= 0 ? (diff ? `목표보다 ${won(diff)} 더 모았어요` : "목표를 딱 채웠어요") : `목표보다 ${won(-diff)} 모자랐어요`}</div>
+      <div class="tiles" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div><div class="k">월 목표</div><div class="v">${won(f.target)}</div></div><div><div class="k">남은 돈 (수입−지출)</div><div class="v">${won(f.expected)}</div></div></div>
+      ${DEV ? `<details><summary>계산 보기</summary><div class="calcbox">${E(f.calc)}</div></details>` : ""}<div class="sub" style="font-size:12px">${E(String(asOf).replace(/^\d{4}-\d{2}-\d{2}/, koDay))} 기준</div></section>`;
+  }
   function forecastCard(f, asOf) {
-    const pill = f.judge ? `<span class="pill ${JUDGE[f.judge]}">${E(f.judge)}</span>` : '<span class="pill">1주차라 판정은 다음 주부터</span>';
+    if (over(f)) return resultCard(f, asOf);
+    const pill = f.judge ? `<span class="pill ${JUDGE[f.judge]}">${E(judgeText(f.judge))}</span>` : '<span class="pill">1주차라 판정은 다음 주부터</span>';
     return `<section class="card"><div class="split sub"><span>${+f.month.slice(5)}월 남는 돈 예상</span><span>D-${f.days_left} 월말</span></div>
       <div class="big" style="font-size:34px;color:var(--ink);white-space:nowrap">${num(f.expected)}<span style="font-size:16px;font-weight:700">원</span></div><div>${pill}</div>
       ${rangeChart(f)}
-      <div class="tiles"><div><div class="k">월 목표</div><div class="v">${f.target != null ? won(f.target) : "-"}</div></div><div><div class="k">지금까지 (수입−지출)</div><div class="v">${won(f.so_far)}</div></div><div><div class="k">예상 부족분</div><div class="v">${f.gap != null ? won(f.gap) : "-"}</div></div></div>
-      <details><summary>${E(asOf)} 기준 · 계산 보기</summary><div class="calcbox">${E(f.calc)}</div></details></section>`;
+      <div class="tiles"><div><div class="k">월 목표</div><div class="v">${f.target != null ? won(f.target) : "-"}</div></div><div><div class="k">지금까지<br>(수입−지출)</div><div class="v">${won(f.so_far)}</div></div><div><div class="k">예상 부족분</div><div class="v">${f.gap != null ? won(f.gap) : "-"}</div></div></div>
+      ${DEV ? `<details><summary>계산 보기</summary><div class="calcbox">${E(f.calc)}</div></details>` : ""}<div class="sub" style="font-size:12px">${E(String(asOf).replace(/^\d{4}-\d{2}-\d{2}/, koDay))} 기준</div></section>`;
   }
 
   // ------------------------------------------------------------------ 가입
+  // 움직임을 줄이도록 설정한 기기에서는 돌아다니지도 터지지도 않는다
+  let petTimer = null;
+  function playPet() {
+    const zone = document.getElementById("play"), pet = document.getElementById("pet");
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const rand = (a, b) => a + Math.random() * (b - a);
+    clearInterval(petTimer);
+    if (still) return;
+    const move = () => {
+      if (!pet.isConnected) { clearInterval(petTimer); return; }
+      const x = Math.max(0, (zone.clientWidth - 150) / 2), y = Math.max(0, zone.clientHeight - 150 - 44);
+      pet.style.transform = `translate(${rand(-x, x)}px, ${-rand(0, y)}px) rotate(${rand(-10, 10)}deg)`;
+    };
+    petTimer = setInterval(move, 1700);
+    setTimeout(move, 500);
+    pet.onclick = () => { const hint = document.getElementById("hint"); if (hint) hint.remove(); };
+  }
+  // 어느 화면의 모아든 누르면 동전이 터진다. 동전은 휴대폰 틀에 붙여서 화면을 다시 그려도 끝까지 날아간다.
+  // 잡기 단계(capture)에서 처리해야 눌렀을 때 다시 그려지는 화면에서도 모아의 위치를 알 수 있다
+  function burst(moa) {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const phone = document.querySelector(".phone"), z = phone.getBoundingClientRect(), r = moa.getBoundingClientRect();
+    const cx = r.left - z.left + r.width / 2, cy = r.top - z.top + r.height / 2, rand = (a, b) => a + Math.random() * (b - a);
+    for (let i = 0; i < 16; i++) {
+      const coin = document.createElement("i");
+      coin.className = "coin"; coin.textContent = "₩"; coin.style.fontStyle = "normal";
+      coin.style.left = cx + "px"; coin.style.top = cy + "px";
+      phone.appendChild(coin);
+      const angle = (i / 16) * Math.PI * 2 + rand(-.2, .2), far = rand(70, 150), dx = Math.cos(angle) * far, dy = Math.sin(angle) * far;
+      coin.animate([{ transform: "translate(0,0) scale(.4)", opacity: 1 }, { transform: `translate(${dx}px,${dy}px) scale(1.1) rotate(${rand(-180, 180)}deg)`, opacity: 1, offset: .6 },
+        { transform: `translate(${dx * 1.15}px,${dy + 60}px) scale(.8)`, opacity: 0 }], { duration: rand(700, 1000), easing: "cubic-bezier(.2,.7,.4,1)", fill: "forwards" }).onfinish = () => coin.remove();
+    }
+  }
+  document.addEventListener("click", (e) => {
+    const button = e.target.closest("button");
+    const moa = e.target.closest("svg.moa") || (button && button.querySelector("svg.moa"));
+    if (moa && !moa.closest("#moa")) burst(moa);        // 홈의 모아는 말이 바뀌므로 동전은 터뜨리지 않는다
+  }, true);
   function intro() {
     scr.className = "scr intro";
     scr.innerHTML = `<main class="ob" style="padding-bottom:32px">
-      <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:18px">
-        ${MOA(150, "moa")}<h1 style="margin:0;font-size:30px;font-weight:900;line-height:1.3;letter-spacing:-.03em">새는 돈은 막고<br>목표엔 가까이</h1>
-        <p style="margin:0;font-size:15px;color:var(--sub);line-height:1.6">흩어진 계좌·카드를 한 번에 모아<br>목표까지 같이 갈게요</p></div>
+      <div style="flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;text-align:center;gap:14px">
+        <div class="play" id="play"><button class="pet" id="pet" aria-label="모아, 누르면 동전이 터져요"><i class="hint" id="hint" style="font-style:normal">눌러 봐! 🪙</i><span>${MOA(150, "moa")}</span></button></div>
+        <div style="font-size:44px;font-weight:900;letter-spacing:-.04em;color:var(--brand);line-height:1">모아</div><h1 style="margin:0;font-size:30px;font-weight:900;line-height:1.3;letter-spacing:-.03em">새는 돈은 막고<br>목표엔 가까이</h1>
+        <p style="margin:0 0 28px;font-size:15px;color:var(--sub);line-height:1.6">흩어진 계좌·카드를 한 번에 모아<br>목표까지 같이 갈게요</p></div>
       <button class="btn" id="go">시작하기</button></main>`;
     document.getElementById("go").onclick = () => { started = true; render(); };
+    playPet();
+  }
+  // 약관 항목. 가맹점 이름·주문 내역은 필수라 거래 항목에 함께 적고, 적요만 금융사 고르기 화면에서 선택으로 받는다. 서비스에 보내는 것은 데이터 동의(S.consents 의 키)뿐이고, 약관·나이·알림은 아직 화면에서만 확인한다
+  function terms() {
+    return [{ id: "svc", req: true, label: "서비스 이용약관" }, { id: "priv", req: true, label: "개인정보 수집·이용" },
+      { id: "거래", req: true, label: "마이데이터 전송요구 (거래 내역·가맹점 이름·주문 내역)" }, { id: "age", req: true, label: "만 14세 이상이에요" },
+      { id: "mkt", req: false, label: "혜택·이벤트 알림 받기" }];
   }
   function consent() {
-    const on = picked.consents || (picked.consents = new Set(["거래"]));
+    const on = picked.consents || (picked.consents = new Set());
+    const list = terms(), all = list.every((t) => on.has(t.id)), ok = list.every((t) => !t.req || on.has(t.id));
     scr.className = "scr white";
-    scr.innerHTML = top(15) + `<main class="ob">${err()}<h2 class="t1">서비스 이용을 위해<br>동의가 필요해요</h2>
-      <p class="sub" style="margin:0">${E(S.persona)} 페르소나의 가상 데이터예요. 실제 개인 정보가 아니에요.</p>
-      <div style="margin-top:6px">${S.consents.map(([k, req, label]) => `<button class="chip" data-c="${E(k)}" aria-pressed="${on.has(k)}" ${req ? "disabled" : ""}><span class="rd"><i></i></span><span><b>${E(label)}</b>${req ? ' <span class="sub">필수</span>' : ""}</span></button>`).join("")}</div>
-      <div style="flex:1"></div><button class="btn" id="go">동의하고 계속</button></main>`;
+    scr.innerHTML = `<header class="bar0"><button class="back" id="back" aria-label="뒤로"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#17131F" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg></button><div class="t"><i style="width:15%"></i></div>${DEV ? '<span class="d">데모</span>' : ""}</header>
+      <main class="ob">${err()}<h2 class="t1">서비스 이용을 위해<br>동의가 필요해요</h2>
+      ${DEV ? `<p class="sub" style="margin:0">${E(S.persona)} 페르소나의 가상 데이터예요. 실제 개인 정보가 아니에요.</p>` : ""}
+      <button class="all" id="all" aria-pressed="${all}"><i>${CHECK("#fff", 14)}</i>전체 동의</button>
+      <div>${list.map((t) => `<button class="term" data-c="${E(t.id)}" aria-pressed="${on.has(t.id)}">${CHECK("currentColor", 18)}<span><em class="${t.req ? "req" : ""}">[${t.req ? "필수" : "선택"}]</em> ${E(t.label)}</span></button>`).join("")}</div>
+      <div style="flex:1"></div><button class="btn" id="go" style="flex:none" ${ok ? "" : "disabled"}>동의하고 계속</button></main>`;
+    document.getElementById("back").onclick = () => { started = false; render(); };
+    document.getElementById("all").onclick = () => { list.forEach((t) => (all ? on.delete(t.id) : on.add(t.id))); consent(); };
     scr.querySelectorAll("[data-c]").forEach((b) => b.onclick = () => { const k = b.dataset.c; on.has(k) ? on.delete(k) : on.add(k); consent(); });
-    document.getElementById("go").onclick = () => post("/api/connect", { consents: [...on] });
+    document.getElementById("go").onclick = () => goStep("auth");
+  }
+  // ------------------------------------------------------------------ 가입 단계 (목업 화면)
+  // 여기서 고르거나 적는 값은 화면에만 있고 서버에 보내지도 저장하지도 않는다. 서비스에 가는 것은 데이터 동의뿐이다
+  const STEPS = ["auth", "code", "p0", "p1", "orgs", "cert", "loading"];
+  const PROFILE = [
+    ["지금 어떤 일을 하고 있나요?", "맞춤 절약 방법을 고를 때 써요.", ["대학생", "취업 준비 중", "직장인", "프리랜서·자영업"]],
+    ["어디에서 살고 있나요?", "주거비·관리비 절약 방법이 달라져요.", ["혼자 자취", "가족과 함께", "기숙사·셰어하우스", "룸메이트와 함께"]],
+  ];
+  const CERTS = [["simple", "간편인증", "휴대폰 앱으로 빠르게", "M8 3h8v18H8zM11 18h2"], ["joint", "공동인증서", "기존 인증서 사용", "M5 4h14v16H5zM9 9h6M9 13h4"], ["finance", "금융인증서", "클라우드 보관 인증서", "M4 14a8 8 0 0 1 16 0M12 14v6"]];
+  const CARRIERS = ["SKT", "KT", "LG U+", "SKT 알뜰폰", "KT 알뜰폰", "LG U+ 알뜰폰"];
+  // 금융사 목록은 목업의 예시 이름이다. 가상 데이터의 금융사는 이 이름으로 바꿔 보인다
+  const ORGS = [["A은행", "#2563EB", "은행"], ["B은행", "#0F766E", "은행"], ["C뱅크", "#CA8A04", "은행"], ["D은행", "#7C3AED", "은행"], ["E저축", "#DC2626", "은행"], ["F증권", "#475569", "은행"],
+    ["X카드", "#17131F", "카드"], ["Y카드", "#EA580C", "카드"], ["Z카드", "#0891B2", "카드"]];
+  const ALIAS = { 데모은행: "A은행", 나무은행: "C뱅크", 데모카드: "X카드", 데모체크: "X카드" };
+  const alias = (name) => ALIAS[name] || name;
+  const colorOf = (name) => (ORGS.find(([n]) => n === name) || [name, "#475569"])[1];
+  const dataOrgs = () => (S.institutions || []).map((o) => alias(o.name));          // 가상 데이터가 있는 곳
+  let codeTimer = null, suggestTimer = null;
+  const CODE = "382915";      // 실제 문자는 보내지 않는다. 휴대폰이 문자 인증번호를 키보드 위에 띄워 주는 모습을 흉내 낸다
+  let loadTimer = null;
+  const DATA_NOTE = { 적요: "누구와 주고받았는지, 메모를 알아요" };
+  const goStep = (name) => { picked.step = name; render(); };
+  const chosenOrgs = () => ORGS.filter(([name]) => picked.orgs.has(name));
+  const logo = (name, color) => `<i class="logo" style="background:${color}">${E(name.slice(0, 1))}</i>`;
+  function stepPage(body, foot) {
+    const i = STEPS.indexOf(picked.step);
+    scr.className = "scr white";
+    scr.innerHTML = `<header class="bar0"><button class="back" id="back" aria-label="뒤로"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#17131F" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg></button><div class="t"><i style="width:${17 + i * 1.5}%"></i></div>${DEV ? '<span class="d">데모</span>' : ""}</header>
+      <main class="ob">${err()}${body}</main><div class="foot">${foot}</div>`;
+    document.getElementById("back").onclick = () => goStep(picked.step === "csv" ? "orgs" : i > 0 ? STEPS[i - 1] : null);
+  }
+  const nextBtn = (label, off) => `<button class="btn" id="next" ${off ? "disabled" : ""}>${label}</button>`;
+  const onNext = (name) => { document.getElementById("next").onclick = () => goStep(name); };
+  // 인증번호 3분 제한. 실제 문자는 보내지 않는 화면이다
+  function codeStep() {
+    picked.codeUntil = picked.codeUntil || Date.now() + 180000;
+    picked.codeVal = picked.codeVal || "";
+    const KEYS = [["1", ""], ["2", "ABC"], ["3", "DEF"], ["4", "GHI"], ["5", "JKL"], ["6", "MNO"], ["7", "PQRS"], ["8", "TUV"], ["9", "WXYZ"]];
+    const kbd = `<div class="kbd" aria-label="숫자 키패드"><button class="sg" id="sg" disabled aria-label="문자로 온 인증번호"></button>
+      ${KEYS.map(([n, l]) => `<button class="k" data-k="${n}">${n}<small>${l}</small></button>`).join("")}
+      <button class="k dim" tabindex="-1" aria-hidden="true">+*#</button><button class="k" data-k="0">0</button><button class="k" data-k="del" aria-label="지우기"><svg width="26" height="20" viewBox="0 0 26 20" fill="none" stroke="#000" stroke-width="1.6" stroke-linejoin="round"><path d="M8 1h15a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8L1 10zM12 6l7 8M19 6l-7 8"/></svg></button></div>`;
+    stepPage(`<h2 class="h-ob">문자로 받은<br>인증번호를 입력해 주세요</h2><div class="code" aria-label="인증번호">${CODE.split("").map(() => "<div></div>").join("")}</div>
+      <div class="split"><b id="left" style="font-size:13px;color:var(--brand-d)" role="timer"></b>${picked.resent ? '<span class="sub">다시 보냈어요</span>' : ""}</div>
+      <div style="text-align:center"><span class="sub">인증번호가 오지 않나요?</span> <button class="ghost-link" id="resend">다시 받기</button></div>`, `${nextBtn("확인", true)}${kbd}`);
+    document.querySelector(".foot").classList.add("kb");
+    const paint = () => {      // 눌러도 화면을 다시 그리지 않고 칸과 버튼만 바꾼다
+      const v = picked.codeVal;
+      document.querySelectorAll(".code div").forEach((d, n) => { d.textContent = v[n] || ""; d.className = n === v.length ? "on" : ""; });
+      const sec = Math.max(0, Math.ceil((picked.codeUntil - Date.now()) / 1000));
+      document.getElementById("next").disabled = !sec || v.length < CODE.length;
+    };
+    document.querySelectorAll("[data-k]").forEach((b) => b.onclick = () => {
+      const k = b.dataset.k;
+      picked.codeVal = k === "del" ? picked.codeVal.slice(0, -1) : (picked.codeVal + k).slice(0, CODE.length);
+      paint();
+    });
+    document.getElementById("resend").onclick = () => { picked.codeUntil = Date.now() + 180000; picked.resent = true; picked.codeVal = ""; codeStep(); };
+    document.getElementById("next").onclick = () => { clearInterval(codeTimer); goStep("p0"); };
+    clearTimeout(suggestTimer);
+    suggestTimer = setTimeout(() => {      // 잠시 뒤 키패드 위에 문자로 온 인증번호가 뜨고, 누르면 채워진다 (휴대폰 자동입력 흉내)
+      const sg = document.getElementById("sg");
+      if (!sg || picked.step !== "code") return;
+      sg.disabled = false; sg.classList.add("on");
+      sg.innerHTML = `<span>메시지에서 가져옴</span><b>${CODE}</b>`;
+      sg.onclick = () => { picked.codeVal = CODE; paint(); };
+    }, 500);
+    const tick = () => {
+      const out = document.getElementById("left");
+      if (!out || picked.step !== "code") { clearInterval(codeTimer); return; }
+      const sec = Math.max(0, Math.ceil((picked.codeUntil - Date.now()) / 1000));
+      out.textContent = sec ? `남은 시간 ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}` : "시간이 지났어요. 다시 받아 주세요.";
+      paint();
+      if (!sec) clearInterval(codeTimer);
+    };
+    clearInterval(codeTimer);
+    codeTimer = setInterval(tick, 250);
+    tick();
+  }
+  function signup() {
+    const step = picked.step;
+    picked.orgs = picked.orgs || new Set(dataOrgs());
+    picked.profile = picked.profile || {};
+    picked.cert = picked.cert || "simple";
+    picked.carrier = picked.carrier || "KT";            // 입력값은 서버로 보내지 않는 모양만 있는 단계라, 다른 칸처럼 채워 둔다
+    if (step === "auth") {
+      stepPage(`<h2 class="h-ob">본인 확인을 할게요</h2>
+        <label class="fld">이름<input class="box" value="김모아" autocomplete="off"></label>
+        <div class="fld"><span>생년월일 · 성별</span><div style="display:flex;align-items:center;gap:8px"><input class="box" style="flex:1.2" value="020314" inputmode="numeric" maxlength="6" aria-label="생년월일 6자리" autocomplete="off"><span>—</span><div class="box" style="flex:1;display:flex;align-items:center;gap:4px"><b>4</b><span style="font-size:10px;letter-spacing:2px;color:#B5AFC2">●●●●●●</span></div></div></div>
+        <div class="fld"><span>휴대폰 번호</span><div style="display:flex;gap:8px"><select class="box" id="carrier" aria-label="통신사"><option value="">통신사</option>${CARRIERS.map((c) => `<option ${picked.carrier === c ? "selected" : ""}>${c}</option>`).join("")}</select><input class="box" value="010-0000-0000" inputmode="tel" autocomplete="off" aria-label="휴대폰 번호"></div></div>`, nextBtn("인증번호 받기"));
+      document.getElementById("carrier").onchange = (e) => { picked.carrier = e.target.value; };
+      document.getElementById("next").onclick = () => { picked.codeUntil = 0; picked.resent = false; picked.codeVal = ""; goStep("code"); };
+    } else if (step === "code") {
+      codeStep();
+    } else if (step[0] === "p") {
+      const n = +step[1], [title, sub, opts] = PROFILE[n], sel = picked.profile[n];
+      stepPage(`<div class="lab">${n + 1}/${PROFILE.length} · 기본 정보</div><h2 class="h-ob" style="font-size:min(25px,6.4vw);white-space:nowrap">${title}</h2><p class="sub" style="margin:0">${sub}</p>
+        <div style="display:flex;flex-direction:column;gap:8px">${opts.map((o) => `<button class="pick" data-o="${E(o)}" aria-pressed="${sel === o}">${E(o)}<i></i></button>`).join("")}</div>`, nextBtn("다음", !sel));
+      scr.querySelectorAll("[data-o]").forEach((b) => b.onclick = () => { picked.profile[n] = b.dataset.o; signup(); });
+      onNext(STEPS[STEPS.indexOf(step) + 1]);
+    } else if (step === "orgs") {
+      const count = picked.orgs.size, missing = dataOrgs().filter((n) => !picked.orgs.has(n));
+      stepPage(`<h2 class="h-ob" style="font-size:min(25px,6.4vw);white-space:nowrap">쓰고 있는 금융사를 골라 주세요</h2><p class="sub" style="margin:0">마이데이터로 계좌·카드 내역을 한 번에 불러와요.</p>
+        ${["은행", "카드"].map((group) => `<div class="sub" style="font-weight:700">${group}</div><div class="orgs">${ORGS.filter((o) => o[2] === group).map(([name, color]) => `<button class="org" data-g="${E(name)}" aria-pressed="${picked.orgs.has(name)}">${logo(name, color)}${E(name)}</button>`).join("")}</div>`).join("")}
+        <div class="sub" style="font-size:11px">기관명은 예시예요.</div>
+        <div class="sub" style="font-weight:700;margin-top:6px">더 가져올 정보 (선택)</div>
+        <div>${S.consents.filter(([k]) => k === "적요").map(([k, , label]) => `<button class="term" data-c="${E(k)}" aria-pressed="${picked.consents.has(k)}" style="padding:6px 4px">${CHECK("currentColor", 18)}<span>${E(label)}<br><span class="sub" style="font-size:12px">${E(DATA_NOTE[k] || "")}</span></span></button>`).join("")}</div>`, nextBtn(missing.length ? missing.join("·") + "도 골라 주세요" : count + "곳 연결하기", missing.length > 0) + '<button class="ghost-link" id="csv">나중에 연결할게요 (CSV로 올리기)</button>');
+      document.getElementById("csv").onclick = () => goStep("csv");
+      const toggle = (set, k) => { const y = scr.querySelector("main").scrollTop; set.has(k) ? set.delete(k) : set.add(k); signup(); scr.querySelector("main").scrollTop = y; };
+      scr.querySelectorAll("[data-g]").forEach((b) => b.onclick = () => toggle(picked.orgs, b.dataset.g));
+      scr.querySelectorAll("[data-c]").forEach((b) => b.onclick = () => toggle(picked.consents, b.dataset.c));
+      onNext("cert");
+    } else if (step === "csv") {
+      stepPage(`<h2 class="h-ob">CSV 파일을<br>올려 주세요</h2><p class="sub" style="margin:0">은행·카드 앱에서 내려받은 거래내역 파일이에요.</p>
+        <label class="fld">거래내역 파일 (.csv)<input class="box" type="file" accept=".csv" style="padding:14px 16px;font-size:14px"></label>
+        <div class="err">CSV 올리기는 아직 준비 중이에요. 뒤로 가서 금융사를 연결해 주세요.</div>`, nextBtn("올리기", true));
+    } else if (step === "cert") {
+      stepPage(`<h2 class="h-ob">어떤 인증서로<br>연결할까요?</h2><p class="sub" style="margin:0">한 번 인증하면 고른 금융사를 모두 연결해요.</p>
+        <div style="display:flex;flex-direction:column;gap:12px">${CERTS.map(([id, name, desc, icon]) => `<button class="cert" data-k="${id}" aria-pressed="${picked.cert === id}"><span class="ci"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#4A4458" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="${icon}"></path></svg></span><span><b>${name}</b><span>${desc}</span></span></button>`).join("")}</div>
+        <div style="background:#F6F5F9;border-radius:16px;padding:16px 10px;font-size:11px;letter-spacing:-.02em;white-space:nowrap;color:#4A4458;line-height:2"><b style="color:var(--ink)">불러오는 정보</b> 계좌 잔액·입출금, 카드 승인 내역 (최근 3개월)<br><b style="color:var(--ink)">쓰는 곳</b> 소비 분석과 목표 계산에만, 본인 범위에서<br><b style="color:var(--ink)">언제든</b> 설정에서 연결 해제 · 데이터 삭제</div>`, nextBtn("인증하고 불러오기"));
+      scr.querySelectorAll("[data-k]").forEach((b) => b.onclick = () => { picked.cert = b.dataset.k; signup(); });
+      document.getElementById("next").onclick = () => { picked.loaded = 0; goStep("loading"); };
+    } else loading();
+  }
+  function loading() {
+    const list = chosenOrgs();
+    scr.className = "scr white";
+    scr.innerHTML = `<main class="ob" style="padding-top:40px"><h2 class="h-ob">자산을 불러오고 있어요</h2><p class="sub" style="margin:0">잠깐이면 돼요.</p>
+      <div>${list.map(([name, color], i) => `<div style="height:56px;display:flex;align-items:center;gap:12px">${logo(name, color)}<span style="flex:1">${E(name)}</span>${i < picked.loaded ? CHECK("#6C4CF1", 20) : '<span class="spin" aria-label="불러오는 중"></span>'}</div>`).join("")}</div></main>`;
+    clearTimeout(loadTimer);
+    loadTimer = setTimeout(() => {
+      if (picked.loaded < list.length) { picked.loaded++; loading(); return; }
+      picked.step = "cert";                                       // 연결이 실패하면 인증서 화면에서 오류를 보인다
+      picked.found = true;
+      post("/api/connect", { consents: S.consents.map(([k]) => k).filter((k) => k !== "적요" || picked.consents.has(k)) });    // 적요 말고는 필수
+    }, 700);
+  }
+  // 결과: 계좌와 거래 건수는 서버가 준 값만 보인다
+  function found() {
+    const a = S.assets || { accounts: [], rows: 0 };
+    const cards = a.accounts.filter((x) => x.kind === "카드").length;
+    const have = a.accounts.map((x) => alias(x.institution));
+    const row = (name, kind, value) => `<div class="li" style="justify-content:flex-start;gap:12px">${logo(name, colorOf(name))}<span style="flex:1">${E(name)}<br><span class="sub">${E(kind)}</span></span>${value}</div>`;
+    const amount = (x) => x.kind === "카드" ? `<span style="text-align:right"><b>${won(x.spent)}</b><br><span class="sub" style="font-size:12px">${+x.month.slice(5)}월 사용</span></span>` : x.balance != null ? `<b>${won(x.balance)}</b>` : "";
+    const extra = ORGS.filter(([name]) => picked.orgs && picked.orgs.has(name) && !have.includes(name));
+    scr.className = "scr";
+    scr.innerHTML = `<main class="ob" style="padding-top:32px">${err()}<h2 class="h-ob">계좌 ${a.accounts.length - cards}개, 카드 ${cards}장을<br>찾았어요</h2><p class="sub" style="margin:0">거래 ${num(a.rows)}건도 같이 불러왔어요.</p>
+      <section class="card" style="gap:0;padding:8px 18px">${a.accounts.map((x) => row(alias(x.institution), x.kind, amount(x))).join("")}${extra.map(([name]) => row(name, "불러온 내역이 없어요", "")).join("")}</section>
+      <div style="flex:1"></div><button class="btn" id="next">다음</button></main>`;
+    document.getElementById("next").onclick = () => { picked.found = false; render(); };
+  }
+
+  // 이유 질문 위의 근거 카드: 불러온 거래에서 계산한 값만 보인다
+  function basisCard(q) {
+    const b = q.basis;
+    if (!b) return "";
+    const monthly = b.monthly != null ? `<div><div class="k">한 달 평균</div><div class="v">${won(b.monthly)}</div></div>` : "";
+    return `<div class="sub">불러온 거래를 보니 <b>${E(q.target)}</b>에 이만큼 썼어요${b.uses ? ` <span class="sub" style="font-size:12px">(${E(b.uses.join("·"))} 합계)</span>` : ""}</div>
+      <div class="tiles" style="grid-template-columns:repeat(${monthly ? 3 : 2},minmax(0,1fr))"><div><div class="k">횟수</div><div class="v">${num(b.count)}번</div></div><div><div class="k">모두</div><div class="v">${won(b.amount)}</div></div>${monthly}</div>`;
+  }
+  // "배달은(는)" 같은 표기는 받침에 맞는 조사로 바꿔 보인다
+  const josa = (t) => String(t).replace(/([가-힣])은\(는\)/g, (_, c) => c + ((c.charCodeAt(0) - 0xAC00) % 28 ? "은" : "는"));
+  const drafts = {};      // 질문마다 쓰던 글 (고르거나 화면이 다시 그려져도 남긴다)
+  const NONE = "모르겠어요";
+  let review = null;      // 뒤로 가서 보고 있는 질문 (S.asked 의 번호). null 이면 아직 답하지 않은 질문
+  function goBack(to) {   // 이미 한 답을 불러와서 보여 준다
+    const q = S.asked[to];
+    picked[q.question_id] = new Set((q.answer.choices || []).filter((c) => (q.options || []).length || c !== NONE));
+    drafts[q.question_id] = q.answer.text || "";
+    review = to; S.error = ""; render();
   }
   function question(q, done) {
+    const asked = S.asked || [];
+    if (review !== null && !asked[review]) review = null;
+    const back = review !== null ? review > 0 : asked.length > 0;
+    let before = null;
+    if (review !== null) { q = asked[review]; before = JSON.stringify([[...(q.answer.choices || [])].sort(), q.answer.text || ""]); }
+    const pg = S.progress || { done, total: done + 1 };       // 답한 수·전체 수는 서버가 센다 (새로고침해도 이어진다)
+    done = review !== null ? review : pg.done;
     const sel = picked[q.question_id] || (picked[q.question_id] = new Set());
     const opts = q.options || [];
-    const all = opts.length ? [...opts, "모르겠어요"] : [];
+    const all = opts.length ? [...opts, NONE] : [];
     scr.className = "scr white";
-    scr.innerHTML = top(Math.min(70, 30 + done * 5)) + `<main class="ob">${err()}<div class="lab">질문 ${done + 1}</div><h2 class="t1" style="font-size:24px">${E(q.text)}</h2>
-      <div>${all.map((o) => `<button class="chip" data-o="${E(o)}" aria-pressed="${sel.has(o)}"><span class="rd"><i></i></span><b>${E(o)}</b></button>`).join("")}</div>
-      <label class="fld">${opts.length ? "직접 쓰기 (선택)" : "자유롭게 적어 주세요"}<textarea class="ta" id="t" maxlength="200"></textarea></label>
-      <div style="flex:1"></div><button class="btn" id="go">다음</button>${opts.length ? "" : '<button class="btn txt" id="skip">모르겠어요</button>'}</main>`;
-    scr.querySelectorAll("[data-o]").forEach((b) => b.onclick = () => { const o = b.dataset.o; if (!q.multi) sel.clear(); sel.has(o) ? sel.delete(o) : sel.add(o); question(q, done); });
-    document.getElementById("go").onclick = () => { nAns++; post("/api/answer", { question_id: q.question_id, choices: [...sel], text: val("t") }); };
+    scr.innerHTML = top(Math.round(15 + 75 * Math.min(1, done / Math.max(1, pg.total))), back, true) + `<main class="ob">${err()}<div class="lab">질문 ${done + 1}</div><h2 class="t1" style="font-size:24px">${E(josa(q.text))}</h2>${basisCard(q)}
+      ${opts.length && q.multi ? '<div class="sub" style="font-size:13px">해당하는 것을 모두 골라 주세요</div>' : ""}
+      <div>${all.map((o) => `<button class="chip" data-o="${E(o)}" aria-pressed="${sel.has(o)}"><span class="rd${q.multi ? " sq" : ""}"><i></i></span><b>${E(o)}</b></button>`).join("")}</div>
+      <label class="fld">${opts.length ? "직접 쓰기 (선택)" : "자유롭게 적어 주세요"}<textarea class="ta${opts.length ? " sm" : ""}" id="t" maxlength="200"></textarea></label>
+      <div style="flex:1"></div><div class="stick"><button class="btn" id="go" disabled>다음</button>${opts.length ? '<div class="skipgap" aria-hidden="true"></div>' : `<button class="btn txt" id="skip">${NONE}</button>`}</div></main>`;
+    const ta = document.getElementById("t"), go = document.getElementById("go");
+    ta.value = drafts[q.question_id] || "";
+    const sync = () => {       // 고르거나 쓴 것이 있어야 다음으로 간다 (빈 답을 보내서 오류를 보이지 않는다)
+      go.disabled = !(sel.size || ta.value.trim());
+      scr.querySelectorAll("[data-o]").forEach((b) => b.setAttribute("aria-pressed", sel.has(b.dataset.o)));
+    };
+    ta.oninput = () => { drafts[q.question_id] = ta.value; sync(); };
+    scr.querySelectorAll("[data-o]").forEach((b) => b.onclick = () => {
+      const o = b.dataset.o;
+      if (sel.has(o)) sel.delete(o);
+      else { if (!q.multi || o === NONE) sel.clear(); else sel.delete(NONE); sel.add(o); }      // 모르겠어요는 다른 보기와 같이 고르지 않는다
+      sync();
+    });
+    const send = (choices, text) => {
+      if (review === null) { nAns++; return post("/api/answer", { question_id: q.question_id, choices, text }); }
+      const next = review + 1 < asked.length ? review + 1 : null;      // 고친 답은 마지막 것으로 쓰인다. 그대로면 보내지 않는다
+      if (JSON.stringify([[...choices].sort(), text]) === before) { review = next; return render(); }
+      review = next; return post("/api/answer", { question_id: q.question_id, choices, text });
+    };
+    go.onclick = () => send([...sel], ta.value);
     const sk = document.getElementById("skip");
-    if (sk) sk.onclick = () => { nAns++; post("/api/answer", { question_id: q.question_id, choices: ["모르겠어요"], text: "" }); };
+    if (sk) sk.onclick = () => send([NONE], "");
+    const bk = document.getElementById("back");
+    if (bk) bk.onclick = () => goBack(review !== null ? review - 1 : asked.length - 1);
+    sync();
   }
   function ready() {
     scr.className = "scr intro";
-    scr.innerHTML = top(75) + `<main class="ob">${err()}<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:16px">${MOA(120)}
+    scr.innerHTML = top(100, (S.asked || []).length > 0, true) + `<main class="ob">${err()}<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:16px">${MOA(120)}
       <h2 class="t1">답을 바탕으로<br>보고서를 만들게요</h2></div><button class="btn" id="go">보고서 만들기</button></main>`;
     document.getElementById("go").onclick = () => post("/api/onboarding");
+    const bk = document.getElementById("back");
+    if (bk) bk.onclick = () => goBack(S.asked.length - 1);
+  }
+  // 모아의 한마디: 실제 LLM 이 아니면 계산 코드가 낸 값으로 채운 고정 문장을 쓴다. 실제 LLM 이면 그 문장을 보인다
+  function hello(r, cf) {
+    if (S.mode && S.mode.real) return plain(r.message);
+    const left = cf.monthly_leftover, n = (r.issues || []).length;
+    const money = typeof left !== "number" ? "지난 거래를 살펴봤어." : left >= 0 ? `한 달에 평균 ${won(left)}이 남았어.` : `한 달에 평균 ${won(-left)}이 모자랐어.`;
+    return `<b class="one">${E(money)}</b>` + (n ? `<b class="one">살펴볼 것도 ${n}개 찾았어!</b>` : "");
   }
   function report0() {
     const r = S.onboarding, f = r.facts || {}, cf = f.cashflow || {}, gp = r.goal_proposal || {};
     const ms = cf.months || [], hi = Math.max(...ms.map((m) => Math.abs(m.leftover || 0)), 1);
     scr.className = "scr";
+    if (picked.goalPage) return goalPage(gp, cf);
     scr.innerHTML = hd("가입 보고서", "이렇게 이해했어요") + `<main class="mn">${err()}
-      <section class="moabox"><span style="flex:none;width:96px;height:96px">${MOA(96)}</span><div class="bubble"><span>${plain(r.message)}</span></div></section>
+      <section class="moabox" style="padding-right:10px"><span style="flex:none;width:76px;height:76px">${MOA(76)}</span><div class="bubble" style="padding:12px 10px;min-width:0"><span>${hello(r, cf)}</span></div></section>
       <section class="hero"><div class="pad" style="font-size:13px">한 달에 남는 돈 · 최근 ${ms.length}개월 평균</div>
         <div class="big">${num(cf.monthly_leftover)}<span style="font-size:18px;font-weight:700">원</span></div>
         <div style="background:rgba(255,255,255,.14);border-radius:16px;padding:12px 12px 8px"><div class="bars" style="border-color:rgba(255,255,255,.25)">${ms.map((m, k) => `<div class="b ${k === ms.length - 1 ? "n" : ""}"><span style="color:#EDE9FE">${num(m.leftover)}</span><i style="height:${Math.max(4, Math.round(Math.abs(m.leftover) / hi * 62))}px;background:${k === ms.length - 1 ? "#fff" : "rgba(255,255,255,.5)"}"></i></div>`).join("")}</div>
         <div class="axis">${ms.map((m) => `<span style="color:#EDE9FE">${E(m.month.slice(5))}월</span>`).join("")}</div></div>
-        <details style="color:#EDE9FE"><summary>계산 보기</summary><div class="calc">${E(cf.calc || "")}\n${ms.map((m) => E(m.calc)).join("\n")}</div></details></section>
-      ${(f.fixed || []).length ? `<section class="card"><div style="font-size:16px;font-weight:700">매달 정해진 돈</div>${f.fixed.map((x) => `<div class="li"><span>${E(x.label)} <span class="sub">${x.day}일</span></span><b style="${x.kind === "income" ? "color:var(--brand-d)" : ""}">${x.kind === "income" ? "+" : ""}${won(x.amount)}</b></div>`).join("")}</section>` : ""}
-      ${(r.issues || []).length ? `<div style="font-size:16px;font-weight:700;padding:4px 4px 0">살펴볼 것 · 잠정</div>${r.issues.map(issue).join("")}` : ""}
-      ${(r.unknown || []).length ? `<section class="card"><div class="lab">아직 몰라요</div>${r.unknown.map((u) => `<div class="body">· ${E(u)}</div>`).join("")}</section>` : ""}
-      <section class="card"><div class="lab">목표를 확인해 주세요</div>
-        ${gp.plan ? `<details><summary>계산 보기</summary><div class="calcbox">${E(JSON.stringify(gp.plan, null, 1))}</div></details>` : ""}
+        ${DEV ? `<details style="color:#EDE9FE"><summary>계산 보기</summary><div class="calc">${E(cf.calc || "")}\n${ms.map((m) => E(m.calc)).join("\n")}</div></details>` : ""}</section>
+      ${(f.fixed || []).length ? `<details class="row1"><summary><span class="grow" style="font-size:16px">매달 정해진 돈</span><span class="sub">${f.fixed.length}건</span></summary><div class="in"><div>${f.fixed.map((x) => `<div class="li"><span>${E(x.label)} <span class="sub">${x.day}일</span></span><b style="${x.kind === "income" ? "color:var(--brand-d)" : ""}">${x.kind === "income" ? "+" : ""}${won(x.amount)}</b></div>`).join("")}</div></div></details>` : ""}
+      ${(r.issues || []).length ? `<div style="font-size:16px;font-weight:700;padding:4px 4px 0">살펴볼 것</div><div class="sub" style="padding:0 4px;margin-top:-8px">지난 거래로 찾았어요. 누르면 어떤 결제인지 보여요.</div>${issueGroups(r.issues, null, true)}` : ""}
+      </main><div class="foot" style="background:var(--bg)"><button class="btn" id="togoal">다음: 목표 정하기</button></div>`;
+    document.getElementById("togoal").onclick = () => { picked.goalPage = true; render(); };
+  }
+  // 목표 정하기는 보고서 다음 화면
+  function goalPage(gp, cf) {
+    scr.innerHTML = `<header class="bar0"><button class="back" id="back" aria-label="보고서로 돌아가기"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#17131F" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg></button></header>` +
+      hd("목표 정하기", "목표를 확인해 주세요") + `<main class="mn">${err()}
+      <section class="card">
+        ${typeof cf.monthly_leftover === "number" ? `<div class="split"><span class="sub">한 달 평균 남는 돈</span><b style="color:var(--brand-d)">${won(cf.monthly_leftover)}</b></div>` : ""}
+        ${DEV && gp.plan && gp.plan.calc ? `<details><summary>계산 보기</summary><div class="calcbox">${E(gp.plan.calc)}</div></details>` : ""}
+        ${DEV && gp.name && S.mode && !S.mode.real ? '<div class="sub" style="font-size:12px">시연용 예시 값이에요. 마음대로 고쳐도 돼요.</div>' : ""}
         <label class="fld">이름<input type="text" id="gn" value="${E(gp.name || "")}"></label>
         <label class="fld">목표 금액 (원)<input type="number" id="ga" inputmode="numeric" value="${E(gp.amount || "")}"></label>
-        <label class="fld">언제까지<input type="date" id="gd" value="${E(gp.deadline || "")}"></label>
-        <label class="fld">지금까지 모은 돈 (원)<input type="number" id="gs" inputmode="numeric" value="${E((gp.plan && gp.plan.current_saved != null) ? gp.plan.current_saved : (gp.current_saved != null ? gp.current_saved : 0))}"></label>
-        <button class="btn" id="go" style="margin-top:6px">목표 만들기</button></section></main>`;
-    document.getElementById("go").onclick = () => post("/api/goal", { name: val("gn"), amount: val("ga"), deadline: val("gd"), current_saved: val("gs") });
+        <label class="fld">언제까지<input type="date" id="gd" min="${E(S.goal_min)}" value="${E(gp.deadline || "")}"></label>
+        <label class="fld">지금까지 모은 돈 (원)<input type="number" id="gs" inputmode="numeric" value="${E((gp.plan && gp.plan.current_saved != null) ? gp.plan.current_saved : (S.saved_hint != null ? S.saved_hint : 0))}"></label>
+      </section></main><div class="foot" style="background:var(--bg)"><button class="btn" id="go">목표 만들기</button></div>`;
+    document.getElementById("back").onclick = () => { picked.goalPage = false; render(); };
+    document.getElementById("go").onclick = () => dateOk("gd") && post("/api/goal", { name: val("gn"), amount: val("ga"), deadline: val("gd"), current_saved: val("gs") });
   }
 
   // ------------------------------------------------------------------ 운영
   const latestReport = () => (S.reports || [])[0];
   const isFresh = () => { const l = latestReport(); return l && (l.feedback_at || "").slice(0, 10) === S.today; };
-  function goalHero(g) {
-    const pct = Math.min(100, Math.max(2, Math.round(g.current_saved / g.amount * 100)));
-    return `<section class="hero"><div class="split pad" style="font-size:13px"><span>${E(g.name)} · ${won(g.amount)}</span><span>${E(g.deadline)}까지</span></div>
-      <div class="big">${num(g.current_saved)}<span style="font-size:18px;font-weight:700">원 모았어요</span></div>
-      <div class="track" role="img" aria-label="목표 진행"><i style="width:${pct}%"></i></div>
-      <div style="font-size:13px;color:#EDE9FE">매달 ${won(g.monthly_target)}씩 모으면 돼요</div></section>`;
-  }
   const pct = (g, saved) => Math.min(100, Math.max(0, Math.round(saved / g.amount * 100)));
   const savedNow = (g) => (S.home && S.home.achievement ? S.home.achievement.total : g.current_saved);
   function goalCard(g, h) {
-    const saved = savedNow(g), p = pct(g, saved), f = h && h.forecast;
-    return `<div class="goalc" style="background:var(--brand);color:#fff"><div class="split"><b style="font-size:15px">${E(g.name)}</b><span class="pill" style="background:rgba(255,255,255,.2);color:#fff">${E(f && f.judge ? f.judge : "판정 전")}</span></div>
-      <div style="display:flex;align-items:baseline;gap:6px"><span style="font-size:28px;font-weight:900;letter-spacing:-.03em">${p}%</span><span style="font-size:13px;color:#E9E5FF">${num(saved)} / ${num(g.amount)}원</span></div>
-      <div class="track" role="img" aria-label="목표 진행"><i style="width:${Math.max(2, p)}%"></i></div>
-      <div style="font-size:12px;color:#E9E5FF">월 ${won(g.monthly_target)}씩 · ${E(g.deadline)}까지</div></div>`;
+    const saved = savedNow(g), p = pct(g, saved), left = Math.max(0, g.amount - saved), f = h && h.forecast;
+    return `<section class="card"><div class="split"><span style="display:flex;gap:8px;align-items:center;min-width:0"><b style="font-size:15px">${E(g.name)}</b>${verdict(f) ? `<span class="pill ${verdict(f)[1]}">${E(verdict(f)[0])}</span>` : ""}</span><span class="sub" style="font-size:12px;white-space:nowrap">${+g.deadline.slice(0, 4)}년 ${+g.deadline.slice(5, 7)}월까지</span></div>
+      <div style="font-size:min(23px,6vw);font-weight:900;letter-spacing:-.03em;color:var(--brand-d);white-space:nowrap">${left ? won(left) + " 남았어요" : "다 모았어요!"}</div>
+      <div class="meter" role="img" aria-label="목표까지 ${p}%"><i style="width:${Math.max(2, p)}%"></i></div>
+      <div class="split"><div><div class="sub" style="font-size:12px">모은 돈</div><b>${won(saved)}</b></div><div style="text-align:right"><div class="sub" style="font-size:12px">목표</div><b>${won(g.amount)}</b></div></div>
+      <div style="font-size:13px;font-weight:700;color:var(--brand-d);background:var(--tint2);border-radius:12px;padding:10px 12px">매달 ${won(g.monthly_target)}씩 모으면 돼요</div></section>`;
   }
-  function sheet() {
-    const g = S.goal || {};
-    return `<div class="sheetbg" id="sheetbg"><button aria-label="닫기" id="sheetx" style="flex:1;border:0;background:transparent;cursor:pointer"></button><div class="sheet" role="dialog" aria-label="목표 다시 정하기">
-      <h2 class="t2">목표 다시 정하기</h2><p class="sub" style="margin:0">지금 목표를 이 목표로 바꿔요. 월 목표는 계산 코드가 다시 만들어요.</p>
-      <label class="fld">이름<input type="text" id="sn" value="${E(g.name || "")}"></label>
-      <label class="fld">목표 금액 (원)<input type="number" id="sa" inputmode="numeric" value="${E(g.amount || "")}"></label>
-      <label class="fld">언제까지<input type="date" id="sd" value="${E(g.deadline || "")}"></label>
-      <label class="fld">지금까지 모은 돈 (원)<input type="number" id="ss" inputmode="numeric" value="${E(savedNow(g) || 0)}"></label>
-      <button class="btn" id="sgo" style="margin-top:6px">이 목표로 바꾸기</button></div></div>`;
+  // 홈의 모아 말: 상황에 맞는 말과 평소 말을 번갈아 보인다. LLM 을 쓰지 않고, 숫자는 서버가 계산해 준 값만 넣는다
+  function homeLines(g, h) {
+    const now = [], f = h.forecast;
+    if (isFresh()) now.push(`오늘 ${subject(KIND[latestReport().kind])} 도착했어!\n리포트 탭에서 봐.`);
+    if (h.pending) now.push(`답을 기다리는 제안이 ${h.pending}개 있어.\n리포트에서 골라 줘!`);
+    const spent = (S.rows || []).filter((r) => r.날짜 === S.today && r.타입 === "지출" && !r.comment).length;
+    if (spent) now.push(`오늘 쓴 돈 ${spent}건,\n왜 썼는지 남겨 줄래?`);
+    if (g) {
+      const p = pct(g, savedNow(g));
+      now.push(p >= 100 ? `${g.name} 목표를\n다 모았어! 대단해!` : `${g.name} 목표까지 ${p}% 왔어.\n한 걸음씩 가자!`);
+    }
+    if (over(f)) now.push(f.expected >= f.target ? "이번 달 목표를 채웠어!\n잘했어!" : `이번 달은 ${won(f.target - f.expected)} 모자랐어.\n다음 달에 같이 해 보자.`);
+    else if (f && f.judge === "닿을 것 같음") now.push("이번 달은 목표에 닿을 것 같아.\n이대로 가자!");
+    else if (f && f.judge === "모자랄 것 같음") now.push(f.gap > 0 ? `이번 달은 ${won(f.gap)} 모자랄 것 같아.\n같이 줄여 보자.` : "이번 달은 조금 모자랄 것 같아.\n같이 줄여 보자.");
+    const out = [];
+    for (let i = 0; i < Math.max(now.length, POKES.length); i++) {
+      if (now[i]) out.push(now[i]);
+      if (POKES[i]) out.push(POKES[i]);
+    }
+    return out;
   }
-  function bindSheet() {
-    const x = document.getElementById("sheetx"); if (x) x.onclick = () => { sheetOpen = false; render(); };
-    const go = document.getElementById("sgo");
-    if (go) go.onclick = () => { sheetOpen = false; post("/api/goal", { name: val("sn"), amount: val("sa"), deadline: val("sd"), current_saved: val("ss") }); };
+  const GEAR = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM19.4 13.500l1.6 1.2-2 3.500-1.900-.8-1.900 1.100-.3 2h-4l-.3-2-1.900-1.100-1.900.8-2-3.500 1.600-1.200v-2.200L3.400 10.100l2-3.500 1.900.8 1.900-1.100.3-2h4l.3 2 1.900 1.100 1.9-.8 2 3.500-1.6 1.200z"></path></svg>';
+  let inSettings = false;
+  function settings() {
+    const st = S.settings || { institutions: [] };
+    scr.className = "scr";
+    scr.innerHTML = `<header class="bar0"><button class="back" id="back" aria-label="뒤로"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#17131F" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg></button></header>` +
+      hd("", "설정") + `<main class="mn">${err()}
+      <section class="card" style="gap:4px"><div class="lab">지키고 싶은 소비</div><div class="body">${st.protect ? E(st.protect) : "가입 때 따로 말한 것이 없어요."}</div></section>
+      <section class="card" style="gap:0;padding:8px 20px"><div class="set"><span>연결한 곳</span><span class="sub" style="text-align:right">${st.institutions.map((n) => E(alias(n))).join(" · ")}</span></div>
+        <div class="set"><span>입금·출금 적요 동의</span><span class="pill ${st.memo_consent ? "v" : ""}">${st.memo_consent ? "동의함" : "동의 안 함"}</span></div></section>
+      ${linkCard()}
+      <button class="btn g" id="erase" style="height:52px;flex:none">연결 해제하고 내 데이터 지우기</button>
+      <div class="sub" style="font-size:12px;padding:0 4px">지우면 처음 화면부터 다시 시작해요.</div></main>` + nav();
+    document.getElementById("back").onclick = () => { inSettings = false; render(); };
+    const erase = document.getElementById("erase");
+    let armed = false;
+    erase.onclick = () => {
+      if (!armed) { armed = true; erase.textContent = "정말 지울까요? 한 번 더 누르세요"; erase.style.background = "var(--warn-bg)"; erase.style.color = "var(--warn-fg)"; return; }
+      picked = {}; answered = {}; rep.latest = null; nAns = 0; started = false; inSettings = false; opened = new Set(); tab = "홈"; post("/api/reset", { confirm: true });
+    };
+    bindNav();
+  }
+  // 지난 점검에서 아직 안 고른 제안
+  function leftovers() {
+    const old = (S.reports || []).slice(1).filter((r) => (r.proposals || []).some((p) => !r.reactions[p.proposal_id]));
+    const n = old.reduce((sum, r) => sum + r.proposals.filter((p) => !r.reactions[p.proposal_id]).length, 0);
+    return n ? { n, report: old[0] } : null;
+  }
+  // 모아의 말: 한 줄에 들어가면 한 줄로, 넘치면 글에 정해 둔 곳(줄바꿈 표시)에서 나눈다
+  function fitSay(say) {
+    const el = scr.querySelector(".say-home span");
+    if (!el) return;
+    el.style.whiteSpace = "nowrap";
+    el.textContent = say.replace(/\n/g, " ");
+    if (el.scrollWidth <= el.clientWidth) return;
+    el.style.whiteSpace = "pre-line";
+    el.textContent = say;
   }
   function home() {
     const g = S.goal, l = latestReport(), h = S.home || {};
-    const say = isFresh() ? `오늘 ${KIND[l.kind]}이 도착했어! 리포트 탭에서 봐.` : POKES[poke % POKES.length];
+    const lines = homeLines(g, h), say = lines[poke % lines.length];
     const plans = h.plans || [];
     scr.className = "scr";
-    scr.innerHTML = hd("안녕하세요,", "오늘 " + (+S.today.slice(5, 7)) + "월 " + (+S.today.slice(8, 10)) + "일") + `<main class="mn">${err()}
-      <section class="moabox"><button id="moa" aria-label="모아 캐릭터, 눌러서 한마디 듣기">${MOA(96)}</button><div class="bubble"><span>${E(say)}</span><small>모아를 눌러 보세요</small></div></section>
-      ${isFresh() ? `<button class="banner" id="gor"><span style="flex:1"><b>${E(KIND[l.kind])}이 도착했어요</b><span class="x">${E(l.tone ? "말투 " + l.tone.name : "")}</span></span><span aria-hidden="true">›</span></button>` : ""}
-      ${h.forecast ? forecastCard(h.forecast, h.as_of + " " + KIND[h.kind]) : `<section class="card"><div class="lab">이번 달 예상</div><p class="body" style="margin:0">첫 주간 점검(다음 일요일) 뒤에 이번 달 남는 돈 예상이 나와요.</p></section>`}
+    const head = ["안녕하세요,", "오늘 " + koDay(S.today)], old = leftovers();
+    scr.innerHTML = `<header class="hd"><div><div class="s">${E(head[0])}</div><h1>${E(head[1])}</h1></div><button class="gear" id="gear" aria-label="설정">${GEAR}</button></header><main class="mn">${err()}
+      ${old ? `<button class="past" id="old"><b>지난 제안 ${old.n}개가 남았어요</b><span class="pill v">보기</span></button>` : ""}
+      <section class="moabox"><button id="moa" aria-label="모아 캐릭터, 눌러서 한마디 듣기">${MOA(96)}</button><div class="bubble say-home"><span>${E(say)}</span><small>모아를 눌러 보세요</small></div></section>
+      ${isFresh() ? `<button class="banner" id="gor"><span style="flex:1"><b>${E(subject(KIND[l.kind]))} 도착했어요</b><span class="x">${E(l.tone ? "말투 " + l.tone.name : "")}</span></span><span aria-hidden="true">›</span></button>` : ""}
+      ${h.forecast ? forecastCard(h.forecast, h.as_of + " " + KIND[h.kind]) : `<section class="card"><div class="lab">이번 달 예상</div><p class="body" style="margin:0">다음 일요일 첫 점검 뒤에 예상이 나와요.</p></section>`}
       <div class="sec"><b>내 목표</b><button id="togoal">전체 보기</button></div>
       ${g ? goalCard(g, h) : ""}
       <section class="card" style="flex-direction:row;align-items:center;gap:14px;padding:18px 20px"><span class="ic" style="width:44px;height:44px;border-radius:14px;background:var(--tint)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#6C4CF1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M7 8l5-5 5 5"></path></svg></span>
         <span style="flex:1;display:flex;flex-direction:column;gap:2px"><span class="sub" style="font-size:12px">진행 중인 절약</span><b style="font-size:15px">${plans.length ? E(plans[plans.length - 1].text) : "아직 없어요"}</b></span>
         ${plans.length ? `<b style="color:var(--brand-d)">${plans[plans.length - 1].monthly != null ? "월 " + won(plans[plans.length - 1].monthly) : ""}</b>` : ""}</section>
-      ${plans.length > 1 ? `<section class="card" style="gap:2px">${plans.slice(0, -1).map((p) => `<div class="li"><span>${E(p.text)}</span><span class="pill ${stateStyle(p.state)}">${E(p.state)}</span></div>`).join("")}</section>` : ""}
-      <button class="dash" id="newgoal">+ 목표 다시 정하기</button></main>
-      <div class="cta">${h.pending ? `<button class="btn g" id="adv" style="height:56px">하루 넘기기</button><button class="btn p" id="gor2">이번 주 제안 ${h.pending}개 보기</button>` : `<button class="btn" id="adv" ${S.can_advance ? "" : "disabled"}>${S.can_advance ? "하루 넘기기 · 다음 날" : "데모 기간이 끝났어요"}</button>`}</div>` + nav() + (sheetOpen ? sheet() : "");
-    document.getElementById("moa").onclick = () => { poke++; home(); bindNav(); bindSheet(); };
-    const a = document.getElementById("adv"); if (a) a.onclick = () => post("/api/advance");
-    const b = document.getElementById("gor"); if (b) b.onclick = () => { tab = "리포트"; render(); };
-    const b2 = document.getElementById("gor2"); if (b2) b2.onclick = () => { tab = "리포트"; render(); };
+      ${plans.length > 1 ? `<section class="card" style="gap:2px">${plans.slice(0, -1).map((p) => `<div class="li"><span>${E(p.text)}</span><span class="pill ${stateStyle(p.state)}">${E(stateText(((S.reports || [])[0] && S.reports[0].follow_ups || []).find((f) => f.proposal_id === p.proposal_id) || p))}</span></div>`).join("")}</section>` : ""}</main>
+      ${h.pending ? `<div class="cta"><button class="btn" id="gor2">이번 주 제안 ${h.pending}개 보기</button></div>` : ""}` + nav();
+    document.getElementById("moa").onclick = () => { poke++; home(); bindNav(); };
+    const b = document.getElementById("gor"); if (b) b.onclick = () => { tab = "리포트"; rep.latest = null; render(); };
+    const b2 = document.getElementById("gor2"); if (b2) b2.onclick = () => { tab = "리포트"; rep.latest = null; render(); };
+    fitSay(say);
+    if (document.fonts) document.fonts.ready.then(() => fitSay(say));      // 글꼴이 늦게 오면 폭이 달라진다
+    document.getElementById("gear").onclick = () => { inSettings = true; render(); };
+    const o = document.getElementById("old"); if (o) o.onclick = () => { tab = "리포트"; rep = { latest: repKey(S.reports[0]), key: repKey(old.report), full: false, all: false, issue: null }; render(); };
     document.getElementById("togoal").onclick = () => { tab = "목표"; render(); };
-    document.getElementById("newgoal").onclick = () => { sheetOpen = true; render(); };
   }
+  // 거래 아이콘: 소분류(없으면 대분류)에 맞춘다. 모르는 분류는 카드 모양
+  const CAT = {
+    편의점: "M4 10v10h16V10M3 10l2-6h14l2 6zM9 20v-6h6v6",
+    생필품: "M3 9h18l-2 11H5zM8 9l3-6M16 9l-3-6M9 13v3M15 13v3",
+    대중교통: "M6 3h12a2 2 0 0 1 2 2v11H4V5a2 2 0 0 1 2-2zM4 10h16M7 16v3M17 16v3M8 13h.01M16 13h.01",
+    택시: "M3 17v-5l2-5h14l2 5v5zM3 12h18M7 17v2M17 17v2M10 7V4h4v3M7 14.5h.01M17 14.5h.01",
+    카페: "M4 9h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM17 11h1a3 3 0 0 1 0 6h-2M8 3v3M12 3v3",
+    배달: "M5 18a2.5 2.5 0 1 0 0-.01M18 18a2.5 2.5 0 1 0 0-.01M7.500 18H15l2-8h-3M16 6h3l1 6M3 9h7v6H3z",
+    식사: "M3 11h18a9 9 0 0 1-18 0zM8 21h8M9 3c-1 2 1 3 0 5M14 3c-1 2 1 3 0 5",
+    외식: "M7 3v7M4 3v4a3 3 0 0 0 6 0V3M7 10v11M18 3c-3 2-4 6-3 10h3zM18 13v8",
+    쇼핑: "M5 8h14l-1 13H6zM9 10V6a3 3 0 0 1 6 0v4",
+    선물: "M4 10h16v11H4zM3 7h18v3H3zM12 7v14M12 7c-2-5-8-3-4 0M12 7c2-5 8-3 4 0",
+    가구: "M5 11V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v4M3 11h4v3h10v-3h4v7H3zM6 18v2M18 18v2",
+    OTT: "M3 5h18v12H3zM10 8l5 3-5 3zM8 21h8",
+    음악: "M9 18V5l11-2v13M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM17 19a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+    구독: "M4 11a8 8 0 0 1 14-4l2 2M20 4v5h-5M20 13a8 8 0 0 1-14 4l-2-2M4 20v-5h5",
+    게임: "M7 7h10a5 5 0 0 1 4 9c-1 3-4 2-6-1H9c-2 3-5 4-6 1A5 5 0 0 1 7 7zM8 10v3M6.5 11.5h3M15.5 11h.01M17.5 13h.01",
+    PC방: "M3 4h18v12H3zM12 16v4M8 20h8",
+    운동: "M6 7v10M3 9v6M18 7v10M21 9v6M6 12h12",
+    미용: "M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.5 8L20 19M8.5 16L20 5",
+    병원: "M9 3h6v6h6v6h-6v6H9v-6H3V9h6z",
+    보험: "M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6zM9 12l2 2 4-4",
+    통신: "M7 3h10v18H7zM11 18h2",
+    도서: "M4 4h6a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H4zM20 4h-6a2 2 0 0 0-2 2v14a2 2 0 0 1 2-2h6z",
+    학원: "M2 9l10-5 10 5-10 5zM6 11v5c3 3 9 3 12 0v-5M22 9v6",
+    주거: "M3 11l9-7 9 7M5 10v10h14V10M10 20v-6h4v6",
+    관리비: "M5 3h14v18H5zM9 7h.01M15 7h.01M9 11h.01M15 11h.01M10 21v-5h4v5",
+    저축: "M4 12a7 6 0 0 1 13-3l3-1v4l1 1v3h-3l-2 2v2h-3v-2h-3v2H7v-3a6 6 0 0 1-3-5zM9 7h4M16 12h.01",
+    경조사: "M3 6h18v13H3zM3 7l9 7 9-7",
+    생활비: "M4 7h16v13H4zM4 7l12-4v4M15 13.500h5",
+    급여: "M3 6h18v12H3zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 9h.01M18 15h.01",
+  };
+  CAT.알바 = CAT.용돈 = CAT.급여;
+  const catIcon = (r) => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${CAT[r.소분류] || CAT[r.대분류] || "M3 6h18v12H3zM3 10h18M7 15h4"}"></path></svg>`;
+  // 가게 이름만으로 뭘 샀는지 알 수 없는 분류는 "뭘 샀나요?", 용도가 뻔한 곳은 "왜 썼나요?" (docs/11 §3)
+  const askFor = (r) => (/편의점|생필품|쇼핑|선물|가구|온라인/.test(r.소분류 || r.대분류 || "") ? "뭘 샀나요?" : "왜 썼나요?");
+  let opened = new Set();
+  const editing = new Set();      // 저장한 코멘트를 고치는 중인 거래 ID
+  let focusC = null;
   function records() {
-    const days = [...new Set((S.rows || []).map((r) => r.날짜))];
+    // 오늘은 펼치고, 지난 것은 이번 달 안에서 접어 둔다: 코멘트 안 단 지출 · 단 지출 · 수입과 이체
+    const all = (S.rows || []).map((r, i) => [r, i]);
+    const today = all.filter(([r]) => r.날짜 === S.today), past = all.filter(([r]) => r.날짜 !== S.today);
+    const tx = ([r, i]) => `<div class="tx"><div class="gl" aria-hidden="true" title="${E(r.소분류 || r.대분류)}">${catIcon(r)}</div>
+        <div class="m"><div class="n">${E(r.내용)}</div><div class="sub">${E(r.시간)} · ${E(r.소분류 || r.대분류)}</div></div>
+        <div class="a ${r.금액 > 0 ? "in" : ""}">${r.금액 > 0 ? "+" : ""}${num(r.금액)}</div>
+        ${r.comment && !editing.has(r.거래ID) ? `<div class="say2"><div class="say">${E(r.comment)}</div><button class="ed" data-e="${i}" aria-label="${E(r.내용)} 코멘트 수정"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19z"></path></svg>수정</button></div>`
+          : r.타입 === "지출" ? `<div class="cm"><input type="text" maxlength="100" id="c${i}" aria-label="코멘트" value="${E(r.comment || "")}" placeholder="${askFor(r)}"><button data-i="${i}">저장</button></div>${r.comment ? `<div class="cx"><button data-x="${i}">취소</button></div>` : ""}` : ""}</div>`;
+    const byDay = (list) => [...new Set(list.map(([r]) => r.날짜))].map((d) => `<div class="day" style="padding:6px 0 0">${E(koDayW(d))}</div>${list.filter(([r]) => r.날짜 === d).map(tx).join("")}`).join("");
+    const fold = (key, label, list, tone) => (list.length ? `<details class="fold" data-fold="${key}" ${opened.has(key) ? "open" : ""}><summary><span>${label}</span><span class="pill ${tone}">${list.length}건</span></summary>${byDay(list)}</details>` : "");
     scr.className = "scr";
-    scr.innerHTML = hd("최근 거래", "기록") + `<main class="mn">${err()}
-      <section class="moabox" style="padding:10px 16px 10px 8px"><span style="flex:none;width:64px;height:64px">${MOA(64)}</span><div class="bubble"><span>거래마다 왜 썼는지 한 줄 남겨 줘. 읽는 건 피드백 때 한 번이야.</span></div></section>
-      ${days.map((d) => `<div class="day">${E(d)}</div><section class="card" style="padding:6px 16px">${S.rows.map((r, i) => r.날짜 !== d ? "" : `<div class="tx"><div class="gl" aria-hidden="true">${E((r.소분류 || r.대분류 || "?").slice(0, 1))}</div>
-        <div class="m"><div class="n">${E(r.내용)}</div><div class="sub">${E(r.시간)} · ${E(r.소분류 || r.대분류)}</div>
-        ${r.comment ? `<div class="say">${E(r.comment)}</div>` : r.타입 === "지출" ? `<details><summary>코멘트 달기</summary><div class="cm"><input type="text" maxlength="100" id="c${i}" aria-label="코멘트" placeholder="왜 썼나요?"><button data-i="${i}">저장</button></div></details>` : ""}</div>
-        <div class="a ${r.금액 > 0 ? "in" : ""}">${r.금액 > 0 ? "+" : ""}${num(r.금액)}</div></div>`).join("")}</section>`).join("") || '<p class="sub">아직 거래가 없어요.</p>'}</main>` + nav();
-    scr.querySelectorAll("button[data-i]").forEach((b) => b.onclick = () => post("/api/comment", { tx_id: S.rows[+b.dataset.i].거래ID, text: val("c" + b.dataset.i) }));
+    scr.innerHTML = hd("이번 달 거래", "기록") + `<main class="mn">${err()}
+      <section class="moabox" style="padding:10px 16px 10px 8px"><span style="flex:none;width:64px;height:64px">${MOA(64)}</span><div class="bubble"><span>거래마다 왜 썼는지 한 줄 남겨 줘.<br>읽는 건 피드백 때 한 번이야.</span></div></section>
+      <div class="day">오늘 · ${E(koDayW(S.today))}</div>
+      <section class="card" style="padding:6px 16px">${today.map(tx).join("") || '<p class="sub">오늘 거래는 아직 없어요.</p>'}</section>
+      ${fold("todo", "코멘트 안 단 지난 지출", past.filter(([r]) => r.타입 === "지출" && !r.comment), "o")}
+      ${fold("done", "코멘트 단 지난 지출", past.filter(([r]) => r.타입 === "지출" && r.comment), "v")}
+      ${fold("etc", "지난 수입·이체", past.filter(([r]) => r.타입 !== "지출"), "")}</main>` + nav();
+    scr.querySelectorAll("details[data-fold]").forEach((d) => d.ontoggle = () => { d.open ? opened.add(d.dataset.fold) : opened.delete(d.dataset.fold); });
+    const keep = (fn) => async () => { const m = scr.querySelector("main"), y = m ? m.scrollTop : 0; await fn(); const n = scr.querySelector("main"); if (n) n.scrollTop = y; };
+    scr.querySelectorAll("button[data-i]").forEach((b) => b.onclick = keep(async () => {
+      const r = S.rows[+b.dataset.i], text = val("c" + b.dataset.i);
+      if (editing.has(r.거래ID) && text.trim() === r.comment) { editing.delete(r.거래ID); return records(); }      // 그대로면 보내지 않는다
+      await post("/api/comment", { tx_id: r.거래ID, text });
+      if (!S.error) { editing.delete(r.거래ID); records(); }
+    }));
+    scr.querySelectorAll("button[data-e]").forEach((b) => b.onclick = keep(async () => { const id = S.rows[+b.dataset.e].거래ID; editing.add(id); focusC = "c" + b.dataset.e; records(); }));
+    scr.querySelectorAll("button[data-x]").forEach((b) => b.onclick = keep(async () => { editing.delete(S.rows[+b.dataset.x].거래ID); S.error = ""; records(); }));
+    if (focusC) { const el = document.getElementById(focusC); focusC = null; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }
+  }
+  // 목표 이름에 맞는 도착점 그림. 위에서부터 먼저 맞는 것을 쓰고, 모르면 깃발
+  const GOAL_ICON = [[/여행|항공|비행|휴가|유학/, "✈️"], [/노트북|컴퓨터|맥북|PC/i, "💻"], [/휴대폰|핸드폰|스마트폰|아이폰|갤럭시/, "📱"], [/자동차|중고차|면허|오토바이/, "🚗"],
+    [/보증금|전세|월세|이사|독립|집/, "🏠"], [/결혼|신혼/, "💍"], [/등록금|학비|학원|자격증|시험/, "🎓"], [/비상금|저축|목돈|적금/, "💰"], [/선물|생일|기념/, "🎁"]];
+  const goalIcon = (name) => (GOAL_ICON.find(([re]) => re.test(name)) || [0, "🚩"])[1];
+  const ym = (m) => +m.slice(5, 7) + "월";
+  function goalPath(g, h) {
+    const saved = savedNow(g), p = pct(g, saved), left = Math.max(0, g.amount - saved), f = h && h.forecast;
+    return `<section class="hero"><div class="split pad" style="font-size:13px"><b style="font-size:15px;color:#fff">${E(g.name)}</b><span>${+g.deadline.slice(0, 4)}년 ${ym(g.deadline)}까지</span></div>
+      <div class="path" role="img" aria-label="목표까지 ${p}%"><div class="road"><i style="width:${p}%"></i></div>
+        <span class="walker" style="left:clamp(0px, calc(${p}% - 34px), calc(100% - 112px))"><b class="at">${p >= 100 ? "도착!" : p + "%"}</b>${MOA(66)}</span><span class="dest" aria-hidden="true">${goalIcon(g.name)}</span></div>
+      <div class="split"><span style="font-size:13px;color:#EDE9FE">${won(saved)} 모음 · ${won(left)} 남음</span>${verdict(f) ? `<span class="pill" style="background:rgba(255,255,255,.2);color:#fff">${E(verdict(f)[0])}</span>` : ""}</div>
+      <div style="font-size:13px;background:rgba(255,255,255,.16);border-radius:12px;padding:10px 12px">매달 ${won(g.monthly_target)}씩</div></section>`;
+  }
+  // 달마다 모은 돈: 월말 리포트가 낸 값만 보인다
+  function monthlyCard(g) {
+    const done = (S.reports || []).map((r) => r.achievement).filter(Boolean).reverse();
+    const next = (m) => { const y = +m.slice(0, 4), n = +m.slice(5, 7); return n === 12 ? `${y + 1}-01` : `${y}-${String(n + 1).padStart(2, "0")}`; };
+    const created = (g.created_at || S.today).slice(0, 7), end = g.deadline.slice(0, 7);
+    let now = S.today.slice(0, 7) > created ? S.today.slice(0, 7) : created;
+    if (done.some((a) => a.month === now)) now = next(now);
+    const rows = done.map((a) => `<div class="li"><span>${ym(a.month)}</span><span><b style="color:${a.leftover >= a.target ? "#15803D" : "var(--ink)"}">${won(a.leftover)}</b> <span class="sub" style="font-size:12px">/ ${won(a.target)}</span></span></div>`);
+    if (now <= end) rows.push(`<div class="li"><span>${ym(now)}</span><span class="pill">월말에 채워져요</span></div>`);
+    if (next(now) <= end) rows.push(`<div class="li"><span>${next(now) === end ? ym(end) : ym(next(now)) + " ~ " + ym(end)}</span><span class="sub">아직</span></div>`);
+    return `<section class="card" style="gap:2px"><div style="font-size:16px;font-weight:700;margin-bottom:6px">달마다 얼마나 모았나</div>${rows.join("")}</section>`;
+  }
+  // 수락한 제안: 계산 코드가 낸 월 금액과 이행 상태
+  function plansCard(h) {
+    const rows = ((h && h.plans) || []).map((p) => `<div class="li"><span>${E(p.target)} ${E(p.action)}${p.state !== "아직 모름" ? ` <span class="pill ${stateStyle(p.state)}">${E(stateText(((S.reports || [])[0] && S.reports[0].follow_ups || []).find((f) => f.proposal_id === p.proposal_id) || p))}</span>` : ""}</span>${p.monthly > 0 ? `<b style="color:${p.state === "안 지킴" ? "var(--mute);text-decoration:line-through" : "var(--brand-d)"};white-space:nowrap">월 +${won(p.monthly)}</b>` : ""}</div>`);
+    return `<section class="card" style="gap:2px"><div style="font-size:16px;font-weight:700;margin-bottom:6px">목표를 당겨 주는 절약</div>${rows.join("") || '<p class="body" style="margin:0">리포트에서 "해볼게요"를 고른 절약이 여기에 쌓여요.</p>'}</section>`;
+  }
+  function keepCard() {
+    const t = (S.settings || {}).protect;
+    return t ? `<section class="card" style="gap:6px"><div style="font-size:16px;font-weight:700">지키고 싶다고 한 소비</div><div class="say" style="margin:0">${E(t)}</div><div class="sub" style="font-size:12px">제안할 때 참고해요.</div></section>` : "";
+  }
+  // 검색 정책(docs/06): 결과를 가져오거나 요약하지 않고, 허용한 곳의 원래 주소만 새 탭으로 연다. 모아의 말과 섞지 않는 별도 칸.
+  // 설정 안에 접어 둔다
+  function linkCard() {
+    const l = S.links;
+    if (!l || !(l.links || []).length) return "";
+    return `<details class="row1" style="padding:12px 20px"><summary><span class="grow">도움 되는 곳</span></summary><div class="in"><div class="sub" style="font-size:12px">청년 지원</div>
+      ${l.links.map((x) => `<a class="out" href="${E(x.url)}" target="_blank" rel="noopener noreferrer"><span>${E(x.name)}</span><span aria-hidden="true">↗</span></a>`).join("")}
+      <div class="sub" style="font-size:12px">조건은 공식 사이트에서 직접 확인해 주세요.</div></div></details>`;
   }
   function goal() {
-    const g = S.goal, h = S.home || {}, a = h.achievement;
+    const g = S.goal, h = S.home || {};
     scr.className = "scr";
-    scr.innerHTML = hd("목표", g ? g.name : "목표") + `<main class="mn">${err()}${g ? goalCard(g, h) + `<section class="card"><div class="split"><span class="sub">기한</span><b>${E(g.deadline)}까지</b></div><div class="split"><span class="sub">매달 모아야 해요</span><b style="font-size:18px;color:var(--brand-d)">${won(g.monthly_target)}</b></div>
-      <div class="sub">이 숫자는 화면이 아니라 계산 코드가 만든 값이에요.</div></section>
-      ${a ? `<section class="card"><div class="lab">월말 달성도 · ${E(a.month)}</div>
-        <div class="hb wide"><span>이번 달</span><div class="t"><i style="width:${Math.max(2, Math.round(Math.max(0, a.leftover) / Math.max(a.leftover, a.target, 1) * 100))}%"></i></div><span class="n">${won(a.leftover)}</span></div>
-        <div class="hb base wide"><span>월 목표</span><div class="t"><i style="width:${Math.max(2, Math.round(a.target / Math.max(a.leftover, a.target, 1) * 100))}%"></i></div><span class="n">${won(a.target)}</span></div>
-        <details><summary>계산 보기</summary><div class="calcbox">${E(a.calc)}</div></details></section>` : ""}` : '<section class="card"><p class="body" style="margin:0">목표가 없어요.</p></section>'}
-      <button class="dash" id="newgoal">+ 목표 다시 정하기</button>
-      <button class="btn g" id="rs" style="height:50px">처음부터 다시</button></main>` + nav() + (sheetOpen ? sheet() : "");
-    document.getElementById("newgoal").onclick = () => { sheetOpen = true; render(); };
-    const rs = document.getElementById("rs");
-    let armed = false;                                               // 처음부터 다시는 두 번 눌러야 한다 (서버도 확인 값이 없으면 받지 않는다)
-    rs.onclick = () => {
-      if (!armed) { armed = true; rs.textContent = "정말 처음부터 다시 할까요? 한 번 더 누르세요"; rs.style.background = "var(--warn-bg)"; rs.style.color = "var(--warn-fg)"; return; }
-      picked = {}; answered = {}; nAns = 0; started = false; sheetOpen = false; tab = "홈"; post("/api/reset", { confirm: true });
-    };
+    scr.innerHTML = hd("목표", g ? g.name : "목표") + `<main class="mn">${err()}${g ? goalPath(g, h) + monthlyCard(g) + plansCard(h) + keepCard() : '<section class="card"><p class="body" style="margin:0">목표가 없어요.</p></section>'}</main>` + nav();
   }
+
+  const repKey = (r) => r.kind + " " + r.feedback_at;
+  const day = (r) => (r.feedback_at || "").slice(0, 10);
+  const openProposals = (r) => (r.proposals || []).filter((p) => !r.reactions[p.proposal_id]);
+  const openQuestions = (r) => (r.questions || []).filter((q) => !answered[q.question_id]);
+  const empty = (t) => `<section class="card"><p class="body" style="margin:0">${t}</p></section>`;
+  // [꼬리표 이름, 표시 모양(체크 · 가위표 · 시계)]
+  const DEC = { 수락: ["yes", "M5 12l5 5 9-10"], 거절: ["no", "M6 6l12 12M18 6L6 18"], 보류: ["later", "M12 6v6l4 2"] };
   function proposal(r, p) {
     const d = r.reactions[p.proposal_id];
+    const saves = p.effect && p.effect.monthly > 0 ? `<div class="body">한 달에 <b style="color:var(--brand-d)">${won(p.effect.monthly)}</b> 덜 쓸 수 있어요</div>` : "";
+    const calc = saves + (DEV && p.effect ? `<details><summary>계산식과 출처</summary><div class="calc">${E(p.effect.calc || JSON.stringify(p.effect))}</div></details>` : "");
+    const why = r.kind === "weekly" && (r.issues || []).some((i) => i.issue_id === p.issue_id) ? `<button class="link" data-why="${E(p.issue_id)}">왜 이 제안인지 보기 ›</button>` : "";
+    const [kind, mark] = DEC[d] || ["later", "M6 12h12"];
+    const choose = (list) => `<div class="row">${list.map(([dec, label, cl]) => `<button class="btn ${cl}" data-p="${E(p.proposal_id)}" data-d="${dec}">${label}</button>`).join("")}</div>`;
+    const CHOICES = [["거절", "필요해요", "g s"], ["보류", "나중에", "g s"], ["수락", "해볼게요", "s p"]];
+    if (d) return `<details class="row1 done-${kind}"><summary><span class="dec dec-${kind}"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${mark}"></path></svg></span><span class="grow">${E(p.target)} · ${E(p.action)}</span><span class="pill dec-${kind}">${E(d)}</span></summary><div class="in"><div class="body">${E(p.text)}</div>${calc}${why}<div class="sub" style="font-size:12px">잘못 골랐다면 다시 고를 수 있어요</div>${choose(CHOICES.filter(([dec]) => dec !== d))}</div></details>`;
     return `<section class="card"><div class="split"><span class="pill v">${E(p.action)}</span><span class="sub">${E(p.target)}</span></div>
-      <h2 class="t2">${E(p.text)}</h2>
-      ${p.effect ? `<details open><summary>계산식과 출처</summary><div class="calc">${E(p.effect.calc || JSON.stringify(p.effect))}</div></details>` : ""}
-      ${d ? `<div style="display:flex;gap:10px;background:var(--tint2);border-radius:16px;padding:12px 14px;font-size:13px">${CHECK("#6C4CF1", 18)}<span>내 선택: <b>${E(d)}</b></span></div>`
-        : `<div class="row">${[["거절", "필요해요", "g s"], ["보류", "나중에", "g s"], ["수락", "해볼게요", "s p"]].map(([dec, label, cl]) => `<button class="btn ${cl}" data-p="${E(p.proposal_id)}" data-d="${dec}">${label}</button>`).join("")}</div>`}</section>`;
+      <h2 class="t2">${E(p.text)}</h2>${calc}${why}
+      ${choose(CHOICES)}</section>`;
   }
-  function reportView(r) {
-    const qs = (r.questions || []).filter((q) => !answered[q.question_id]);
+  // 주간은 "이번 주에 뭘 할까", 월간은 "한 달 어땠나". 숫자는 리포트에 있는 계산 값만 쓰고 비율·차이만 화면에서 낸다
+  const title = (text) => `<div style="font-size:16px;font-weight:700;padding:4px 4px 0">${text}</div>`;
+  const SPENDING = ["습관 지출", "지출 급증"];
+  const short = (d) => +d.slice(5, 7) + "/" + +d.slice(8, 10);
+  // 지금 말투인 이유를 쉬운 말로. 단계 규칙은 engine/tone.py (recent 의 마지막이 이번 주)
+  function toneWhy(t) {
+    if (!t || !(t.recent || []).length) return "";
+    const slipped = t.recent.some(Boolean);
+    const line = t.level > 1 && !t.recent[t.recent.length - 1] ? "이번 주는 좋았어요.<br>한 주 더 이어 가면 조금 부드러워질게요"
+      : t.level >= 3 ? "계속 놓치고 있어요. 현실적으로 말할게요!"
+      : t.level === 2 ? "몇 번 놓쳐서 이번엔 콕 집어 말할게요!"
+      : slipped ? "한 번쯤은 괜찮아요.<br>또 놓치면 조금 단호해질 거예요!"
+      : "잘하고 있어요 👍";
+    return `<div style="font-size:12.5px;color:#EDE9FE">${line}</div>`;
+  }
+  function whyLines(r) {
+    const broken = (r.follow_ups || []).filter((f) => f.state === "안 지킴").map((f) => `${f.target} ${f.action}: ${missed(f)}`);
+    const rest = r.tone.why.filter((w) => !(broken.length && / 제안을 안 지킴$/.test(w))).map((w) => String(w).replace(/ 나빠짐$/, " 지출이 늘었어요"));
+    return [...broken, ...rest];
+  }
+  function opening(r) {
+    return `${DEV && S.mode && !S.mode.real ? `<div style="font-size:12px;color:#EDE9FE">${E(S.mode.note)}</div>` : ""}
+      ${DEV && r.safe ? '<div style="font-size:13px;color:#EDE9FE">검증을 통과하지 못해 안전 문구로 대신해요.</div>' : ""}
+      <div id="msg" class="${rep.full ? "" : "clamp"}" style="font-size:16px;font-weight:700;line-height:1.55">${msg(r.message)}</div>
+      <button class="more" id="more" aria-expanded="${rep.full}">${rep.full ? "접기" : "더 보기"}</button>
+      ${toneWhy(r.tone)}
+      ${r.tone && r.tone.why && r.tone.why.length ? `<details class="why"><summary>왜 이렇게 말하나요?</summary><div class="calc">${E(whyLines(r).join("\n"))}</div></details>` : ""}`;
+  }
+  const questions = (r) => openQuestions(r).map((q) => `<section class="card"><div class="lab">모아의 질문</div><div style="font-size:16px;font-weight:700;line-height:1.5">${E(q.text)}</div>
+    <div class="cm"><input type="text" id="q${q.question_id}" maxlength="200" aria-label="답"><button data-q="${E(q.question_id)}">답하기</button></div></section>`).join("");
+  function promises(r, heading) {
     const fu = r.follow_ups || [];
-    return `<section class="hero"><div class="split pad" style="font-size:13px"><span>${E(KIND[r.kind])} · ${E((r.feedback_at || "").slice(0, 10))}</span>${toneChip(r.tone)}</div>
-        ${S.mode && !S.mode.real ? `<div style="font-size:12px;color:#EDE9FE">${E(S.mode.note)}</div>` : ""}
-        ${r.safe ? '<div style="font-size:13px;color:#EDE9FE">검증을 통과하지 못해 안전 문구로 대신해요.</div>' : ""}
-        <div style="font-size:16px;font-weight:700;line-height:1.55">${msg(r.message)}</div>
-        ${r.tone && r.tone.why && r.tone.why.length ? `<details style="color:#EDE9FE"><summary>말투 단계 근거</summary><div class="calc">${E(r.tone.why.join("\n"))}</div></details>` : ""}</section>
-      ${r.forecast ? forecastCard(r.forecast, (r.feedback_at || "").slice(0, 10)) : ""}
-      ${r.achievement ? `<section class="card"><div class="lab">월말 달성도</div><div style="font-size:16px;font-weight:700">이번 달 ${won(r.achievement.leftover)} / 월 목표 ${won(r.achievement.target)}</div>
-        <div class="hb wide"><span>누적</span><div class="t"><i style="width:${Math.max(2, Math.min(100, Math.round(r.achievement.total / r.achievement.goal * 100)))}%"></i></div><span class="n">${num(r.achievement.total)} / ${num(r.achievement.goal)}원</span></div>
-        <details><summary>계산 보기</summary><div class="calcbox">${E(r.achievement.calc)}</div></details></section>` : ""}
-      ${fu.length ? `<section class="card" style="gap:4px"><div style="font-size:16px;font-weight:700;margin-bottom:6px">지난 선택, 실제로 됐을까?</div>${fu.map((f) => `<div class="li"><span>${E(f.target)} · ${E(f.action)}</span><span class="pill ${stateStyle(f.state)}">${E(f.state)}</span></div>`).join("")}</section>` : ""}
-      ${(r.issues || []).length ? `<div style="font-size:16px;font-weight:700;padding:4px 4px 0">쟁점</div>${r.issues.map(issue).join("")}` : ""}
-      ${(r.proposals || []).map((p) => proposal(r, p)).join("")}
-      ${qs.map((q) => `<section class="card"><div class="lab">이번 주 질문</div><div style="font-size:16px;font-weight:700;line-height:1.5">${E(q.text)}</div>
-        <div class="cm"><input type="text" id="q${q.question_id}" maxlength="200" aria-label="답"><button data-q="${E(q.question_id)}">답하기</button></div></section>`).join("")}`;
+    if (!fu.length) return "";
+    const label = (f) => (f.state !== "아직 모름" ? stateText(f) : f.action === "해지" ? "다음 결제일에 확인" : "아직 확인 중");
+    return `<section class="card" style="gap:2px"><div style="font-size:16px;font-weight:700;margin-bottom:6px">${heading}</div>${fu.map((f) => `<div class="li"><span>${E(f.target)} ${E(f.action)}</span><span class="pill ${stateStyle(f.state)}">${E(label(f))}</span></div>`).join("")}</section>`;
+  }
+  // 이번 주 눈에 띈 것: 지난 점검과 비교해 가장 많이 달라진 지출 하나
+  function noticed(r, prev) {
+    if (!prev) return "";
+    const before = Object.fromEntries((prev.issues || []).map((i) => [i.issue_id, i.value]));
+    const moved = (r.issues || []).filter((i) => SPENDING.includes(i.type) && i.value != null && before[i.issue_id] != null && before[i.issue_id] !== i.value)
+      .sort((x, y) => Math.abs(y.value - before[y.issue_id]) - Math.abs(x.value - before[x.issue_id]))[0];
+    if (!moved) return "";
+    return `<section class="card"><div style="font-size:16px;font-weight:700">눈에 띈 것</div><div class="split"><span>${E(moved.target)}</span><b>지난번 ${won(before[moved.issue_id])} → ${won(moved.value)}</b></div></section>`;
+  }
+  function understood(r) {
+    const list = r.understood || [];
+    if (!list.length) return "";
+    // 실제 LLM 이 아니면 뽑은 이유는 글을 읽은 결과가 아니라서(확인용 판단은 가상 데이터의 정답을 쓴다) 보이지 않는다. ?dev=1 에서는 보인다
+    const readable = DEV || (S.mode && S.mode.real);
+    return `<section class="card"><div style="font-size:16px;font-weight:700">${readable ? "네 말을 이렇게 이해했어" : "네가 남긴 말"}</div>${list.slice(0, 3).map((x) => `<div style="display:flex;flex-direction:column;gap:6px">
+      <div class="sub" style="font-size:12px">${E(koDay(x.날짜))} · ${E(x.내용)}</div><div class="say" style="margin:0">${E(x.text)}</div>
+      <div class="split"><span class="sub" style="font-size:12px">이유</span>${!readable ? '<span class="pill">AI 연결 뒤에 보여요</span>' : x.reason ? `<span class="pill v">${E(x.reason)}</span>` : '<span class="pill">못 찾았어</span>'}</div></div>`).join("")}${list.length > 3 ? `<div class="sub" style="font-size:12px">외 ${list.length - 3}건</div>` : ""}</section>`;
+  }
+  function weekly(r, prev, old) {
+    const todo = (r.proposals || []).map((p) => proposal(r, p)).join(""), n = openProposals(r).length;
+    return `<section class="hero"><div class="split pad" style="font-size:13px"><span>${E(koDay(day(r)))}${r.forecast ? " · 월말까지 D-" + r.forecast.days_left : ""}</span>${toneChip(r.tone)}</div>${opening(r)}</section>
+      ${understood(r)}
+      ${todo ? title(old ? (n ? `그 주에 안 고른 제안 ${n}개` : "그 주에 고른 것") : n ? `이번 주 할 일 ${n}개` : "이번 주에 고른 것") + todo : ""}${questions(r)}
+      ${promises(r, "지난 약속 확인")}${noticed(r, prev)}
+      <details class="row1" id="all" ${rep.all ? "open" : ""}><summary><span class="grow">전체 보기</span><span class="sub">돈 흐름 · 살펴본 것 ${(r.issues || []).length}</span></summary>
+        <div class="in" style="background:var(--bg);border-radius:18px;padding:10px">${r.forecast ? forecastCard(r.forecast, day(r)) : ""}${issueGroups(r.issues || [], rep.issue)}</div></details>`;
+  }
+  function trend(r) {
+    // 일요일 점검 값만 그린다 (처음 찾은 날과 말일 값은 앞 주와 겹친다)
+    const items = Object.values(r.trajectory || {}).filter((t) => SPENDING.includes(t.type))
+      .map((t) => ({ target: t.target, points: t.points.filter((x) => x.value != null && new Date(x.date + "T00:00:00").getDay() === 0) }))
+      .filter((t) => t.points.length >= 2)
+      .sort((x, y) => Math.max(...y.points.map((q) => q.value)) - Math.max(...x.points.map((q) => q.value))).slice(0, 2);
+    if (!items.length) return "";
+    const chart = (t) => {
+      const hi = Math.max(...t.points.map((q) => q.value), 1), last = t.points[t.points.length - 1].value, before = t.points[t.points.length - 2].value;
+      return `<div style="font-size:15px;font-weight:700;margin-top:10px">${E(t.target)}</div>
+        <div class="trend" role="img" aria-label="${E(t.target)} 주별 지출">${t.points.map((q) => `<div><b>${num(q.value)}</b><i style="height:${Math.max(3, Math.round(q.value / hi * 60))}px"></i>${short(q.date)}</div>`).join("")}</div>
+        <div class="sub" style="font-size:12px">${last > before ? "마지막 주에 다시 늘었어요" : last < before ? "마지막 주에 줄었어요" : "마지막 주는 그대로예요"}</div>`;
+    };
+    return `<details class="row1" open><summary><span class="grow" style="font-size:16px">한 달 흐름</span></summary><div class="in" style="gap:4px">${items.map(chart).join("")}</div></details>`;
+  }
+  function monthly(r) {
+    const a = r.achievement, g = S.goal;
+    let score = "", step = "";
+    if (a) {
+      const ratio = a.target > 0 ? Math.round(a.leftover / a.target * 100) : 0, gap = a.target - a.leftover;
+      score = `<div class="pad" style="font-size:13px">이번 달 성적표</div>
+        <div style="font-size:28px;font-weight:900;letter-spacing:-.03em">${a.leftover >= 0 ? won(a.leftover) + " 모았어요" : won(-a.leftover) + " 모자랐어요"}</div>
+        <div class="track gold" role="img" aria-label="월 목표의 ${ratio}%"><i style="width:${Math.max(0, Math.min(100, ratio))}%"></i></div>
+        <div class="split" style="font-size:12px;color:#EDE9FE"><span>월 목표 ${won(a.target)}의 ${Math.max(0, ratio)}%</span><span>${gap > 0 ? won(gap) + " 모자람" : "목표 달성!"}</span></div>`;
+      const at = (v) => Math.max(0, Math.min(100, Math.round(v / a.goal * 100))), from = at(a.total - a.leftover), to = at(a.total);
+      step = `<section class="card"><div style="font-size:16px;font-weight:700">${to > from ? "목표까지 한 칸 전진" : to < from ? "이번 달은 한 칸 뒤로" : "이번 달은 제자리"}</div><div class="split"><span>${E(g ? g.name : "목표")}</span><b>${from}% → ${to}%</b></div></section>`;
+    }
+    const todo = (r.proposals || []).map((p) => proposal(r, p)).join("");
+    const missedOne = (r.follow_ups || []).find((f) => f.state === "안 지킴");
+    const plan = missedOne && ((S.home && S.home.plans) || []).find((p) => p.proposal_id === missedOne.proposal_id);
+    const next = todo ? title("다음 달에 해 볼 것") + todo
+      : missedOne ? `<section class="card"><div style="font-size:16px;font-weight:700">다음 달엔 이것 하나만</div><div class="split"><b>${E(missedOne.target)} ${E(missedOne.action)} 마무리하기</b>${plan && plan.monthly > 0 ? `<span class="sub" style="white-space:nowrap">월 ${won(plan.monthly)}</span>` : ""}</div></section>` : "";
+    return `<section class="hero month"><div class="split pad" style="font-size:13px"><span>${E(koDay(day(r)))}</span>${toneChip(r.tone)}</div>${score}</section>
+      <section class="hero">${opening(r)}</section>
+      ${understood(r)}${step}${trend(r)}${promises(r, "이번 달 약속")}${next}${questions(r)}`;
+  }
+  const reportName = (r) => (r.kind === "monthly" ? `${+r.feedback_at.slice(5, 7)}월 돌아보기` : `${+r.feedback_at.slice(5, 7)}월 ${Math.ceil(+r.feedback_at.slice(8, 10) / 7)}주 점검`);
+  function pastRow(r) {
+    const n = openProposals(r).length;
+    return `<button class="past" data-rep="${E(repKey(r))}"><b>${E(reportName(r))}</b>${n ? `<span class="pill o">답 안 한 제안 ${n}</span>` : ""}<span aria-hidden="true">›</span></button>`;
   }
   function reports() {
+    const list = S.reports || [];                                    // 최신이 앞
+    const latest = list.length ? repKey(list[0]) : null;
+    if (latest !== rep.latest) rep = { latest, key: null, full: false, all: false, issue: null };
+    const r = list.find((x) => repKey(x) === rep.key) || list[0];
+    const old = r && repKey(r) !== latest;
+    const view = r ? repKey(r) : "";
+    const was = scr.querySelector("main[data-view]");                // 같은 화면을 다시 그릴 때는 스크롤 위치를 지킨다
+    const y = was && was.dataset.view === view ? was.scrollTop : 0;
+    const head = !r ? hd("", "리포트") : r.kind === "monthly" ? hd(r.feedback_at.slice(0, 4) + "년 " + +r.feedback_at.slice(5, 7) + "월", reportName(r))
+      : hd(reportName(r).replace(" 점검", ""), old ? "지난 점검" : "이번 주 점검");
+    const body = !r ? empty("첫 주간 점검은 다음 일요일에 나와요.")
+      : r.kind === "monthly" ? monthly(r) : weekly(r, list.slice(list.indexOf(r) + 1).find((x) => (x.issues || []).length), old);
     scr.className = "scr";
-    scr.innerHTML = hd(S.today ? S.today.slice(0, 7).replace("-", "년 ") + "월" : "", "리포트") + `<main class="mn">${err()}${(S.reports || []).map((r) => `<div style="display:flex;flex-direction:column;gap:14px">${reportView(r)}</div>`).join("") ||
-      '<section class="card"><p class="body" style="margin:0">첫 주간 점검은 다음 일요일에 나와요. 홈에서 하루를 넘겨 보세요.</p></section>'}</main>` + nav();
+    scr.innerHTML = head + `<main class="mn" data-view="${E(view)}">${err()}${old ? '<button class="link" data-rep="">‹ 최신 리포트로</button>' : ""}${body}${
+      r && !old && list.length > 1 ? title("지난 리포트") + list.slice(1).map(pastRow).join("") : ""}</main>` + nav();
+    const main = scr.querySelector("main");
+    main.scrollTop = y;
+    const redraw = () => { reports(); bindNav(); };
+    const text = document.getElementById("msg"), more = document.getElementById("more");
+    if (more && !rep.full && text.scrollHeight <= text.clientHeight + 2) more.remove();       // 짧은 글에는 단추가 필요 없다
+    else if (more) more.onclick = () => { rep.full = !rep.full; redraw(); };
+    const all = document.getElementById("all");
+    if (all) all.ontoggle = () => { rep.all = all.open; };
+    scr.querySelectorAll("button[data-rep]").forEach((b) => b.onclick = () => { rep.key = b.dataset.rep || null; rep.full = false; rep.all = false; rep.issue = null; redraw(); });
+    scr.querySelectorAll("button[data-why]").forEach((b) => b.onclick = () => {
+      rep.all = true; rep.issue = b.dataset.why; redraw();
+      const o = scr.querySelector("#all details.row1[open]"); if (o) o.scrollIntoView({ block: "nearest" });
+    });
     scr.querySelectorAll("button[data-d]").forEach((b) => b.onclick = () => post("/api/react", { proposal_id: b.dataset.p, decision: b.dataset.d }));
     scr.querySelectorAll("button[data-q]").forEach((b) => b.onclick = () => { answered[b.dataset.q] = true; post("/api/answer", { question_id: b.dataset.q, choices: [], text: val("q" + b.dataset.q) }); });
   }
 
   // ------------------------------------------------------------------ 그리기
   function bindNav() {
-    scr.querySelectorAll("nav.tabs button").forEach((b) => b.onclick = () => { tab = b.dataset.tab; render(); });
+    scr.querySelectorAll("nav.tabs button").forEach((b) => b.onclick = () => { tab = b.dataset.tab; inSettings = false; render(); });
+  }
+  // 시연 조작: 하루 넘기기와 처음부터 다시. 처음부터 다시는 두 번 눌러야 한다 (서버도 확인 값이 없으면 받지 않는다)
+  function demoBar() {
+    const bar = document.getElementById("demobar");
+    bar.hidden = !S.phase || S.phase === "new";
+    if (bar.hidden) return;
+    const live = S.phase === "live";
+    const label = live && S.today ? `시연 조작 · ${+S.today.slice(5, 7)}월 ${+S.today.slice(8, 10)}일` : "시연 조작";
+    bar.innerHTML = `<b>${label}</b>${live ? `<button id="adv" ${S.can_advance ? "" : "disabled"}>${S.can_advance ? "하루 넘기기" : "마지막 날"}</button>` : ""}<button class="g" id="rs">처음부터 다시</button>`;
+    const adv = document.getElementById("adv"); if (adv) adv.onclick = () => post("/api/advance");
+    const rs = document.getElementById("rs");
+    let armed = false;
+    rs.onclick = () => {
+      if (!armed) { armed = true; rs.textContent = "한 번 더 누르면 처음부터"; rs.className = "warn"; return; }
+      picked = {}; answered = {}; rep.latest = null; nAns = 0; started = false; tab = "홈"; post("/api/reset", { confirm: true });
+    };
   }
   function render() {
-    if (S.phase === "new") return started ? consent() : intro();
-    if (S.phase === "connected") return S.questions && S.questions.length ? question(S.questions[0], nAns) : ready();
+    demoBar();
+    if (S.phase === "new") return !started ? intro() : picked.step ? signup() : consent();
+    if (S.phase === "connected" && picked.found) return found();
+    if (S.phase !== "connected") review = null;
+    if (S.phase === "connected") return review !== null || (S.questions && S.questions.length) ? question((S.questions || [])[0], nAns) : ready();
     if (S.phase === "onboarded") return report0();
+    if (inSettings) return settings();
     ({ 홈: home, 기록: records, 목표: goal, 리포트: reports }[tab] || home)();
     bindNav();
-    bindSheet();
   }
   call("/api/state");
 })();
