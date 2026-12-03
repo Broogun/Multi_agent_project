@@ -2,7 +2,8 @@
 
 - 날짜: 261203
 - 작성: A Broogun
-- 관련: [미션 TODO](../todo/coach-harness-missions.md), [M2 전송 스펙](../02-specs.md#coach-외부-ai-전송-동의-m2), [M1 PR #71](https://github.com/Broogun/Multi_agent_project/pull/71)
+- 관련: [미션 TODO](../todo/coach-harness-missions.md), [M2 전송 스펙](../02-specs.md#coach-외부-ai-전송-동의-m2), [M1 PR #71](https://github.com/Broogun/Multi_agent_project/pull/71), [M2 Draft PR #72](https://github.com/Broogun/Multi_agent_project/pull/72)
+- 구현 커밋: `ea7d62f7d3996d1ff8b820c5ec77b10dd92184ca`. PR 기반은 `broogun/261203-coach-claims`, 리뷰 요청은 B parky2won·C KIM-YUNHO. main 반영은 별도다.
 
 ## 결론
 
