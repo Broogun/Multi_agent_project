@@ -4,6 +4,7 @@
 - 작성: A Broogun / Codex
 - 관련: [미션 보드](../todo/coach-harness-missions.md), [스펙](../02-specs.md), [M5 PR #75](https://github.com/Broogun/Multi_agent_project/pull/75)
 - 기반: `cd3ddeb604da0762b7ec578d5457d04bce059216`, 브랜치 `broogun/261203-coach-proposal-limits`
+- 구현: `7cf74dee3caa3ecd48db1034f5421f15fcc96678`, [후속 Draft PR #76](https://github.com/Broogun/Multi_agent_project/pull/76). B·C 리뷰 요청, main 미반영. 최종 커밋의 CI는 별도 확인한다.
 
 ## 결론
 
