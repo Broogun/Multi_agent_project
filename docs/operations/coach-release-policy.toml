@@ -1,11 +1,12 @@
-# 작업 규칙의 코드 리뷰 역할과 별도의 운영 담당안. 팀 확정 전 완료로 표시하지 않는다.
+# 261203 사용자(팀장) 결정으로 이번 데모 운영 담당을 확정했다.
+# 근거: docs/reports/261203-1835-a-coach-handover.md. 실제 배포·삭제 승인은 별도다.
 [owners]
-status = "proposed"
+status = "confirmed"
 release_reviewers = ["parky2won", "KIM-YUNHO"]
 stop_owner = "Broogun"
 delete_owner = "Broogun"
-confirmed_by = ""
-confirmed_at = ""
+confirmed_by = "Broogun"
+confirmed_at = "2026-12-03T18:35:00+09:00"
 
 [scope]
 target = "local_demo"

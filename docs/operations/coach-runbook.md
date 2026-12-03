@@ -5,8 +5,8 @@
 ## 누가 판단하는가
 
 - 배포 변경 리뷰: B `parky2won`, C `KIM-YUNHO`. 기존 [작업 규칙](../05-working-agreement.md)의 담당 범위 리뷰를 따른다. 다른 팀원 승인과 CI 통과 후 사람이 병합한다.
-- AI 중단·데이터 삭제 운영: A `Broogun` 담당안은 **제안**이다. 팀 확인 전에는 TOML의 `status=proposed`를 유지한다. 담당 확정을 실제 삭제·배포 승인으로 사용하지 않는다.
-- `report_coach_checks.py --require-owners`는 담당 미확정 상태에서 실패한다. 기본 실행은 기술 검증과 인계 준비 여부를 구분해서 보고한다. 어느 경우에도 `release_authorized=false`다.
+- AI 중단·데이터 삭제 운영: A `Broogun`으로 **확정**했다. 261203 사용자(팀장)가 다른 팀원들이 바쁜 사정을 들어 이번 담당 확정을 직접 결정했다 → [결정 기록](../reports/261203-1835-a-coach-handover.md). B·C가 별도로 승인했다고 기록하지 않으며, 담당 확정을 실제 삭제·배포 승인으로 사용하지 않는다.
+- `report_coach_checks.py --require-owners`는 기술 검증과 확정 담당 기록을 함께 확인한다. 담당을 확정했어도 테스트·소스 대조가 실패하면 인계를 통과시키지 않는다. 어느 경우에도 `release_authorized=false`다.
 
 왜: 테스트 성공만으로 예산 사용·공개·삭제 책임까지 확정됐다고 읽히는 것을 막는다.
 
