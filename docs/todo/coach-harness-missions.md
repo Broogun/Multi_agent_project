@@ -148,5 +148,6 @@
 | 261203 | M2 | 구현 `ea7d62f` (기반 `635217d`). 전체 회귀 1465 passed, 4 skipped, 1 deselected, 1 xfailed. 마지막 DB 이력 보호 보완 뒤 관련 회귀 97 passed. [구현·검증·한계](../reports/261203-1542-a-coach-consent.md) | [Draft PR #72](https://github.com/Broogun/Multi_agent_project/pull/72), 리뷰·main 반영 별도. 다음 M3 |
 | 261203 | M3 | 구현 `aaf10fc` (기반 `0d1a03f`). 전체 1492 passed, 4 skipped, 1 deselected, 1 xfailed. 마지막 보완 뒤 관련 회귀 127 passed. [구현·검증·한계](../reports/261203-1634-a-coach-ops.md) | [Draft PR #73](https://github.com/Broogun/Multi_agent_project/pull/73), 리뷰·main 반영 별도. 다음 M4 |
 | 261203 | M4 | 구현 `23e83ab` (기반 `b10ff33`). 전체 1521 passed, 4 skipped, 1 deselected, 1 xfailed. 마지막 기준선 버전 보완 뒤 관련 회귀 320 passed. [구현·측정·한계](../reports/261203-1708-a-coach-lifecycle.md) | [Draft PR #74](https://github.com/Broogun/Multi_agent_project/pull/74), 리뷰·main 반영 별도. 다음 M5 |
+| 261203 | M5 | 구현 `180d5f7` (기반 `6926bb7`). 전체 1545 passed, 4 skipped, 1 deselected, 1 xfailed. 7종 리허설(12개 검사) 통과. [구현·검증·한계](../reports/261203-1744-a-coach-release.md) | [Draft PR #75](https://github.com/Broogun/Multi_agent_project/pull/75), 운영 담당안 제안·확정 대기. 기술 검증 완료와 M5 전체 클리어를 구분. 리뷰·main 반영 별도 |
 
 미션 종료 시 위 표에 기준·결과·커밋·리포트를 한 줄 추가한다. 기능을 구현하지 않은 계획 작업을 M1~M5 클리어로 표시하지 않는다.

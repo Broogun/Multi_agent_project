@@ -4,6 +4,7 @@
 - 작성: A Broogun / Codex
 - 관련: [미션 보드](../todo/coach-harness-missions.md), [운영 절차](../operations/coach-runbook.md), [M4 PR #74](https://github.com/Broogun/Multi_agent_project/pull/74)
 - 기반: `6926bb72dcad014df3ebed39a14dcd41ff370ef6`, 작업 브랜치 `broogun/261203-coach-release`
+- 구현: `180d5f70b18d094f0ebb0b7a0509118b0db2e684`, [후속 Draft PR #75](https://github.com/Broogun/Multi_agent_project/pull/75). B·C 리뷰 요청, main 미반영. GitHub CI는 최종 푸시 뒤 별도 확인한다.
 
 ## 결론
 
