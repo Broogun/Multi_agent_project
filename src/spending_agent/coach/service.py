@@ -14,7 +14,7 @@ import dataclasses
 import datetime as dt
 from collections.abc import Callable, Iterable
 
-from . import money, schedule
+from . import claims, money, schedule
 from .brains import Brain, Draft, gates
 from .engine import Engine
 from .engine import questions as qs
@@ -154,6 +154,9 @@ class CoachService:
         return gates.clean_statements(self.brain.confirm_statements(view), view)[:MAX_CONFIRM]
 
     def _add_question(self, kind: str, d: dict, at: str) -> Question:
+        if kind in ("reason", "weekly"):
+            target = str(d["target"]) if kind == "reason" else claims.question_target(str(d["target"]), self.store.view(at))
+            d = {**d, "target": target, "text": claims.question_text(target), "options": claims.options(list(d.get("options") or []))}
         q: Question = {"question_id": self.store.next_id("questions", "Q"), "kind": kind,       # type: ignore[typeddict-item]
                        "target": str(d["target"]), "text": str(d["text"]), "options": list(d.get("options") or []),
                        "multi": bool(d.get("multi", False)), "asked_at": at}
@@ -337,7 +340,7 @@ class CoachService:
     def _save(self, board: Board, d: Draft, labels: list[ReasonLabel], phase: str | None = None) -> Report:
         """한 번의 피드백을 통째로 저장한다. 같은 시점의 리포트가 이미 있으면 DB 가 막는다."""
         # 검증 당시 스냅샷에서 값·대상·기간을 한 번에 채운다. 모델은 숫자를 쓰지 않는다.
-        message, money_facts = money.render(d.message, board)
+        message, money_facts, claim_facts = claims.render(d.message, board)
         code = {}
         if board.own_states:                                                # 계산 코드가 정했을 것은 채점하려고 따로 남긴다
             code = {"code": {"ledger": board.ledger, "follow_ups": board.follow_ups, "tone": board.tone}}
@@ -351,7 +354,7 @@ class CoachService:
             self.store.add_labels([*(fixed.get(x["comment_id"], x) for x in labels),
                                    *(x for cid, x in fixed.items() if cid not in new)], at)
             entries = [dict(e) for e in board.ledger]
-            closing = {x["issue_id"]: str(x["reason"]) for x in d.close}
+            closing = {x["issue_id"]: "이번 점검에서 종료로 분류했어요. 실제 해결 확인과는 별도예요." for x in d.close}
             for e in entries:
                 if e["issue_id"] in closing:
                     e |= {"status": "종료", "direction": None, "close_reason": closing[e["issue_id"]]}
@@ -396,7 +399,7 @@ class CoachService:
                 iid = adopted_map.get(str(x["issue_id"]), x["issue_id"])
                 p: Proposal = {"proposal_id": self.store.next_id("proposals", "S"), "issue_id": iid,
                                "target": str(x.get("target", "")), "action": str(x.get("action", "")),
-                               "strength": dict(x.get("strength") or {}), "text": str(x.get("text", "")),
+                               "strength": claims.strength(x), "text": claims.proposal_text(x),
                                "effect": self.engine.effect(view, x), "proposed_at": at}
                 self.store.add_proposal(p)
                 proposals.append(p)
@@ -418,7 +421,11 @@ class CoachService:
                 "meta": {"brain": self.brain.name, "candidates": [[c["type"], c["target"]] for c in board.candidates],
                          "repeats": [[p["use"], x["reason"]] for p in board.patterns for x in p.get("reasons", []) if x["count"] >= REPEAT_MIN],
                          **({"search_panel_ids": panel_ids} if panel_ids else {}), **code, **d.meta,
-                         "money_policy": money.POLICY, "money_facts": money_facts},
+                         "money_policy": money.POLICY, "money_facts": money_facts,
+                         "claims_policy": claims.POLICY, "claim_facts": claim_facts,
+                         "proposal_claims": [{"proposal_id": p["proposal_id"], "issue_id": p["issue_id"],
+                                              "subject": p["target"], "action": p["action"], "strength": p["strength"],
+                                              "nature": "proposal", "as_of": at} for p in proposals]},
             }
             self.store.add_report(report)
             self.last_search_panels = list(d.search_panels)                 # UI 이벤트 전용. DB 에는 저장하지 않는다 (docs/06)
@@ -430,7 +437,8 @@ class CoachService:
         """온보딩 목표안에 필요 월 저축액과 부족분을 계산해 붙인다. 금액과 시점은 유저가 말한 것에서 판단 구간이 고른다."""
         if board.kind != "onboarding" or d.goal_proposal is None or not (self.ask_goal or self.goal_hint):
             return None
-        g = {"name": str(d.goal_proposal["name"]), "amount": int(d.goal_proposal["amount"]), "deadline": str(d.goal_proposal["deadline"])[:10]}
+        g = {"name": claims.goal_name(str(d.goal_proposal["name"]), board.view), "amount": int(d.goal_proposal["amount"]),
+             "deadline": str(d.goal_proposal["deadline"])[:10]}
         return {**g, "plan": self.engine.goal_plan(board.view, g["amount"], g["deadline"])}
 
     def _add_context(self, c: dict, source: str, certainty: str, at: str) -> None:

@@ -3,7 +3,7 @@
 - 장부: 모르는 쟁점·중복 쟁점·근거 없는 쟁점을 막는다. 확정은 근거가 있을 때만.
 - 이유: 판정에는 유저가 한 말(코멘트·답)의 ID 가 있어야 한다.
 - 제안: 확정 쟁점에만, 지키고 싶은 지출 금지, 쿨다운, 행동과 강도 형식.
-- 글: 숫자는 작업판·도구 결과에 있는 것만, 한국어만, 비난 금지, 온보딩에서 추세 단정 금지.
+- 글: 금액·상태는 현재 근거 ID, 연결 표현은 검토 문장만. 제안·질문 문장은 서버가 만든다.
 실패하면 service 가 이유를 알려 한 번 되돌리고, 그래도 안 되면 safe() 로 고정 문구만 낸다.
 """
 from __future__ import annotations
@@ -15,7 +15,7 @@ import re
 from decimal import Decimal
 
 from ...agent.tools import verify_response
-from .. import money
+from .. import claims, money
 from ..engine.candidates import SEP
 from ..engine.flows import use_of
 from ..engine.followup import KEPT, STATES, UNKNOWN
@@ -42,7 +42,7 @@ MESSAGE_MAX = 900
 CONTEXT_MAX = 60
 LABEL_MAX = 12
 TO_MAX = 20                  # 바꿀 것. 판단에게도 가므로 긴 글을 받지 않는다
-SAFE_MESSAGE = "이번 점검은 확인된 내용만 보여 드려요. 나머지는 다음에 다시 살펴볼게요."
+SAFE_MESSAGE = claims.SAFE_MESSAGE
 ACTIONS = ("해지", "줄이기", "끊기", "바꾸기", "상한 정하기", "저축 늘리기", "목표 조정", "경비 청구")
 CUTS = ("해지", "줄이기", "끊기", "바꾸기", "상한 정하기")              # 지키고 싶은 지출에는 하지 않는 행동
 COOLDOWN_DAYS = dict(zip(DECISIONS, (28, 14, 56), strict=True))      # 수락·보류·거절 뒤 같은 제안을 다시 하지 않는 기간 (초기값)
@@ -414,6 +414,14 @@ def proposal_problems(d: Draft, board: Board) -> list[str]:
             bad.append(f"제안 대상은 쟁점의 대상이거나 실제로 있는 용도·가맹점·이유여야 한다: {target}" + (f" (고를 수 있는 것: {', '.join(can)})" if can else ""))
         if action in CUTS and is_protected(target, keep):
             bad.append(f"지키고 싶은 지출이라 제안하지 않는다: {target}")
+        head = heads.get(x.get("issue_id"))
+        if head is not None and (target in real or action not in (*CUTS, "경비 청구")):
+            allowed = set(targets_of(head, view))
+            allowed |= {r["내용"] for r in view.rows if use_of(r) == head["target"]}
+            if action in ("저축 늘리기", "목표 조정"):
+                allowed |= {"목표"} | ({view.goal["name"], view.goal["name"] + " 목표"} if view.goal else set())
+            if target not in allowed:
+                bad.append("제안 대상은 연결된 쟁점의 용도·가맹점·이유나 실제로 있는 목표여야 한다")
         if action in CUTS and SEP in target:
             _, _, rname = target.partition(SEP)
             if eff_verdicts.get((x.get("issue_id"), rname.strip())) == "인정":
@@ -440,7 +448,10 @@ def text_problems(d: Draft, board: Board) -> list[str]:
     if len(d.message) > MESSAGE_MAX:
         bad.append(f"메시지는 {MESSAGE_MAX}자까지")
     try:
-        rendered, _ = money.render(d.message, board)
+        rendered, _, selected_claims = claims.render(d.message, board) if d.message.strip() else ("", [], [])
+        closed = {"ledger." + str(x.get("issue_id")) for x in d.close}
+        if any(f["source_ref"] in closed for f in selected_claims):
+            bad.append("이번에 종료하는 쟁점의 이전 상태를 메시지로 인용할 수 없다")
         if len(rendered) > MESSAGE_MAX:
             bad.append(f"금액 근거를 채운 메시지는 {MESSAGE_MAX}자까지")
     except ValueError as e:
@@ -453,7 +464,7 @@ def text_problems(d: Draft, board: Board) -> list[str]:
                        *[str(x.get("reason") or "") for x in (*d.close, *d.reopen)]])
     if money.contains_amount(other) or "[[money:" in other:
         bad.append("제안·질문·종료 이유에는 금액 문장을 직접 쓰지 않는다. 금액은 계산 카드나 메시지의 근거 ID로 보인다")
-    shown = "\n".join([money.REF.sub("", d.message), other])
+    shown = "\n".join([claims.REF.sub("", money.REF.sub("", d.message)), other])
     if FOREIGN.search(shown):
         bad.append("유저에게 보이는 글은 한국어로만 쓴다 (일본어·한자 금지)")
     if (words := [w for w in BLAME if w in shown]):
@@ -521,22 +532,21 @@ def clean_questions(items: list[dict], drafts: list[dict]) -> list[dict]:
     out = []
     for i in items:
         x = by.get(i["target"], {})
-        text = str(x.get("text") or "").strip()
-        if not text or not _clean(text) or money.contains_amount(text) or "[[money:" in text or bad_numbers(text, json.dumps(_plain(i), ensure_ascii=False, default=str)):
-            text = f"{i['target']}에 쓴 돈은 주로 어떤 때인가요?"
+        text = claims.question_text(i["target"])
         options = [o for o in dict.fromkeys(_texts(x.get("options"))) if _clean(o) and not money.contains_amount(o) and "[[money:" not in o][:MAX_OPTIONS]
-        out.append({"target": i["target"], "text": text, "options": options, "multi": True})
+        out.append({"target": i["target"], "text": text, "options": claims.options(options), "multi": True})
     return out
 
 
 def clean_statements(drafts: list[dict], view: View) -> list[dict]:
-    """확인 문장에서 숫자가 근거에 없거나 추세·비난·외국어가 있는 것을 뺀다."""
+    """위험한 확인 초안은 빼고, 남은 대상도 모델의 주장을 복사하지 않고 확인 템플릿으로 보인다."""
     allowed = json.dumps(_plain([view.facts, view.accounts, view.goal]), ensure_ascii=False, default=str)
     out = []
     for x in drafts if isinstance(drafts, list) else []:
         text = str(x.get("text") or "").strip() if isinstance(x, dict) else ""
         if text and _clean(text) and not money.contains_amount(text) and "[[money:" not in text and not bad_numbers(text, allowed):
-            out.append({"target": str(x.get("target") or "확인"), "text": text})
+            target = claims.question_target(str(x.get("target") or "확인"), view)
+            out.append({"target": target, "text": f"{json.dumps(target, ensure_ascii=False)} 지출은 사유를 확인하며 살펴볼게요. 괜찮을까요?"})
     return out
 
 

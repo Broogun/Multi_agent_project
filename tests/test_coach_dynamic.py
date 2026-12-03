@@ -224,7 +224,7 @@ def test_monthly_converts_earlier_solved_issue_to_closed():
     rm = sv.monthly(MONTH)
     assert not rm["meta"].get("safe") and not rm["meta"].get("gate")
     closed = next(i for i in rm["issues"] if i["issue_id"] == deliv["issue_id"])
-    assert closed["status"] == "종료" and "방학" in closed["close_reason"]
+    assert closed["status"] == "종료" and "실제 해결 확인과는 별도" in closed["close_reason"]
 
 
 # ---------------------------------------------------------------- 5. Coach 이의 제기 → 해당 쟁점 1개만 재심
@@ -460,9 +460,9 @@ def test_gate_blocks_closing_solved_issue_with_accepted_proposal_but_allows_spon
     ])
     view = sv.store.view("2026-12-31T21:00:00")
     board = Board(kind="monthly", view=view, next_feedback="2027-01-03")
-    bad = gates.ledger_problems(Draft(message="m", close=[{"issue_id": i_won, "reason": "해결됐음"}]), board)
+    bad = gates.ledger_problems(Draft(message="확인했어요", close=[{"issue_id": i_won, "reason": "해결됐음"}]), board)
     assert any("수락한 제안을 지켜 해결된 쟁점" in x for x in bad)
-    ok = gates.ledger_problems(Draft(message="m", close=[{"issue_id": i_nat, "reason": "상황이 저절로 끝남"}]), board)
+    ok = gates.ledger_problems(Draft(message="확인했어요", close=[{"issue_id": i_nat, "reason": "상황이 저절로 끝남"}]), board)
     assert ok == []
 
 
@@ -483,9 +483,9 @@ def test_gate_blocks_cut_proposal_on_accepted_reason_but_allows_expense_claim():
     v_bad = [{"issue_id": iid, "reason": "야근", "verdict": "인정 안 함", "evidence": [cid]}]
     cut_p = [{"issue_id": iid, "target": f"배달{C.SEP}야근", "action": "바꾸기", "strength": {"to": "간편식"}, "text": "바꿔보세요"}]
     claim_p = [{"issue_id": iid, "target": f"배달{C.SEP}야근", "action": "경비 청구", "strength": {}, "text": "경비 청구해 보세요"}]
-    assert any("정당한 이유(인정)" in x for x in gates.proposal_problems(Draft(message="m", confirm=[iid], verdicts=v_good, proposals=cut_p), board))
-    assert gates.proposal_problems(Draft(message="m", confirm=[iid], verdicts=v_good, proposals=claim_p), board) == []
-    assert gates.proposal_problems(Draft(message="m", confirm=[iid], verdicts=v_bad, proposals=cut_p), board) == []
+    assert any("정당한 이유(인정)" in x for x in gates.proposal_problems(Draft(message="확인했어요", confirm=[iid], verdicts=v_good, proposals=cut_p), board))
+    assert gates.proposal_problems(Draft(message="확인했어요", confirm=[iid], verdicts=v_good, proposals=claim_p), board) == []
+    assert gates.proposal_problems(Draft(message="확인했어요", confirm=[iid], verdicts=v_bad, proposals=cut_p), board) == []
 
 
 def test_merge_prevents_same_use_habit_spike_duplicate_and_strips_cross_reason_evidence():

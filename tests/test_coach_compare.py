@@ -9,6 +9,7 @@ import json
 import pytest
 
 from spending_agent.baseline.llm import ScriptedLLM, Step, ToolCall
+from spending_agent.coach import claims
 from spending_agent.coach.brains import Draft, gates, prompts, sight
 from spending_agent.coach.brains.single import SingleBrain, to_draft
 from spending_agent.coach.engine.candidates import HABIT, REPEAT, SEP, SPIKE
@@ -248,7 +249,9 @@ class Judge(Oracle):
         states = {"broken": ("안 지킴",), "all": ("안 지킴", "지킴"), "mute": ("안 지킴",), "text": ("안 지킴",), "none": ()}[self.address]
         hit = [f for f in board.follow_ups if f["state"] in states]
         d.addressed = [] if self.address == "text" else [f["proposal_id"] for f in hit]
-        d.message = "점검이에요. " + ("" if self.address == "mute" else ", ".join(f["target"] for f in hit))
+        facts = {f.source_ref: f.token for f in claims.catalog(board).values()}
+        refs = [facts["follow_ups." + f["proposal_id"]] for f in hit] if self.address != "mute" else []
+        d.message = "\n".join(["점검이에요.", *refs])       # 이름을 자유 글에 붙이지 않고 현재 이행 근거를 고른다.
         if not self.takes:
             d.adopt = [x for x in d.adopt if next(c for c in board.candidates if c["candidate_id"] == x["candidate_id"])["type"] != REPEAT]
         return d
