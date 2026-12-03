@@ -4,6 +4,7 @@
 - 작성: A Broogun
 - 관련: [미션 보드](../todo/coach-harness-missions.md), [M4 스펙](../02-specs.md#coach-데이터-버전무효화삭제-m4), [M3 PR #73](https://github.com/Broogun/Multi_agent_project/pull/73)
 - 기반: M3 `b10ff33eafcdcb3ef33ee5a2f27b7ffe4ca2730c`, 브랜치 `broogun/261203-coach-lifecycle`. 리뷰·main 반영은 별도다.
+- 구현: `23e83ab65be4a9a845030c680972cce32891d3b0`, [M4 Draft PR #74](https://github.com/Broogun/Multi_agent_project/pull/74). PR 기반은 `broogun/261203-coach-ops`, 리뷰 요청은 B parky2won·C KIM-YUNHO다.
 
 ## 결론
 
