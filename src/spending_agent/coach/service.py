@@ -14,7 +14,7 @@ import dataclasses
 import datetime as dt
 from collections.abc import Callable, Iterable
 
-from . import claims, consent, money, schedule
+from . import claims, consent, money, ops, schedule
 from .brains import Brain, Draft, gates
 from .engine import Engine
 from .engine import questions as qs
@@ -64,10 +64,13 @@ class CoachService:
     """유저 한 명의 흐름."""
 
     def __init__(self, store: Store, user_id: str, engine: Engine, brain: Brain, ask_goal: bool = True,
-                 ask_worry: bool = True, group_food: bool = False, goal_hint: bool = False, synthetic: bool = False):
+                 ask_worry: bool = True, group_food: bool = False, goal_hint: bool = False, synthetic: bool = False,
+                 execution_policy: ops.Policy | None = None):
         self.store, self.engine, self.brain = store.user(user_id), engine, brain
         self.ask_goal = ask_goal                              # 아니면 목표 질문 없이 목표 화면에서 직접 정한다
         self.synthetic = synthetic                            # 가상 평가 실행기만 사용. HTTP·모델 인자로 받지 않는다
+        self.execution_policy = execution_policy or ops.Policy.environment()
+        ops.recover(self.store)
         self.goal_hint = goal_hint                            # 목표 질문이 없어도 판단기가 낸 목표안을 쓴다 (시연용 예시. 실제 판단기는 근거가 없어 쓰지 않는다)
         self.ask_worry, self.group_food = ask_worry, group_food     # 고민 질문을 빼고, 식사·배달·외식을 '식비' 하나로 묻는다
         self.last_search_panels: list[dict] = []            # UI 직행 검색 창 이벤트 (docs/06: DB 에 저장하지 않는다)
@@ -103,6 +106,7 @@ class CoachService:
         return facts
 
     @consent.operation("questions")
+    @ops.operation("questions")
     def questions(self, at: str) -> list[Question]:
         """지금 답할 온보딩 질문. 고정 → 이유 → 확인 → 목표 순서이고, 다 답했으면 빈 목록."""
         at = stamp(at)
@@ -205,6 +209,7 @@ class CoachService:
         return a
 
     @consent.operation("onboarding")
+    @ops.operation("onboarding")
     def onboarding(self, at: str) -> Report:
         """보고서(사실 / 잠정 쟁점 / 모르는 것)와 목표안."""
         at = stamp(at)
@@ -283,6 +288,7 @@ class CoachService:
         return self._feedback(kind, day) if kind else None
 
     @consent.operation("feedback")
+    @ops.operation("feedback")
     def _feedback(self, kind: str, day: dt.date) -> Report:
         self._need("live")
         if schedule.kind_on(day) != kind:
@@ -455,6 +461,7 @@ class CoachService:
                                               "nature": "proposal", "as_of": at} for p in proposals]},
             }
             self.store.add_report(report)
+            ops.complete("safe" if d.meta.get("safe") else "normal", {"kind": board.kind, "at": at})
             self.last_search_panels = list(d.search_panels)                 # UI 이벤트 전용. DB 에는 저장하지 않는다 (docs/06)
             if phase:
                 self.store.set_phase(phase, at)

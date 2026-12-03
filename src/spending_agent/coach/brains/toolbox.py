@@ -24,7 +24,7 @@ from .loop import Tool
 MAX_ROWS = 40
 WEEKS = 8
 _USE = {"use": {"type": "string", "description": "용도 이름 (자료에 나온 그대로)"}}
-_N = {"weeks": {"type": "integer", "description": f"최근 몇 주 (1~{WEEKS}, 기본 4)"}}
+_N = {"weeks": {"type": "integer", "minimum": 1, "maximum": WEEKS, "description": f"최근 몇 주 (1~{WEEKS}, 기본 4)"}}
 
 
 def _obj(props: dict, *required: str) -> dict:

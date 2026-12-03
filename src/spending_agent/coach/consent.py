@@ -230,6 +230,8 @@ def register(view) -> None:
 
 
 def guard_commit() -> None:
+    from . import ops
+    ops.guard_commit()
     if scope := current():
         scope.check()
 
@@ -247,6 +249,7 @@ def result_commit():
     """평가 기록 파일도 철회 검사와 쓰기 사이에 동의가 바뀌지 않게 한다."""
     scope = require()
     with scope.store._s._lock:
+        guard_commit()
         scope.check(required=True)
         yield
 

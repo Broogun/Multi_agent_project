@@ -253,12 +253,24 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
 
   // 돌려주는 값: 요청이 끝나고 오류가 없으면 true. 이미 다른 요청 중이라 무시했거나 오류가 오면 false (호출한 쪽이 성공으로 착각하지 않게)
   let aiEpoch = 0, aiChanging = false;
+  const pendingRequests = {};
   async function call(path, body) {
     if (busy) return false; busy = true;
     const beforeAI = aiEpoch;
+    const receipt = ["/api/advance", "/api/onboarding"].includes(path) ? "moa-request:" + S.persona + ":" + path : null;
     try {
+      if (receipt) {
+        try { pendingRequests[receipt] = pendingRequests[receipt] || sessionStorage.getItem(receipt); } catch (_) {}
+        pendingRequests[receipt] = pendingRequests[receipt] || crypto.randomUUID().replaceAll("-", "");
+        try { sessionStorage.setItem(receipt, pendingRequests[receipt]); } catch (_) {}
+        body = Object.assign({}, body || {}, { request_id: pendingRequests[receipt] });
+      }
       const r = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const j = await r.json().catch(() => ({}));
+      if (receipt && r.ok && j && j.state) {
+        delete pendingRequests[receipt];
+        try { sessionStorage.removeItem(receipt); } catch (_) {}
+      }
       // 화면 상태가 온 경우에만 바꾼다. 오류만 온 응답(400·500)은 지금 화면을 두고 오류 문구만 붙인다
       if (j && j.state) {
         const latestAI = S && S.settings && S.settings.ai_consent;

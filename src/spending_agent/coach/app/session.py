@@ -7,12 +7,14 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
+import re
 import threading
 from collections.abc import Callable
 from pathlib import Path
 
 from ...search.link_sites import links_for
-from .. import schedule
+from .. import ops, schedule
 from ..brains import Brain
 from ..engine.effects import saved_now
 from ..engine.rules import RuleEngine
@@ -146,6 +148,41 @@ class AppSession:
     def set_ai_consent(self, enabled: bool, scopes: list[str]) -> dict:
         """분석 중에도 철회할 수 있도록 긴 세션 잠금을 잡지 않는다. DB의 짧은 잠금으로 직렬화한다."""
         return self.service.set_ai_consent(enabled, scopes, dt.datetime.now().isoformat(timespec="seconds"))
+
+    def perform(self, action: str, request_id: str) -> bool:
+        """응답을 잃어 같은 버튼을 다시 눌러도 날짜/보고서를 두 번 진행하지 않는다.
+
+        처리 도중 종료된 요청의 적용 여부를 추측해 재실행하지 않는다. 저장된 현재 화면을 확인한다.
+        검색 이벤트·전체 HTTP 응답은 영속 저장하지 않는다.
+        """
+        if action not in ("advance", "onboarding") or not isinstance(request_id, str) or not re.fullmatch(r"[a-f0-9]{32}", request_id):
+            raise ValueError("요청 식별자 형식이 맞지 않아요")
+        st = self.service.store
+        with self.lock:
+            with st.transaction():
+                rows = st._all("SELECT action, body FROM request_receipts WHERE user_id = ? AND request_id = ?", request_id)
+                if rows:
+                    if rows[0]["action"] != action:
+                        raise ValueError("같은 요청 식별자를 다른 동작에 사용할 수 없어요")
+                    body = json.loads(rows[0]["body"])
+                    if body["state"] != "completed":
+                        body["state"] = "unknown"
+                        st._s.db.execute("UPDATE request_receipts SET body = ? WHERE user_id = ? AND request_id = ?",
+                                         (json.dumps(body), st.user_id, request_id))
+                    self.error = "이전 요청의 적용 여부를 현재 화면에서 확인해 주세요." if body["state"] != "completed" else body.get("error", "")
+                    return bool(body.get("ok", False))
+                st._insert("request_receipts", request_id=request_id, action=action,
+                           body=json.dumps({"state": "started", "ok": None}))
+            with ops.request_scope(request_id):
+                ok = getattr(self, action)()
+            with st.transaction():
+                self._save()
+                # 오류 원문/모델 응답은 저장하지 않는다. 화면 안내도 정해진 문구만 남긴다.
+                body = {"state": "completed", "ok": ok,
+                        "error": "이 요청을 완료하지 못했어요. 현재 상태를 확인한 뒤 다시 요청해 주세요." if not ok else ""}
+                st._s.db.execute("UPDATE request_receipts SET body = ? WHERE user_id = ? AND request_id = ?",
+                                 (json.dumps(body), st.user_id, request_id))
+            return ok
 
     def answer(self, question_id: str, choices: list[str], text: str) -> bool:
         return self._run(lambda: self.service.answer(question_id, self._tick(), choices=choices, text=text))

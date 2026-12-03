@@ -14,7 +14,7 @@ import unicodedata
 from dataclasses import replace
 
 from ..baseline.llm import LLM, Step, ToolCall
-from . import consent
+from . import consent, ops
 from .consent import RequestBlocked
 
 POLICY_VERSION = "coach-egress-v2"
@@ -110,7 +110,9 @@ def call_llm(llm: LLM, role: str, system: str, transcript: list[dict], tools: li
     try:
         with consent.role(role):
             prepared = prepare_request(system, transcript, tools)
-            step = llm.step(*prepared)
+            with ops.call(role, llm.model, prepared):
+                step = llm.step(*prepared)
+                ops.observe_usage(step.usage)
             scope = consent.current()
             scope.check(required=True)
             try:

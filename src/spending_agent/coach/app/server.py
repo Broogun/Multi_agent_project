@@ -169,10 +169,10 @@ def make_handler(get: Callable[[], AppSession], reset: Callable[[], None]):
                         if "ai_consent" in body or "ai_merchant" in body else s.connect([str(x) for x in body.get("consents") or []]),
                         "/api/answer": lambda: s.answer(str(body.get("question_id", "")), [str(x) for x in body.get("choices") or []],
                                                         str(body.get("text", ""))),
-                        "/api/onboarding": s.onboarding,
+                        "/api/onboarding": lambda: s.perform("onboarding", body["request_id"]) if "request_id" in body else s.onboarding(),
                         "/api/goal": lambda: s.set_goal(str(body.get("name", "")), int(body.get("amount")), str(body.get("deadline", "")),
                                                         int(body.get("current_saved"))),
-                        "/api/advance": s.advance,
+                        "/api/advance": lambda: s.perform("advance", body["request_id"]) if "request_id" in body else s.advance(),
                         "/api/comment": lambda: s.comment(str(body.get("tx_id", "")), str(body.get("text", ""))),
                         "/api/react": lambda: s.react(str(body.get("proposal_id", "")), str(body.get("decision", ""))),
                     }

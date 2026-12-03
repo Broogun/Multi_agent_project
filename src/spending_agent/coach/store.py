@@ -46,6 +46,9 @@ _TABLES: dict[str, tuple[str, str]] = {
     "users": ("phase TEXT NOT NULL, created_at TEXT NOT NULL", "user_id"),
     "consents": ("scope TEXT NOT NULL, given_at TEXT NOT NULL", "user_id, scope"),
     "ai_consents": ("event_id TEXT NOT NULL, at TEXT NOT NULL, body TEXT NOT NULL", "user_id, event_id"),
+    "executions": ("run_id TEXT NOT NULL, state TEXT NOT NULL, body TEXT NOT NULL", "user_id, run_id"),
+    "provider_calls": ("call_id TEXT NOT NULL, run_id TEXT NOT NULL, body TEXT NOT NULL", "user_id, call_id"),
+    "request_receipts": ("request_id TEXT NOT NULL, action TEXT NOT NULL, body TEXT NOT NULL", "user_id, request_id"),
     "accounts": ("account_id TEXT NOT NULL, at TEXT NOT NULL, body TEXT NOT NULL", "user_id, account_id, at"),
     "transactions": ("tx_id TEXT NOT NULL, arrived_at TEXT NOT NULL, tx_at TEXT NOT NULL, body TEXT NOT NULL",
                      "user_id, tx_id"),
@@ -79,6 +82,7 @@ def _schema() -> str:
         out.append(f"CREATE TRIGGER IF NOT EXISTS {name}_no_delete BEFORE DELETE ON {name} "
                    f"WHEN NOT EXISTS (SELECT 1 FROM erasing WHERE user_id = OLD.user_id) "
                    f"BEGIN SELECT RAISE(ABORT, '{name} 은(는) 지울 수 없다'); END;")
+    out.append("CREATE UNIQUE INDEX IF NOT EXISTS one_active_execution ON executions(user_id) WHERE state = 'running';")
     return "\n".join(out)
 
 
