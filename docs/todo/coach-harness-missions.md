@@ -144,6 +144,6 @@
 | 날짜 | 미션 | 결과·근거 | PR / main 반영 / 다음 |
 |---|---|---|---|
 | 261203 | M0 | main `2ac5dfe`와 PR #69 작업 기반 구분, 단일 미션 보드 작성. 기존 보안은 PR #67 리포트 참조 | 이 변경은 계획 문서. 다음은 M1 재현부터 |
-| 261203 | M1 | 기반 `001e427` + 계획 통합 `85f9326`. 1437 passed, 4 skipped, 1 deselected, 2 xfailed. [구현·검증·한계](../reports/261203-1416-a-coach-claims.md) | `broogun/261203-coach-claims`, 리뷰·main 반영 별도. 다음 M2 |
+| 261203 | M1 | 구현 `575e8c0` (기반 `001e427` + 계획 통합 `85f9326`). 1437 passed, 4 skipped, 1 deselected, 2 xfailed. [구현·검증·한계](../reports/261203-1416-a-coach-claims.md) | [Draft PR #71](https://github.com/Broogun/Multi_agent_project/pull/71), 리뷰·main 반영 별도. 다음 M2 |
 
 미션 종료 시 위 표에 기준·결과·커밋·리포트를 한 줄 추가한다. 기능을 구현하지 않은 계획 작업을 M1~M5 클리어로 표시하지 않는다.

@@ -2,6 +2,7 @@
 
 - 날짜: 261203
 - 작성: A Broogun
+- 구현 커밋: `575e8c0`, [Draft PR #71](https://github.com/Broogun/Multi_agent_project/pull/71) (base: PR #69 브랜치)
 - 관련: [통합 미션 TODO](../todo/coach-harness-missions.md), [사용자 문장 스펙](../02-specs.md#coach-내부-사용자-문장-경계-m1), [금액 검증 PR #69](https://github.com/Broogun/Multi_agent_project/pull/69), [계획 PR #70](https://github.com/Broogun/Multi_agent_project/pull/70)
 
 ## 결론
@@ -52,4 +53,4 @@ M1은 코치의 사유 해석과 제안 선택을 유지하면서, 중요한 사
 
 ## 다음
 
-M1의 브랜치 구현·오프라인 검증은 완료했다. PR 리뷰·main 반영은 별도이며, 다음 기능 미션은 M2 전송 정책·동의다.
+M1의 브랜치 구현·오프라인 검증은 완료했고 PR #71에 리뷰를 요청했다. PR 리뷰·main 반영은 별도이며, 다음 기능 미션은 M2 전송 정책·동의다.
