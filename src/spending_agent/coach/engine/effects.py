@@ -46,6 +46,12 @@ def _none(calc: str) -> dict:
     return {"monthly": None, "calc": calc}
 
 
+def usual_monthly(view: View, target: str) -> int | None:
+    """같은 대상의 평소 지출을 30일로 환산한다. 자료가 없으면 상한을 추측하지 않는다."""
+    amount = usual(target, view)["amount"]
+    return round(amount * MONTH_DAYS / WEEK) if amount > 0 else None
+
+
 def effect(view: View, proposal: dict) -> dict:
     """{monthly: 한 달에 덜 쓰는 돈 | None, calc}."""
     target, action, s = str(proposal.get("target") or ""), proposal.get("action"), proposal.get("strength") or {}
@@ -66,10 +72,9 @@ def effect(view: View, proposal: dict) -> dict:
         monthly = round(one * cut * MONTH_DAYS / WEEK)
         return {"monthly": monthly, "calc": f"한 번 {round(one):,} × 주 {cut:.1f}번 × {MONTH_DAYS} ÷ {WEEK}일 = 월 {monthly:,}"}
     if action == "상한 정하기":
-        u, limit = usual(target, view), s.get("amount")
-        if u["amount"] <= 0 or not isinstance(limit, (int, float)):
+        now, limit = usual_monthly(view, target), s.get("amount")
+        if now is None or not isinstance(limit, (int, float)):
             return _none("평소 금액을 알 수 없음")
-        now = round(u["amount"] * MONTH_DAYS / WEEK)
         left = max(0, now - int(limit))
         return {"monthly": left, "calc": f"평소 월 {now:,}, 상한 {int(limit):,}, 줄어드는 돈 {left:,}"}
     if action == "경비 청구":

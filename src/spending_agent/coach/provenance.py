@@ -28,7 +28,7 @@ def _sources(paths):
 
 @functools.lru_cache(maxsize=1)
 def _build():
-    from . import claims, consent, control, money, ops, security
+    from . import claims, consent, control, money, ops, proposal_limits, security
     root = Path(__file__).parent
     repo = root.parents[2]
     commit, dirty = None, None
@@ -53,7 +53,8 @@ def _build():
                              "calculation": _sources(root.joinpath("engine").glob("*.py"))},
               "policies": {"claims": claims.POLICY, "money": money.POLICY, "consent": consent.VERSION,
                            "egress": security.POLICY_VERSION, "execution": ops.VERSION,
-                           "lifecycle": lifecycle.VERSION, "control": control.VERSION}}
+                           "lifecycle": lifecycle.VERSION, "control": control.VERSION,
+                           "proposal_limits": proposal_limits.VERSION}}
     return {**result, "build_id": digest(result)}
 
 

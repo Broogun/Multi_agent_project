@@ -25,10 +25,6 @@ BRAINS = (SingleBrain, MultiBrain)
 INF = json.loads("1e999")                    # LLM 이 낸 도구 인자(JSON)에서 만들 수 있는 값
 
 
-def hole(why: str, raises=AssertionError):
-    return pytest.mark.xfail(strict=True, raises=raises, reason=why)
-
-
 def week(comment: str = "귀찮아서"):
     sv = start(Fixed(onboarding=ADOPT, labels={comment: "귀찮음"}))
     live_week(sv, comment=comment)
@@ -174,7 +170,6 @@ def test_short_or_korean_numbers_must_come_from_the_board(board, message):
     assert gates.check(say(message), board)
 
 
-@hole("제안 강도는 판단 구간이 고른 값이라 근거가 된다. 크기 상한이 없다")
 def test_proposal_amount_has_a_limit(board):
     p = prop(action="상한 정하기", strength={"amount": 987_654_321}, text="상한을 정해 볼까요?")
     assert gates.check(say("확인했어요", confirm=["I1"], proposals=[p]), board)
