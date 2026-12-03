@@ -5,6 +5,7 @@ import datetime as dt
 import json
 
 import pytest
+from consent_helpers import allowed_ai
 
 from spending_agent.baseline.llm import ScriptedLLM, Step, ToolCall
 from spending_agent.coach.brains import Draft, gates
@@ -40,7 +41,8 @@ def history():
 
 def onboard_service(brain, *, life="회사원, 10시 출근, 외근 가끔", worry="택시가 너무 잦아요", keep="동네카페요", reason_text="귀찮아서"):
     sv = CoachService(Store(), "u", RuleEngine(), brain)
-    sv.connect(["거래"], [], history(), D0)
+    sv.connect(["거래", "가맹점"], [], history(), D0)
+    sv.set_ai_consent(True, ["거래", "가맹점"], D0)
     while (qs := sv.questions(D0)):
         for q in qs:
             if q["kind"] == "fixed" and q["target"] == "생활":
@@ -551,3 +553,9 @@ def test_dynamic_case_6b_gives_words_only_to_strategist_keeping_judges_blind():
     assert brain.name == "dynamic-words" and not r["meta"].get("safe")
     assert SECRET in texts_for(llm, "strategist")
     assert SECRET not in texts_for(llm, "issue_judge")
+
+
+@pytest.fixture(autouse=True)
+def unit_egress_permission():
+    with allowed_ai():
+        yield

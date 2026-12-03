@@ -6,6 +6,7 @@ import datetime as dt
 from collections import Counter, OrderedDict
 
 import pytest
+from consent_helpers import business_reports
 
 from spending_agent.coach.engine import facts as F
 from spending_agent.coach.engine import forecast as FC
@@ -592,4 +593,5 @@ def test_comments_written_after_the_report_wait_for_the_next_one():
 
 def test_runs_are_deterministic():
     a, b = R.simulate("N2", until=dt.date(2026, 12, 31)), R.simulate("N2", until=dt.date(2026, 12, 31))
-    assert a.reports == b.reports
+    assert business_reports(a.reports) == business_reports(b.reports)
+    assert all(r["meta"]["ai_consent_revision"] == a.service.store.ai_consent()["revision"] for r in a.reports)

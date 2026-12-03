@@ -15,6 +15,7 @@ import time
 from typing import Any
 
 from ..baseline.llm import Step, ToolCall
+from . import consent
 from .provider import stopped
 from .security import prepare_request
 
@@ -79,6 +80,7 @@ class AnthropicMessages:
             r = self.client.messages.create(**self.request(system, transcript, tools))
         except self.errors as e:
             raise stopped(e) from None
+        consent.require()
         u = r.usage
         read, write = getattr(u, "cache_read_input_tokens", 0) or 0, getattr(u, "cache_creation_input_tokens", 0) or 0
         usage = {"input_tokens": u.input_tokens + read + write, "output_tokens": u.output_tokens, "cache_read": read, "cache_write": write}

@@ -147,6 +147,15 @@ def make_handler(get: Callable[[], AppSession], reset: Callable[[], None]):
                 return
             path = self.path.split("?", 1)[0]
             try:
+                if path == "/api/ai-consent":
+                    if set(body) - {"enabled", "scopes"} or not isinstance(body.get("enabled"), bool):
+                        return self._json(400, {"error": "AI 동의 형식이 맞지 않는다"})
+                    scopes = body.get("scopes", [])
+                    if not isinstance(scopes, list) or any(not isinstance(s, str) for s in scopes):
+                        return self._json(400, {"error": "AI 동의 범위 형식이 맞지 않는다"})
+                    # 진행 중인 분석의 gate를 기다리지 않고 최신 동의부터 변경한다.
+                    state = get().set_ai_consent(body["enabled"], scopes)
+                    return self._json(200, {"ok": True, "ai_consent": state})
                 with gate:
                     if path == "/api/reset":
                         if body.get("confirm") is not True:
@@ -155,7 +164,9 @@ def make_handler(get: Callable[[], AppSession], reset: Callable[[], None]):
                         return self._json(200, {"ok": True, "state": get().snapshot()})
                     s = get()
                     actions = {
-                        "/api/connect": lambda: s.connect([str(x) for x in body.get("consents") or []]),
+                        "/api/connect": lambda: s.connect([str(x) for x in body.get("consents") or []],
+                                                          body.get("ai_consent", False), body.get("ai_merchant", False))
+                        if "ai_consent" in body or "ai_merchant" in body else s.connect([str(x) for x in body.get("consents") or []]),
                         "/api/answer": lambda: s.answer(str(body.get("question_id", "")), [str(x) for x in body.get("choices") or []],
                                                         str(body.get("text", ""))),
                         "/api/onboarding": s.onboarding,

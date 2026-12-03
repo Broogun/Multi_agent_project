@@ -131,12 +131,21 @@ class AppSession:
             self.service.store.close()
 
     # ------------------------------------------------------------------ 온보딩
-    def connect(self, consents: list[str]) -> bool:
+    def connect(self, consents: list[str], ai_consent: bool = False, ai_merchant: bool = False) -> bool:
         def go() -> None:
+            if not isinstance(ai_consent, bool) or not isinstance(ai_merchant, bool):
+                raise FlowError("AI 동의는 명시적으로 선택해 주세요")
+            if ai_consent and ai_merchant and "가맹점" not in consents:
+                raise FlowError("가맹점 수집 범위 안에서 AI 전송을 선택해 주세요")
             self.service.connect(consents, self.world.accounts, self.world.history, self._tick())
+            self.service.set_ai_consent(ai_consent, ["거래", "가맹점"] if ai_merchant else ["거래"], self.clock.isoformat())
             for r in self.world.history:
                 self.sent[r["거래ID"]] = r
         return self._run(go)
+
+    def set_ai_consent(self, enabled: bool, scopes: list[str]) -> dict:
+        """분석 중에도 철회할 수 있도록 긴 세션 잠금을 잡지 않는다. DB의 짧은 잠금으로 직렬화한다."""
+        return self.service.set_ai_consent(enabled, scopes, dt.datetime.now().isoformat(timespec="seconds"))
 
     def answer(self, question_id: str, choices: list[str], text: str) -> bool:
         return self._run(lambda: self.service.answer(question_id, self._tick(), choices=choices, text=text))
@@ -279,7 +288,7 @@ class AppSession:
         said = [", ".join([c for c in a["choices"] if c != "모르겠어요"] + ([a["text"]] if a["text"] else []))
                 for q, a in view.answers if q["target"] == "지키고 싶은 지출"]
         return {"protect": next((x for x in said if x), ""), "institutions": [n for n, _, _ in self._institutions()],
-                "memo_consent": "적요" in self.service.store.consents()}
+                "memo_consent": "적요" in self.service.store.consents(), "ai_consent": self.service.store.ai_consent()}
 
     def _institutions(self) -> list[tuple[str, str, str]]:
         """가상 데이터에 있는 금융사 [(이름, 은행|카드, 이름)]. 카드는 계좌가 아니라 거래의 결제수단에서 찾는다."""

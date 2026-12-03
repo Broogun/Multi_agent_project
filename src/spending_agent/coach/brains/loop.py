@@ -112,6 +112,9 @@ def _run(tools: dict[str, Tool], name: str, args) -> dict:
         return {"error": f"없는 도구 {name}"}
     if not isinstance(args, dict):
         return {"error": "인자는 사전이어야 한다"}
+    properties = tools[name].parameters.get("properties")
+    if isinstance(properties, dict) and set(args) - set(properties):
+        return {"error": "도구에 선언하지 않은 인자는 사용할 수 없다"}
     try:
         return tools[name].run(args)
     except (KeyError, TypeError, ValueError, OverflowError) as e:

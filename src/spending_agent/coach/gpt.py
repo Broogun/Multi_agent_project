@@ -10,6 +10,7 @@ import time
 from typing import Any
 
 from ..baseline.llm import OpenAIResponses, Step, ToolCall
+from . import consent
 from .security import prepare_request
 
 EFFORTS = ("none", "low", "medium", "high", "xhigh", "max")
@@ -29,6 +30,7 @@ class GPT(OpenAIResponses):
         specs = [{"type": "function", **t} for t in tools]
         r = self.client.responses.create(model=self.name, instructions=system, input=self.to_input(transcript), reasoning={"effort": self.effort},
                                          **({"tools": specs} if specs else {}))
+        consent.require()
         u = r.usage
         usage = {"input_tokens": u.input_tokens, "output_tokens": u.output_tokens, "cache_read": u.input_tokens_details.cached_tokens or 0,
                  "reasoning": u.output_tokens_details.reasoning_tokens or 0}

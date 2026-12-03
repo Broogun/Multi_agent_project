@@ -14,7 +14,7 @@ import dataclasses
 import datetime as dt
 from collections.abc import Callable, Iterable
 
-from . import claims, money, schedule
+from . import claims, consent, money, schedule
 from .brains import Brain, Draft, gates
 from .engine import Engine
 from .engine import questions as qs
@@ -64,14 +64,23 @@ class CoachService:
     """유저 한 명의 흐름."""
 
     def __init__(self, store: Store, user_id: str, engine: Engine, brain: Brain, ask_goal: bool = True,
-                 ask_worry: bool = True, group_food: bool = False, goal_hint: bool = False):
+                 ask_worry: bool = True, group_food: bool = False, goal_hint: bool = False, synthetic: bool = False):
         self.store, self.engine, self.brain = store.user(user_id), engine, brain
         self.ask_goal = ask_goal                              # 아니면 목표 질문 없이 목표 화면에서 직접 정한다
+        self.synthetic = synthetic                            # 가상 평가 실행기만 사용. HTTP·모델 인자로 받지 않는다
         self.goal_hint = goal_hint                            # 목표 질문이 없어도 판단기가 낸 목표안을 쓴다 (시연용 예시. 실제 판단기는 근거가 없어 쓰지 않는다)
         self.ask_worry, self.group_food = ask_worry, group_food     # 고민 질문을 빼고, 식사·배달·외식을 '식비' 하나로 묻는다
         self.last_search_panels: list[dict] = []            # UI 직행 검색 창 이벤트 (docs/06: DB 에 저장하지 않는다)
 
     # ================================================================ 온보딩
+    def set_ai_consent(self, enabled: bool, scopes: Iterable[str], at: str) -> dict:
+        """외부 AI 동의. 수집 동의와 별도이며 버전은 최신 사건을 기준으로 한다."""
+        return self.store.set_ai_consent(enabled, scopes, at)
+
+    def _ai_disabled(self) -> bool:
+        scope = consent.current()
+        return hasattr(self.brain, "llm") and scope is not None and not scope.enabled
+
     def connect(self, consents: Iterable[str], accounts: Iterable[Account], rows: Iterable[dict], at: str) -> dict:
         """동의를 저장하고 계좌와 지난 내역을 넣는다 → 사실표."""
         at, scopes, rows = stamp(at), set(consents), list(rows)
@@ -93,6 +102,7 @@ class CoachService:
             self.store.set_phase("connected", at)
         return facts
 
+    @consent.operation("questions")
     def questions(self, at: str) -> list[Question]:
         """지금 답할 온보딩 질문. 고정 → 이유 → 확인 → 목표 순서이고, 다 답했으면 빈 목록."""
         at = stamp(at)
@@ -115,6 +125,7 @@ class CoachService:
                     continue                             # 이 단계는 물을 것이 없어서 지나갔다
                 drafts = makers[kind]()
                 with self.store.transaction():
+                    consent.guard_commit()
                     have[kind] = [self._add_question("reason" if kind == "spare" else kind, d, at) for d in drafts]
             if (left := [q for q in have[kind] if q["question_id"] not in answered]):
                 return left
@@ -135,22 +146,27 @@ class CoachService:
 
     def _reason_questions(self, at: str) -> list[dict]:
         view = self.store.view(at)
+        consent.register(view)
         items = self.reason_items(view, MAX_REASON)[:MAX_REASON]
-        return gates.clean_questions(items, self.brain.question_options(view, items)) if items else []
+        return gates.clean_questions(items, [] if self._ai_disabled() else self.brain.question_options(view, items)) if items else []
 
     def _spare_question(self, at: str) -> list[dict]:
         """예비 질문 1개: 이유 질문 중 '모르겠어요'가 있으면 그다음으로 큰 용도를 하나 더 묻는다."""
         view = self.store.view(at)
+        consent.register(view)
         reasons = [(q, a) for q, a in view.answers if q["kind"] == "reason"]
         if len(reasons) < MAX_REASON or not any(a["choices"] == [UNKNOWN] for _, a in reasons):
             return []
         asked = {q["target"] for q, _ in reasons}
         items = [i for i in self.reason_items(view, MAX_REASON + 1) if i["target"] not in asked][:1]
-        return gates.clean_questions(items, self.brain.question_options(view, items)) if items else []
+        return gates.clean_questions(items, [] if self._ai_disabled() else self.brain.question_options(view, items)) if items else []
 
     def _confirm_statements(self, at: str) -> list[dict]:
         """"이렇게 이해했어요" 문장. 숫자가 사실표에 없거나 추세를 말하는 문장은 뺀다."""
         view = self.store.view(at)
+        consent.register(view)
+        if self._ai_disabled():
+            return []
         return gates.clean_statements(self.brain.confirm_statements(view), view)[:MAX_CONFIRM]
 
     def _add_question(self, kind: str, d: dict, at: str) -> Question:
@@ -188,6 +204,7 @@ class CoachService:
                                   "fixed" if q["kind"] == "fixed" else "answer", "확정", at)
         return a
 
+    @consent.operation("onboarding")
     def onboarding(self, at: str) -> Report:
         """보고서(사실 / 잠정 쟁점 / 모르는 것)와 목표안."""
         at = stamp(at)
@@ -265,6 +282,7 @@ class CoachService:
         kind = schedule.kind_on(day)
         return self._feedback(kind, day) if kind else None
 
+    @consent.operation("feedback")
     def _feedback(self, kind: str, day: dt.date) -> Report:
         self._need("live")
         if schedule.kind_on(day) != kind:
@@ -303,6 +321,9 @@ class CoachService:
         """코멘트마다 이유 하나. 판단 구간이 빠뜨리거나 모르는 코멘트를 내면 여기서 맞춘다."""
         if not new:
             return []
+        consent.register(view)
+        if self._ai_disabled():
+            return gates.clean_labels(new, [])
         known = sorted({x["reason"] for x in view.labels.values() if x["reason"]})
         return gates.clean_labels(new, self.brain.label(view, new, known))
 
@@ -323,6 +344,9 @@ class CoachService:
     # ================================================================ 판단·저장
     def _judge(self, call: Callable[[Board, list[str]], Draft], board: Board) -> Draft:
         """게이트를 통과하지 못하면 이유를 알려 한 번 되돌린다. 그래도 안 되면 문제 있는 것만 빼고, 쟁점·판정까지 틀렸으면 고정 문구로 낸다."""
+        consent.register(board.view)
+        if self._ai_disabled():
+            return Draft(message=gates.SAFE_MESSAGE, meta={"safe": True, "ai_status": "disabled", "gate": []})
         problems: list[str] = []
         tried: list[list[str]] = []
         draft = Draft()
@@ -348,6 +372,7 @@ class CoachService:
         at, view = board.view.cutoff, board.view
         heads = {i["issue_id"]: i for i in view.issues}
         with self.store.transaction():
+            consent.guard_commit()
             fixed = {x["comment_id"]: x for x in gates.clean_labels(
                 [c for c in view.comments if c["comment_id"] in {x.get("comment_id") for x in d.relabels}], d.relabels)}
             new = {x["comment_id"] for x in labels}                          # 판단하며 고친 이유는 다음 피드백부터 쓴다
@@ -423,6 +448,8 @@ class CoachService:
                          **({"search_panel_ids": panel_ids} if panel_ids else {}), **code, **d.meta,
                          "money_policy": money.POLICY, "money_facts": money_facts,
                          "claims_policy": claims.POLICY, "claim_facts": claim_facts,
+                         "ai_consent_policy": consent.VERSION,
+                         "ai_consent_revision": consent.current().revision if consent.current() else None,
                          "proposal_claims": [{"proposal_id": p["proposal_id"], "issue_id": p["issue_id"],
                                               "subject": p["target"], "action": p["action"], "strength": p["strength"],
                                               "nature": "proposal", "as_of": at} for p in proposals]},

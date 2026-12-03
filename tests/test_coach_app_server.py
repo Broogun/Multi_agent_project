@@ -8,6 +8,7 @@ import socket
 import threading
 import time
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -37,6 +38,10 @@ class StubSession:
 
     def connect(self, consents):
         return True
+
+    def set_ai_consent(self, enabled, scopes):
+        self.calls.append(("ai-consent", enabled, scopes))
+        return {"enabled": enabled, "scopes": scopes if enabled else [], "revision": "test"}
 
     def answer(self, question_id, choices, text):
         return True
@@ -208,3 +213,40 @@ def test_refusal_reaches_a_client_that_is_still_sending_a_large_body(running):
         assert call(port, "POST", "/api/comment", big, {"Origin": "http://evil.example"})[0] == 403
         assert call(port, "POST", "/api/comment", big, {"Content-Type": "text/plain"})[0] == 415
         assert call(port, "POST", "/api/comment", big, host="evil.example")[0] == 403
+
+
+def test_ai_consent_route_keeps_origin_and_body_validation(running):
+    _, port = running
+    body = {"enabled": False, "scopes": []}
+    assert call(port, "POST", "/api/ai-consent", body, {"Origin": "http://evil.example"})[0] == 403
+    assert call(port, "POST", "/api/ai-consent", {"enabled": "true"})[0] == 400
+    assert call(port, "POST", "/api/ai-consent", {**body, "user_id": "other"})[0] == 400
+    status, _, raw = call(port, "POST", "/api/ai-consent", body)
+    assert status == 200 and json.loads(raw)["ai_consent"]["enabled"] is False
+
+
+def test_ai_revocation_does_not_wait_for_a_long_analysis():
+    started, release = threading.Event(), threading.Event()
+    class SlowSession(StubSession):
+        def advance(self):
+            started.set()
+            assert release.wait(5)
+            return True
+    httpd = srv.make_server(SlowSession, 0)
+    worker = threading.Thread(target=httpd.serve_forever, daemon=True)
+    worker.start()
+    port = httpd.server_address[1]
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            analysis = pool.submit(call, port, "POST", "/api/advance", {})
+            assert started.wait(2)
+            revocation = pool.submit(call, port, "POST", "/api/ai-consent", {"enabled": False, "scopes": []})
+            try:
+                assert revocation.result(timeout=2)[0] == 200
+            finally:
+                release.set()
+            assert analysis.result(timeout=2)[0] == 200
+    finally:
+        release.set()
+        httpd.shutdown()
+        httpd.server_close()

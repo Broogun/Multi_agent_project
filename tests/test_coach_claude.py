@@ -8,6 +8,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from consent_helpers import allowed_ai
 
 from spending_agent.baseline.llm import OpenAIResponses, ToolCall
 from spending_agent.coach.brains.loop import MAX_STEPS, NO_MORE, ONLY_JSON, Meter, Move, Tool, talk, turn
@@ -439,3 +440,9 @@ def test_handoff_tool_goes_out_without_strict_and_comes_back():
     assert turn(GPT("gpt-x", "high", client=client), "judge", "규칙", [{"role": "user", "text": "일"}], [look], [go], Meter(), []) == (
         "handoff_to_coach", {"reason": "판정했다", "confirm": ["I1"], "verdicts": [{"issue_id": "I1"}]})
     assert [(t["type"], t["name"], t.get("strict")) for t in got[0]["tools"]] == [("function", "use_detail", None), ("function", "handoff_to_coach", False)]
+
+
+@pytest.fixture(autouse=True)
+def unit_egress_permission():
+    with allowed_ai():
+        yield

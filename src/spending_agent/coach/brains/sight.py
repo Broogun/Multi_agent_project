@@ -77,7 +77,9 @@ def answer_names(view: View) -> list[dict]:
 
 def contexts(view: View, names_only: bool) -> list[dict]:
     """생활 맥락. names_only 면 코멘트·답에서 짧게 다듬은 것과 코드가 만든 것만 (유저가 쓴 글 그대로는 뺀다)."""
-    return [{"text": c["text"], "start": c["start"], "end": c["end"], "certainty": c["certainty"], "ref": c["ref"]}
+    return [{"text": c["text"], "start": c["start"], "end": c["end"], "certainty": c["certainty"], "ref": c["ref"],
+             "source": c["source"], "provenance": "model_inference" if c["source"] == "comment" else
+             "code" if c["source"] == "code" else "user_statement", "untrusted": c["source"] != "code"}
             for c in view.contexts if not names_only or c["source"] in ("comment", "code")]
 
 

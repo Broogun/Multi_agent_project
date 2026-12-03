@@ -171,7 +171,8 @@ def test_screen_state_shows_how_comments_were_read_and_what_to_keep():
     assert live.set_goal("여행", 2_000_000, "2027-12-31", 800000), live.error
     snap = live.snapshot()
     assert snap["today"] < snap["start"]
-    assert set(snap["settings"]) == {"protect", "institutions", "memo_consent"} and snap["settings"]["institutions"]
+    assert set(snap["settings"]) == {"protect", "institutions", "memo_consent", "ai_consent"} and snap["settings"]["institutions"]
+    assert snap["settings"]["ai_consent"]["enabled"] is False
     assert all(x["url"].startswith("https://") for x in snap["links"]["links"])
     assert live.advance()
     tx = next(r for r in live.snapshot()["rows"] if r["타입"] == "지출" and r["날짜"] == live.day.isoformat())
@@ -231,7 +232,8 @@ def test_screen_keeps_its_state_when_the_server_sends_only_an_error():
     from spending_agent.coach.app.server import STATIC
     html = (STATIC / "index.html").read_text(encoding="utf-8")
     assert "S = j.state || j" not in html
-    assert "if (j && j.state) S = j.state;" in html and "Object.assign(S || {}, { error:" in html
+    assert "if (j && j.state) {" in html and "Object.assign(S || {}, { error:" in html
+    assert "beforeAI !== aiEpoch" in html                 # 오래 걸린 응답이 최신 철회 상태를 덮지 않는다
 
 
 def test_answered_questions_can_be_seen_again_and_fixed():
@@ -274,8 +276,13 @@ def _drive(s, days=0):
 
 
 def _same(a: dict, b: dict) -> None:
-    a, b = {**a, "error": ""}, {**b, "error": ""}
-    assert a == b
+    def stable(value):
+        if isinstance(value, dict):
+            return {k: stable(v) for k, v in value.items() if k not in ("revision", "ai_consent_revision", "error")}
+        if isinstance(value, (list, tuple)):
+            return [stable(v) for v in value]
+        return value
+    assert stable(a) == stable(b)                          # 서로 독립한 가입의 임의 동의 사건 ID는 다르다
 
 
 def test_resumed_session_matches_one_that_never_stopped(tmp_path):

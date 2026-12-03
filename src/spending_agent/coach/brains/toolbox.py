@@ -28,7 +28,7 @@ _N = {"weeks": {"type": "integer", "description": f"최근 몇 주 (1~{WEEKS}, �
 
 
 def _obj(props: dict, *required: str) -> dict:
-    return {"type": "object", "properties": props, "required": list(required)}
+    return {"type": "object", "properties": props, "required": list(required), "additionalProperties": False}
 
 
 def _weeks(a: dict) -> int:

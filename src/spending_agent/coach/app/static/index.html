@@ -252,13 +252,19 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
   const POKES = ["거래마다 왜 썼는지\n한 줄만 남겨 줘!", "새 거래는\n기록 탭에서 볼 수 있어.", "일요일마다\n주간 점검이 와.", "제안은 수락·보류·거절 중에\n네가 골라."];
 
   // 돌려주는 값: 요청이 끝나고 오류가 없으면 true. 이미 다른 요청 중이라 무시했거나 오류가 오면 false (호출한 쪽이 성공으로 착각하지 않게)
+  let aiEpoch = 0, aiChanging = false;
   async function call(path, body) {
     if (busy) return false; busy = true;
+    const beforeAI = aiEpoch;
     try {
       const r = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const j = await r.json().catch(() => ({}));
       // 화면 상태가 온 경우에만 바꾼다. 오류만 온 응답(400·500)은 지금 화면을 두고 오류 문구만 붙인다
-      if (j && j.state) S = j.state;
+      if (j && j.state) {
+        const latestAI = S && S.settings && S.settings.ai_consent;
+        S = j.state;
+        if (beforeAI !== aiEpoch && latestAI && S.settings) S.settings.ai_consent = latestAI;
+      }
       else if (r.ok && j && j.phase) S = j;
       else S = Object.assign(S || {}, { error: (j && j.error) || `요청을 처리하지 못했어요 (${r.status}).` });
       if (j && j.error && S) S.error = j.error;
@@ -432,10 +438,12 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
     document.getElementById("go").onclick = () => { started = true; render(); };
     playPet();
   }
-  // 약관 항목. 가맹점 이름·주문 내역은 필수라 거래 항목에 함께 적고, 적요만 금융사 고르기 화면에서 선택으로 받는다. 서비스에 보내는 것은 데이터 동의(S.consents 의 키)뿐이고, 약관·나이·알림은 아직 화면에서만 확인한다
+  // 수집 동의와 AI 전송 동의를 분리한다. 적요·주문내역 연동은 준비 중이다.
   function terms() {
     return [{ id: "svc", req: true, label: "서비스 이용약관" }, { id: "priv", req: true, label: "개인정보 수집·이용" },
-      { id: "거래", req: true, label: "마이데이터 전송요구 (거래 내역·가맹점 이름·주문 내역)" }, { id: "age", req: true, label: "만 14세 이상이에요" },
+      { id: "거래", req: true, label: "마이데이터 전송요구 (거래 내역·가맹점 이름)" }, { id: "age", req: true, label: "만 14세 이상이에요" },
+      { id: "ai", req: false, label: "AI 분석 허용: 거래 집계·직접 쓴 메모·답변을 AI에 전달" },
+      { id: "ai-merchant", req: false, label: "AI 분석에 가맹점 이름도 포함" },
       { id: "mkt", req: false, label: "혜택·이벤트 알림 받기" }];
   }
   function consent() {
@@ -445,6 +453,7 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
     scr.innerHTML = `<header class="bar0"><button class="back" id="back" aria-label="뒤로"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#17131F" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg></button><div class="t"><i style="width:15%"></i></div>${DEV ? '<span class="d">데모</span>' : ""}</header>
       <main class="ob">${err()}<h2 class="t1">서비스 이용을 위해<br>동의가 필요해요</h2>
       ${DEV ? `<p class="sub" style="margin:0">${E(S.persona)} 페르소나의 가상 데이터예요. 실제 개인 정보가 아니에요.</p>` : ""}
+      ${S.mode && !S.mode.real ? '<p class="sub" style="margin:0;font-size:12px">현재는 가상 거래·로컬 판단 시연이에요. 외부 AI 연결 시 선택한 전송 범위를 적용해요.</p>' : ""}
       <button class="all" id="all" aria-pressed="${all}"><i>${CHECK("#fff", 14)}</i>전체 동의</button>
       <div>${list.map((t) => `<button class="term" data-c="${E(t.id)}" aria-pressed="${on.has(t.id)}">${CHECK("currentColor", 18)}<span><em class="${t.req ? "req" : ""}">[${t.req ? "필수" : "선택"}]</em> ${E(t.label)}</span></button>`).join("")}</div>
       <div style="flex:1"></div><button class="btn" id="go" style="flex:none" ${ok ? "" : "disabled"}>동의하고 계속</button></main>`;
@@ -557,7 +566,7 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
         ${["은행", "카드"].map((group) => `<div class="sub" style="font-weight:700">${group}</div><div class="orgs">${ORGS.filter((o) => o[2] === group).map(([name, color]) => `<button class="org" data-g="${E(name)}" aria-pressed="${picked.orgs.has(name)}">${logo(name, color)}${E(name)}</button>`).join("")}</div>`).join("")}
         <div class="sub" style="font-size:11px">기관명은 예시예요.</div>
         <div class="sub" style="font-weight:700;margin-top:6px">더 가져올 정보 (선택)</div>
-        <div>${S.consents.filter(([k]) => k === "적요").map(([k, , label]) => `<button class="term" data-c="${E(k)}" aria-pressed="${picked.consents.has(k)}" style="padding:6px 4px">${CHECK("currentColor", 18)}<span>${E(label)}<br><span class="sub" style="font-size:12px">${E(DATA_NOTE[k] || "")}</span></span></button>`).join("")}</div>`, nextBtn(missing.length ? missing.join("·") + "도 골라 주세요" : count + "곳 연결하기", missing.length > 0) + '<button class="ghost-link" id="csv">나중에 연결할게요 (CSV로 올리기)</button>');
+        <div class="sub" style="font-size:12px">입금·출금 적요와 주문내역의 별도 연동은 준비 중이에요.</div>`, nextBtn(missing.length ? missing.join("·") + "도 골라 주세요" : count + "곳 연결하기", missing.length > 0) + '<button class="ghost-link" id="csv">나중에 연결할게요 (CSV로 올리기)</button>');
       document.getElementById("csv").onclick = () => goStep("csv");
       const toggle = (set, k) => { const y = scr.querySelector("main").scrollTop; set.has(k) ? set.delete(k) : set.add(k); signup(); scr.querySelector("main").scrollTop = y; };
       scr.querySelectorAll("[data-g]").forEach((b) => b.onclick = () => toggle(picked.orgs, b.dataset.g));
@@ -585,7 +594,8 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
       if (picked.loaded < list.length) { picked.loaded++; loading(); return; }
       picked.step = "cert";                                       // 연결이 실패하면 인증서 화면에서 오류를 보인다
       picked.found = true;
-      post("/api/connect", { consents: S.consents.map(([k]) => k).filter((k) => k !== "적요" || picked.consents.has(k)) });    // 적요 말고는 필수
+      post("/api/connect", { consents: S.consents.map(([k]) => k).filter((k) => k !== "적요" && k !== "주문내역"),
+        ai_consent: picked.consents.has("ai"), ai_merchant: picked.consents.has("ai-merchant") });
     }, 700);
   }
   // 결과: 계좌와 거래 건수는 서버가 준 값만 보인다
@@ -752,6 +762,7 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
   let inSettings = false;
   function settings() {
     const st = S.settings || { institutions: [] };
+    const ai = st.ai_consent || { enabled: false, scopes: [] };
     scr.className = "scr";
     scr.innerHTML = `<header class="bar0"><button class="back" id="back" aria-label="뒤로"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#17131F" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg></button></header>` +
       hd("", "설정") + `<main class="mn">${err()}
@@ -759,9 +770,17 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
       <section class="card" style="gap:0;padding:8px 20px"><div class="set"><span>연결한 곳</span><span class="sub" style="text-align:right">${st.institutions.map((n) => E(alias(n))).join(" · ")}</span></div>
         <div class="set"><span>입금·출금 적요 동의</span><span class="pill ${st.memo_consent ? "v" : ""}">${st.memo_consent ? "동의함" : "동의 안 함"}</span></div></section>
       ${linkCard()}
+      <section class="card" style="gap:12px"><div class="lab">AI 분석 동의</div><div class="body">${ai.enabled ? "AI 분석을 허용했어요." : "AI 전송을 허용하지 않았어요. 계산 결과는 계속 볼 수 있어요."}</div>
+        <div class="sub" style="font-size:12px">허용하면 거래 집계와 직접 쓴 메모·온보딩 답변 중 필요한 정보를 AI에 전달해요. 이름을 대체해도 금액·생활 맥락은 전달될 수 있어요. 철회하면 새 분석 호출과 결과 저장을 중지해요. 진행 중인 외부 호출의 즉시 취소나 전송된 정보 회수는 보장하지 않아요.</div>
+        ${S.mode && !S.mode.real ? '<div class="sub" style="font-size:12px">현재 화면은 로컬 판단 시연이에요. 외부 AI 연결 시 같은 설정이 적용돼요.</div>' : ""}
+        <label class="sub"><input type="checkbox" id="ai-merchant" ${ai.scopes.includes("가맹점") ? "checked" : ""} ${aiChanging ? "disabled" : ""}> 가맹점 이름도 AI에 전달</label>
+        <button class="btn g" id="ai-toggle" ${aiChanging ? "disabled" : ""}>${ai.enabled ? "AI 분석 동의 철회" : "AI 분석 허용"}</button>
+        ${ai.enabled ? `<button class="ghost-link" id="ai-update" ${aiChanging ? "disabled" : ""}>전송 범위 변경</button>` : ""}</section>
       <button class="btn g" id="erase" style="height:52px;flex:none">연결 해제하고 내 데이터 지우기</button>
       <div class="sub" style="font-size:12px;padding:0 4px">지우면 처음 화면부터 다시 시작해요.</div></main>` + nav();
     document.getElementById("back").onclick = () => { inSettings = false; render(); };
+    document.getElementById("ai-toggle").onclick = () => changeAI(!ai.enabled);
+    if (document.getElementById("ai-update")) document.getElementById("ai-update").onclick = () => changeAI(true);
     const erase = document.getElementById("erase");
     let armed = false;
     erase.onclick = () => {
@@ -769,6 +788,20 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
       resetLocal(); post("/api/reset", { confirm: true });
     };
     bindNav();
+  }
+  async function changeAI(enabled) {
+    if (aiChanging) return;
+    const merchant = document.getElementById("ai-merchant").checked;
+    aiChanging = true; render();
+    try {
+      // 일반 요청의 busy와 분리해 분석을 기다리지 않고 철회한다.
+      const r = await fetch("/api/ai-consent", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled, scopes: enabled ? ["거래", ...(merchant ? ["가맹점"] : [])] : [] }) });
+      const j = await r.json();
+      if (!r.ok || !j.ai_consent) throw new Error(j.error || "동의 변경 결과를 확인할 수 없어요.");
+      aiEpoch++; S.settings = S.settings || {}; S.settings.ai_consent = j.ai_consent; S.error = "";
+    } catch (e) { S.error = "AI 동의 변경 결과를 확인할 수 없어요. 다시 확인해 주세요."; }
+    aiChanging = false; render();
   }
   // 지난 점검에서 아직 안 고른 제안
   function leftovers() {

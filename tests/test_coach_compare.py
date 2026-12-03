@@ -7,6 +7,7 @@ import datetime as dt
 import json
 
 import pytest
+from consent_helpers import allowed_ai, business_reports
 
 from spending_agent.baseline.llm import ScriptedLLM, Step, ToolCall
 from spending_agent.coach import claims
@@ -832,7 +833,8 @@ def test_a_stopped_run_continues_and_gives_the_same_result(tmp_path):
         compare.one("2", "N1", llms.Recorder(Cut(), tmp_path / "x"), until=EARLY)
     rest = llms.Recorder(stub.stub_llm(), tmp_path / "x")
     run = compare.one("2", "N1", rest, until=EARLY)
-    assert rest.replayed == 5 and rest.called > 0 and run.reports == whole.reports
+    assert rest.replayed == 5 and rest.called > 0 and business_reports(run.reports) == business_reports(whole.reports)
+    assert all(r["meta"]["ai_consent_revision"] == run.service.store.ai_consent()["revision"] for r in run.reports)
 
 
 # ================================================================ 비교 실행
@@ -950,3 +952,9 @@ def test_cli_with_a_paid_llm_stops_at_the_cap_and_resumes(tmp_path, capsys, monk
     assert (folder / "reports.json").exists() and (out / "table-2026-12-13.md").exists() and (out / "messages-2026-12-13.json").exists()
     assert "가짜 LLM" not in (out / "table-2026-12-13.md").read_text(encoding="utf-8")
     assert compare.main([*argv, "--max-usd", "0.01"]) == 0 and made[2].inputs == []       # 다 적혀 있으면 공짜다
+
+
+@pytest.fixture(autouse=True)
+def unit_egress_permission():
+    with allowed_ai():
+        yield

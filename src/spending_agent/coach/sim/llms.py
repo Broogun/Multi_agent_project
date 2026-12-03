@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from ...baseline.llm import LLM, Step, ToolCall
+from .. import consent
 from ..claude import AnthropicMessages
 from ..gpt import GPT
 from ..provider import Guard, ProviderStop
@@ -113,6 +114,7 @@ class Recorder:
 
     def step(self, system: str, transcript: list[dict], tools: list[dict]) -> Step:
         key = fingerprint(self.model, system, transcript, tools)
+        consent.require()
         with self._lock:
             if self.replayed < len(self._log):
                 hit = next((i for i, x in enumerate(self._log) if i not in self._used and x["key"] == key), None)
@@ -125,7 +127,7 @@ class Recorder:
         out = self.llm.step(system, transcript, tools)
         line = {"key": key, "text": out.text, "calls": [{"id": c.id, "name": c.name, "args": c.args} for c in out.calls],
                 "usage": out.usage, "seconds": round(out.seconds, 2), "native": _plain(out.native)}
-        with self._lock:
+        with consent.result_commit(), self._lock:
             self.called += 1
             self.path.parent.mkdir(parents=True, exist_ok=True)
             if not self._cleaned:                              # 끊긴 줄이 남아 있으면 한 번만 지우고 잇는다

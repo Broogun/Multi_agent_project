@@ -9,10 +9,13 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
+import uuid
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from .consent import SCOPES
 from .types import (
     COMMENT_MAX,
     TX_COLUMNS,
@@ -42,6 +45,7 @@ PHASES = ("new", "connected", "onboarded", "live")
 _TABLES: dict[str, tuple[str, str]] = {
     "users": ("phase TEXT NOT NULL, created_at TEXT NOT NULL", "user_id"),
     "consents": ("scope TEXT NOT NULL, given_at TEXT NOT NULL", "user_id, scope"),
+    "ai_consents": ("event_id TEXT NOT NULL, at TEXT NOT NULL, body TEXT NOT NULL", "user_id, event_id"),
     "accounts": ("account_id TEXT NOT NULL, at TEXT NOT NULL, body TEXT NOT NULL", "user_id, account_id, at"),
     "transactions": ("tx_id TEXT NOT NULL, arrived_at TEXT NOT NULL, tx_at TEXT NOT NULL, body TEXT NOT NULL",
                      "user_id, tx_id"),
@@ -61,7 +65,7 @@ _TABLES: dict[str, tuple[str, str]] = {
     "reports": ("at TEXT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL", "user_id, at"),
     "app_state": ("body TEXT NOT NULL", "user_id"),          # 화면이 이어 가려고 남기는 값 (덮어쓴다). 장부가 아니다
 }
-APPEND_ONLY = ("transactions", "comments", "labels", "questions", "answers", "issues", "ledger", "verdicts",
+APPEND_ONLY = ("ai_consents", "transactions", "comments", "labels", "questions", "answers", "issues", "ledger", "verdicts",
                "proposals", "reactions", "reports")
 
 
@@ -95,6 +99,7 @@ class Store:
         self.db.row_factory = sqlite3.Row
         self.db.executescript(_schema())
         self._depth = 0
+        self._lock = threading.RLock()
 
     def user(self, user_id: str) -> UserStore:
         if not isinstance(user_id, str) or not user_id.strip():
@@ -102,11 +107,17 @@ class Store:
         return UserStore(self, user_id)
 
     def close(self) -> None:
-        self.db.close()
+        with self._lock:
+            self.db.close()
 
     @contextmanager
     def transaction(self) -> Iterator[None]:
         """안에서 오류가 나면 통째로 취소한다. 겹쳐 써도 바깥 것 하나로 묶인다."""
+        with self._lock, self._transaction():
+            yield
+
+    @contextmanager
+    def _transaction(self) -> Iterator[None]:
         if self._depth:
             yield
             return
@@ -131,7 +142,8 @@ class UserStore:
 
     # ------------------------------------------------------------ 안쪽
     def _all(self, sql: str, *args) -> list[sqlite3.Row]:
-        return self._s.db.execute(sql, (self.user_id, *args)).fetchall()
+        with self._s._lock:
+            return self._s.db.execute(sql, (self.user_id, *args)).fetchall()
 
     def _insert(self, table: str, **cols) -> None:
         names = ", ".join(["user_id", *cols])
@@ -176,6 +188,24 @@ class UserStore:
 
     def consents(self) -> set[str]:
         return {r["scope"] for r in self._all("SELECT scope FROM consents WHERE user_id = ?")}
+
+    def ai_consent(self) -> dict:
+        """외부 AI 동의의 최신 사건. 과거 시점 보기로 철회를 되돌리지 않는다."""
+        with self._s._lock:
+            rows = self._all("SELECT body FROM ai_consents WHERE user_id = ? ORDER BY rowid DESC LIMIT 1")
+            return json.loads(rows[0]["body"]) if rows else {"enabled": False, "scopes": [], "revision": None, "at": None}
+
+    def set_ai_consent(self, enabled: bool, scopes: Iterable[str], at: str) -> dict:
+        scopes = set(scopes)
+        if not isinstance(enabled, bool) or scopes - SCOPES:
+            raise ValueError("외부 AI 동의 범위가 잘못됐어요")
+        with self.transaction():
+            if enabled and ("거래" not in scopes or not scopes <= self.consents()):
+                raise ValueError("수집에 동의한 거래 범위 안에서 AI 분석을 허용해 주세요")
+            event = {"enabled": enabled, "scopes": sorted(scopes) if enabled else [],
+                     "revision": uuid.uuid4().hex, "at": stamp(at)}
+            self._insert("ai_consents", event_id=event["revision"], at=event["at"], body=_dump(event))
+            return event
 
     def put_account(self, a: Account) -> None:
         """계좌와 그 시점의 잔액. 시점마다 쌓아서 나중 잔액이 앞 시점 보기에 새지 않게 한다."""

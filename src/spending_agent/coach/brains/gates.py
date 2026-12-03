@@ -16,6 +16,7 @@ from decimal import Decimal
 
 from ...agent.tools import verify_response
 from .. import claims, money
+from ..consent import LABEL_COMMAND
 from ..engine.candidates import SEP
 from ..engine.flows import use_of
 from ..engine.followup import KEPT, STATES, UNKNOWN
@@ -564,7 +565,7 @@ def grouped(groups, view: View, comments: list[Comment], known: dict[str, list[d
         name = next((x["name"] for x in have if x["n"] == g["n"]), None) if isinstance(g.get("n"), int) and not isinstance(g["n"], bool) else None
         if name is None and g.get("n") is None:
             name = " ".join(str(g.get("name") or "").split()) or None
-        if not ids or name is None or len(name) > LABEL_MAX or FOREIGN.search(name) or name in VAGUE:
+        if not ids or name is None or len(name) > LABEL_MAX or FOREIGN.search(name) or name in VAGUE or LABEL_COMMAND.search(name):
             continue
         if all(x["name"] != name for x in have):
             known.setdefault(use, []).append({"n": len(have) + 1, "name": name, "examples": [mine[i][1] for i in ids][:3]})
@@ -581,7 +582,7 @@ def clean_labels(comments: list[Comment], drafts: list[dict]) -> list[ReasonLabe
 
     def short(v) -> str | None:
         v = " ".join(str(v or "").split())
-        return v if v and len(v) <= LABEL_MAX and not FOREIGN.search(v) and v not in VAGUE else None
+        return v if v and len(v) <= LABEL_MAX and not FOREIGN.search(v) and v not in VAGUE and not LABEL_COMMAND.search(v) else None
     out = []
     for c in comments:
         x = {} if c["text"].strip(" .!?~") in VAGUE else got.get(c["comment_id"], {})
