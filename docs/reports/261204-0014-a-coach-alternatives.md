@@ -3,6 +3,7 @@
 - 날짜: 261204
 - 작성: A Broogun / Codex
 - 기반: `3a42872d12e55177fcd5535ce74e1b2bcb157c06`, 브랜치 `broogun/261204-coach-alternatives`
+- 구현: `5aa0e416cef4cb703792b6adef1aabdd630ee95f`, [후속 Draft PR #77](https://github.com/Broogun/Multi_agent_project/pull/77). B·C 리뷰 요청, main 반영은 별도다.
 - 관련: [검색 정책](../06-search-policy.md), [기존 외부 정보 파이프라인](../architecture/external-info-pipeline.md)
 
 ## 결론
