@@ -18,6 +18,8 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from decimal import Decimal
 
+from . import lifecycle
+
 VERSION = "coach-ops-v1"
 _RUN = contextvars.ContextVar("coach_run", default=None)
 _CALL = contextvars.ContextVar("coach_call", default=None)
@@ -180,6 +182,7 @@ class Run:
                 "usage_complete": self.held_output == 0}
 
     def check(self):
+        lifecycle.guard()
         if self.halted or time.monotonic() - self.started >= self.policy.seconds or time.time() >= self.body["lease_until"]:
             self.halted = True
             raise ExecutionStopped("실행 시간 또는 사용 한도에 도달했어요. 결과는 저장하지 않았어요.")
@@ -228,6 +231,7 @@ def operation(purpose):
             from . import consent
             body = {"run_id": run_id, "request_key": key, "purpose": purpose, "policy": VERSION,
                     "http_request_id": _REQUEST.get(), "consent_revision": consent.current().revision,
+                    "input_version": self.store.source_version(), "calculation": lifecycle.configuration(self),
                     "limits": asdict(policy), "state": "running", "response_kind": "none", "started_at": now,
                     "lease_until": now + policy.seconds, "calls": 0, "output_tokens": 0, "usage_complete": None,
                     "cost_usd": None, "result_ref": None}
@@ -253,7 +257,11 @@ def operation(purpose):
                 raise
             finally:
                 _RUN.reset(token)
-        return run_method
+        @functools.wraps(method)
+        def versioned(self, *args, **kwargs):
+            with lifecycle.operation(self):
+                return run_method(self, *args, **kwargs)
+        return versioned
     return decorate
 
 

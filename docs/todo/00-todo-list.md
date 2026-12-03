@@ -19,4 +19,4 @@
 | 진행 | LLM 평가 하네스 (싱글 에이전트, 쟁점·절약 측정) — 단계 1 데이터 보강 완료, 단계 3~5 기준선 하네스 초안(`baseline/`, 실제 실행 전), 담당 미정 | C KIM-YUNHO (임시) | [10](../10-llm-eval-plan.md) |
 | 진행 | 싱글 에이전트 고도화·최적화 (원본 기준선 유지, `single-v2`) | B parky2won | [single-agent-opt](single-agent-opt.md) |
 | 대기 | 서비스화 점검: 3명 역할 분담 (A 프론트엔드·보안·운영 설계, B 평가 지표·공격 테스트·정합, C 개인정보·입력 방어·본 실행). 항목마다 왜 + 팀만의 기술적 가치 7개 | 전원 (A 작성, 담당은 확인 뒤 확정) | [service-readiness](service-readiness.md) |
-| 진행 | 보안·거버넌스·Ops 통합 미션: M3 실행 기록·한도·중복 방지 구현·오프라인 검사 완료(리뷰·main 반영 별도), 다음은 M4 데이터 버전·무효화·삭제 | A Broogun | [미션 보드](coach-harness-missions.md) |
+| 진행 | 보안·거버넌스·Ops 통합 미션: M4 데이터 버전·무효화·삭제 구현·오프라인 검사 완료(리뷰·main 반영 별도), 다음은 M5 변경 검증·운영 책임·시연 | A Broogun | [미션 보드](coach-harness-missions.md) |

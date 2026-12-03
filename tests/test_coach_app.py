@@ -147,6 +147,7 @@ def test_goal_form_default_saved_money_comes_from_the_service(live):
 
 def test_a_reaction_can_be_changed_and_the_last_one_counts(live):
     """잘못 고른 제안은 다시 고를 수 있어야 한다. 화면과 홈의 진행 중인 절약은 마지막 선택을 따른다."""
+    live = live_session()                  # 다른 검사가 바꾼 거래/목표의 오래된 제안은 M4에서 새 수락을 막는다.
     assert live.set_goal("여행", 2_000_000, "2027-12-31", 0)
     for _ in range(14):
         assert live.advance()
@@ -317,7 +318,7 @@ def test_resume_keeps_comments_reactions_and_pending_questions(tmp_path):
     assert s.comment(tx["거래ID"], "야근해서")
     prop = next((p for r in s.reports for p in r.get("proposals") or []), None)
     if prop:
-        assert s.react(prop["proposal_id"], "수락")
+        assert s.react(prop["proposal_id"], "보류")        # 추가 거래 뒤 과거 제안은 새 수락 대신 보류/거절 가능.
     snap = s.snapshot()
     s.service.store.close()
     back = _file_session(tmp_path / "b.db")
