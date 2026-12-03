@@ -1,0 +1,14 @@
+# 작업 규칙의 코드 리뷰 역할과 별도의 운영 담당안. 팀 확정 전 완료로 표시하지 않는다.
+[owners]
+status = "proposed"
+release_reviewers = ["parky2won", "KIM-YUNHO"]
+stop_owner = "Broogun"
+delete_owner = "Broogun"
+confirmed_by = ""
+confirmed_at = ""
+
+[scope]
+target = "local_demo"
+actual_llm_evaluation = "not_run"
+budget_approval = "not_verified"
+public_readiness = "not_assessed"

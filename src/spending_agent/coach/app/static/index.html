@@ -23,9 +23,9 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .demobar[hidden]{display:none}.demobar b{flex:1;font-weight:700}
 .demobar button{height:34px;border:0;border-radius:10px;background:var(--ink);color:#fff;font-size:12px;font-weight:700;padding:0 12px;cursor:pointer}
 .demobar button.g{background:#fff;color:var(--ink)}.demobar button.warn{background:var(--warn-bg);color:var(--warn-fg)}.demobar button:disabled{opacity:.4;cursor:default}
-.phone{width:390px;height:844px;max-width:100%;max-height:calc(100vh - 96px);border-radius:44px;overflow:hidden;box-shadow:0 24px 60px rgba(23,19,31,.18);position:relative;background:var(--bg)}
+.phone{width:390px;height:844px;max-width:100%;max-height:calc(100vh - 96px);border-radius:44px;overflow:hidden;box-shadow:0 24px 60px rgba(23,19,31,.18);position:relative;background:var(--bg);display:flex;flex-direction:column}
 @media (max-width:430px){.stage{padding:0;gap:0;height:100vh;height:100dvh;min-height:0}.phone{width:100%;flex:1;min-height:0;height:auto;max-height:none;border-radius:0;box-shadow:none}.demobar{border-width:1.5px 0 0;border-radius:0}}
-.scr{width:100%;height:100%;display:flex;flex-direction:column;overflow:hidden}
+.scr{width:100%;flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
 .scr.white{background:#fff}.scr.intro{background:var(--intro)}
 @keyframes moa-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
 @keyframes moa-blink{0%,92%,100%{transform:scaleY(1)}96%{transform:scaleY(.1)}}
@@ -219,7 +219,7 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
 </style>
 </head>
 <body>
-<div class="stage"><div class="phone"><div class="scr" id="scr"><div style="margin:auto;color:#6A6478">불러오는 중…</div></div></div><div class="demobar" id="demobar" role="group" aria-label="시연 조작" hidden></div></div>
+<div class="stage"><div class="phone"><div id="analysis-status" role="status" style="padding:7px 14px;font-size:11px;background:#F3EFFF;color:#504276;text-align:center" hidden></div><div class="scr" id="scr"><div style="margin:auto;color:#6A6478">불러오는 중…</div></div></div><div class="demobar" id="demobar" role="group" aria-label="시연 조작" hidden></div></div>
 <script>
 (function () {
   const E = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -1172,6 +1172,8 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
     };
   }
   function render() {
+    const status = document.getElementById("analysis-status");
+    status.hidden = !S.analysis_status; status.textContent = S.analysis_status || "";
     demoBar();
     if (S.phase === "new") return !started ? intro() : picked.step ? signup() : consent();
     if (S.phase === "connected" && picked.found) return found();

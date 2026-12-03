@@ -15,7 +15,7 @@ import datetime as dt
 import json
 from collections.abc import Callable, Iterable
 
-from . import claims, consent, lifecycle, money, ops, schedule
+from . import claims, consent, lifecycle, money, ops, provenance, schedule
 from .brains import Brain, Draft, gates
 from .engine import Engine
 from .engine import questions as qs
@@ -492,6 +492,7 @@ class CoachService:
                          "ai_consent_policy": consent.VERSION,
                          "ai_consent_revision": consent.current().revision if consent.current() else None,
                          "input_basis": lifecycle.report_basis(self, at),
+                         "release": provenance.manifest(self),
                          "proposal_claims": [{"proposal_id": p["proposal_id"], "issue_id": p["issue_id"],
                                               "subject": p["target"], "action": p["action"], "strength": p["strength"],
                                               "nature": "proposal", "as_of": at} for p in proposals]},
