@@ -358,3 +358,41 @@ def test_editing_a_saved_comment_shows_the_last_text_once_in_the_next_check():
             break
     got = [x["text"] for x in s.snapshot()["reports"][-1]["understood"]]
     assert got == ["고쳐 쓴 글"]
+
+
+def test_question_topic_particle_follows_the_last_syllable():
+    from spending_agent.coach.brains import _topic
+    assert _topic("배달") == "은" and _topic("택시") == "는" and _topic("OTT") == "은(는)"
+
+
+def test_screen_start_and_records_keep_the_month_instead_of_truncating_to_seven_days():
+    import datetime as dt
+    s = AppSessionN1()
+    _drive(s, 14)
+    snap = s.snapshot()
+    assert snap["start"] == s.d0.isoformat()
+    today = dt.date.fromisoformat(snap["today"])
+    days = {dt.date.fromisoformat(r["날짜"]) for r in snap["rows"]}
+    assert days and all(today.replace(day=1) <= day <= today for day in days)
+    assert any(day < today - dt.timedelta(days=6) for day in days)
+
+
+def test_screen_keeps_the_previous_week_at_the_start_of_a_month():
+    import datetime as dt
+    s = AppSessionN1()
+    _drive(s, 32)
+    today = s.day
+    days = {dt.date.fromisoformat(r["날짜"]) for r in s.snapshot()["rows"]}
+    assert today.day == 1 and days
+    assert all(today - dt.timedelta(days=6) <= day <= today for day in days)
+    assert any(day < today.replace(day=1) for day in days)
+
+
+def test_screen_wording_for_server_progress_plans_and_badges():
+    """PR #61의 뜻을 현재 화면 구조에 맞춘다. 질문 번호는 최신 서버 진행률을 쓴다."""
+    from spending_agent.coach.app.server import STATIC
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    assert "S.progress" in html and "pg.done" in html
+    assert "진행 중인 절약" not in html and "수락한 절약" in html and "stateText(" in html
+    assert "계산 코드가 기준과 비교해 정한 흐름" in html and "기준과 같아요" in html
+    assert "내일부터 시작해요" in html and "subject(KIND" in html

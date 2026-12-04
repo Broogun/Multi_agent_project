@@ -61,9 +61,17 @@ class Brain(Protocol):
         ...
 
 
+def _topic(word: str) -> str:
+    """받침이 있으면 '은', 없으면 '는'. 한글로 끝나지 않으면 '은(는)'."""
+    last = word.strip()[-1:] if word.strip() else ""
+    if not ("가" <= last <= "힣"):
+        return "은(는)"
+    return "은" if (ord(last) - 0xAC00) % 28 else "는"
+
+
 def eun(word: str) -> str:
-    """"식사" → "식사는", "쇼핑" → "쇼핑은". 받침이 없거나 한글이 아니면 '는'."""
-    return word + ("은" if word and "가" <= word[-1] <= "힣" and (ord(word[-1]) - 0xAC00) % 28 else "는")
+    """대상 이름에 주제 조사를 붙인다. PR #61의 조사 규칙을 공통으로 쓴다."""
+    return word + _topic(word)
 
 
 REASON_OPTIONS = ["귀찮아서", "약속·모임", "일 때문에", "계획한 지출", "충동적으로"]     # 확인용 판단기가 쓰는 기본 보기. 실제 판단기는 거래를 보고 직접 만든다

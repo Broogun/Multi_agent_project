@@ -28,7 +28,7 @@ CONSENTS = (("거래", True, "거래 내역 (입출금·카드)"), ("가맹점",
             ("적요", False, "입금·출금 적요"), ("주문내역", False, "주문 내역"))
 REPORT_KEYS = ("kind", "feedback_at", "facts", "issues", "unknown", "goal_proposal", "forecast", "achievement",
                "trajectory", "follow_ups", "addressed", "tone", "verdicts", "proposals", "questions", "message")
-RECENT_DAYS = 2                                           # 기록에 보여 주는 거래: 이번 달 전부, 달 초에는 적어도 이만큼
+RECENT_DAYS = 7                                           # 이번 달 전부를 유지하고, 달 초에도 적어도 최근 한 주를 보여 준다
 HIDDEN_ACTIONS = ("목표 조정",)                             # 화면에서 목표를 바꿀 수 없으므로 이 제안은 보이지 않는다
 
 
@@ -254,7 +254,7 @@ class AppSession:
                 self.sent = {r["거래ID"]: r for r in sv.store.view(self.clock.isoformat()).rows}
             out: dict = {"persona": self.pid, "phase": phase, "error": self.error, "consents": CONSENTS, "mode": self.mode,
                          "today": self.day.isoformat() if self.day else None,
-                         "end": (self.world.end - DAY).isoformat(),
+                         "start": self.d0.isoformat(), "end": (self.world.end - DAY).isoformat(),
                          "goal_min": (self.clock.date() + DAY).isoformat()}    # 목표 기한은 서비스 시계의 다음 날부터
             consent = sv.store.ai_consent()
             if self.mode.get("id") == "unspecified":

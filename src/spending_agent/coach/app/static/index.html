@@ -364,10 +364,11 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
     const worse = i.direction === "나빠짐";
     const state = i.status === "해결" ? "해결" : i.direction && i.direction !== "그대로" ? i.direction : "";
     const names = i.type === "정기결제 중복" ? (i.items || []).map((x) => x.내용).join(" · ") : "";
-    const compare = i.base != null && i.value != null && i.base !== i.value && i.type !== "정기결제 가격 변경" ? `<div class="body">평소 ${won(i.base)} → 최근 ${won(i.value)}</div>` : "";
+    const compare = i.base != null && i.value != null && i.base === i.value ? '<div class="sub" style="font-size:12px">기준과 같아요</div>'
+      : i.base != null && i.value != null && i.type !== "정기결제 가격 변경" ? `<div class="body">평소 ${won(i.base)} → 최근 ${won(i.value)}</div>` : "";
     const rows = (i.items || []).map((x) => `<div class="li"><span>${E(x.내용)} <span class="sub">${md(x.날짜)}</span></span><b>${won(Math.abs(x.금액))}</b></div>`).join("");
     return `<details class="row1 ${worse ? "warn" : ""}" ${openId === i.issue_id ? "open" : ""}><summary><span class="grow">${E(i.target)}${names ? `<br><span class="sub" style="font-weight:400;font-size:12px">${E(names)}</span>` : ""}</span>
-      ${i.certainty === "잠정" && !onboarding ? '<span class="pill">추정</span>' : ""}${state ? `<span class="pill ${worse ? "o" : "v"}">${state}</span>` : ""}<b style="white-space:nowrap;font-size:13px">${issueSummary(i)}</b></summary><div class="in">${compare}${rows ? `<div class="sub" style="font-size:12px">${i.type === "습관 지출" || i.type === "지출 급증" ? "최근 결제" : "해당 결제"}</div><div>${rows}</div>` : ""}</div></details>`;
+      ${i.certainty === "잠정" && !onboarding ? '<span class="pill" title="코멘트나 답으로 아직 확인하지 않은 쟁점이에요">추정</span>' : ""}${state ? `<span class="pill ${worse ? "o" : "v"}" title="계산 코드가 기준과 비교해 정한 흐름이에요">${state === "해결" ? "계산상 해결" : "흐름 " + E(state)}</span>` : ""}<b style="white-space:nowrap;font-size:13px">${issueSummary(i)}</b></summary><div class="in">${compare}${rows ? `<div class="sub" style="font-size:12px">${i.type === "습관 지출" || i.type === "지출 급증" ? "최근 결제" : "해당 결제"}</div><div>${rows}</div>` : ""}</div></details>`;
   }
   function issueGroups(list, openId, onboarding) {
     return [...new Set(list.map((i) => i.type))].map((type) => {
@@ -845,7 +846,7 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
     const lines = homeLines(g, h), say = lines[poke % lines.length];
     const plans = h.plans || [];
     scr.className = "scr";
-    const head = ["안녕하세요,", "오늘 " + koDay(S.today)], old = leftovers();
+    const head = ["안녕하세요,", S.start && S.today < S.start ? "내일부터 시작해요" : "오늘 " + koDay(S.today)], old = leftovers();
     scr.innerHTML = `<header class="hd"><div><div class="s">${E(head[0])}</div><h1>${E(head[1])}</h1></div><button class="gear" id="gear" aria-label="설정">${GEAR}</button></header><main class="mn">${err()}
       ${old ? `<button class="past" id="old"><b>지난 제안 ${old.n}개가 남았어요</b><span class="pill v">보기</span></button>` : ""}
       <section class="moabox"><button id="moa" aria-label="모아 캐릭터, 눌러서 한마디 듣기">${MOA(96)}</button><div class="bubble say-home"><span>${E(say)}</span><small>모아를 눌러 보세요</small></div></section>
@@ -855,8 +856,8 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
       <div class="sec"><b>내 목표</b><button id="togoal">전체 보기</button></div>
       ${g ? goalCard(g, h) : ""}
       <section class="card" style="flex-direction:row;align-items:center;gap:14px;padding:18px 20px"><span class="ic" style="width:44px;height:44px;border-radius:14px;background:var(--tint)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#6C4CF1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M7 8l5-5 5 5"></path></svg></span>
-        <span style="flex:1;display:flex;flex-direction:column;gap:2px"><span class="sub" style="font-size:12px">진행 중인 절약</span><b style="font-size:15px">${plans.length ? E(plans[plans.length - 1].text) : "아직 없어요"}</b></span>
-        ${plans.length ? `<b style="color:var(--brand-d)">${plans[plans.length - 1].monthly != null ? "월 " + won(plans[plans.length - 1].monthly) : ""}</b>` : ""}</section>
+        <span style="flex:1;display:flex;flex-direction:column;gap:2px"><span class="sub" style="font-size:12px">수락한 절약</span><b style="font-size:15px">${plans.length ? E(plans[plans.length - 1].text) : "아직 없어요"}</b></span>
+        ${plans.length ? `<span style="display:flex;flex-direction:column;align-items:flex-end;gap:4px"><span class="pill ${stateStyle(plans[plans.length - 1].state)}">${E(stateText(plans[plans.length - 1]))}</span>${plans[plans.length - 1].monthly != null ? `<b style="color:${plans[plans.length - 1].state === "안 지킴" ? "var(--mute)" : "var(--brand-d)"}">월 ${won(plans[plans.length - 1].monthly)}</b>` : ""}</span>` : ""}</section>
       ${plans.length > 1 ? `<section class="card" style="gap:2px">${plans.slice(0, -1).map((p) => `<div class="li"><span>${E(p.text)}</span><span class="pill ${stateStyle(p.state)}">${E(stateText(((S.reports || [])[0] && S.reports[0].follow_ups || []).find((f) => f.proposal_id === p.proposal_id) || p))}</span></div>`).join("")}</section>` : ""}</main>
       ${h.pending ? `<div class="cta"><button class="btn" id="gor2">이번 주 제안 ${h.pending}개 보기</button></div>` : ""}` + nav();
     document.getElementById("moa").onclick = () => { poke++; home(); bindNav(); };
@@ -975,7 +976,7 @@ details.fold{background:#fff;border-radius:20px;padding:4px 16px}details.fold>su
   // 수락한 제안: 계산 코드가 낸 월 금액과 이행 상태
   function plansCard(h) {
     const rows = ((h && h.plans) || []).map((p) => `<div class="li"><span>${E(p.target)} ${E(p.action)}${p.state !== "아직 모름" ? ` <span class="pill ${stateStyle(p.state)}">${E(stateText(((S.reports || [])[0] && S.reports[0].follow_ups || []).find((f) => f.proposal_id === p.proposal_id) || p))}</span>` : ""}</span>${p.monthly > 0 ? `<b style="color:${p.state === "안 지킴" ? "var(--mute);text-decoration:line-through" : "var(--brand-d)"};white-space:nowrap">월 +${won(p.monthly)}</b>` : ""}</div>`);
-    return `<section class="card" style="gap:2px"><div style="font-size:16px;font-weight:700;margin-bottom:6px">목표를 당겨 주는 절약</div>${rows.join("") || '<p class="body" style="margin:0">리포트에서 "해볼게요"를 고른 절약이 여기에 쌓여요.</p>'}</section>`;
+    return `<section class="card" style="gap:2px"><div style="font-size:16px;font-weight:700;margin-bottom:6px">수락한 절약</div>${rows.join("") || '<p class="body" style="margin:0">리포트에서 "해볼게요"를 고른 절약이 여기에 쌓여요.</p>'}</section>`;
   }
   function keepCard() {
     const t = (S.settings || {}).protect;
