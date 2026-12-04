@@ -15,6 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from ...baseline.llm import LLM
+from .. import arguments, ops
 from ..security import POLICY_VERSION, call_llm
 from . import gates
 
@@ -108,14 +109,17 @@ def parse_json(text: str) -> dict | None:
 
 
 def _run(tools: dict[str, Tool], name: str, args) -> dict:
+    ops.guard_commit()
     if name not in tools:
         return {"error": f"없는 도구 {name}"}
     if not isinstance(args, dict):
         return {"error": "인자는 사전이어야 한다"}
+    if not arguments.valid(args, tools[name].parameters):
+        return {"error": "도구 인자의 형식·범위가 맞지 않는다"}
     try:
         return tools[name].run(args)
-    except (KeyError, TypeError, ValueError, OverflowError) as e:
-        return {"error": f"인자가 틀렸다: {type(e).__name__} {e}"}
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return {"error": "도구 인자의 형식·범위가 맞지 않는다"}
 
 
 def talk(llm: LLM, role: str, system: str, transcript: list[dict], tools: list[Tool], meter: Meter, seen: list) -> dict:
@@ -164,7 +168,8 @@ def turn(llm: LLM, role: str, system: str, transcript: list[dict], tools: list[T
         for c in step.calls:
             if c.name in ends or c.name.startswith(MOVES):
                 args = c.args if isinstance(c.args, dict) else {}
-                why = ends[c.name].take(args) if c.name in ends else f"지금은 갈 수 없다. 고를 수 있는 것: {names}"
+                ops.guard_commit()
+                why = "이동 인자의 형식·범위가 맞지 않는다" if not arguments.bounded(args) else ends[c.name].take(args) if c.name in ends else f"지금은 갈 수 없다. 고를 수 있는 것: {names}"
                 if why is None:
                     return c.name, args
                 blocked, out = blocked + 1, {"error": why}

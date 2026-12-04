@@ -11,4 +11,17 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - run: uv sync --group dev
       - run: uv run ruff check .
-      - run: uv run pytest -m "not live"
+      - name: Capture source versions before tests
+        run: uv run python -m spending_agent.coach.provenance --output out/ci-manifest.json
+      - name: Offline regression
+        run: uv run pytest -m "not live" --junitxml=out/ci-results.xml
+      - name: Rehearse normal, attack and failure boundaries
+        if: ${{ always() }}
+        run: uv run python scripts/rehearse_coach_safety.py --output out/ci-rehearsal.json
+      - name: Report counts and incomplete handover
+        if: ${{ always() }}
+        run: >-
+          uv run python scripts/report_coach_checks.py
+          --junit out/ci-results.xml --manifest out/ci-manifest.json
+          --rehearsal out/ci-rehearsal.json --output out/ci-check-summary.json
+      # JUnit 이름·매개변수·실패 본문은 업로드하지 않는다. 위 단계가 집계만 출력한다.

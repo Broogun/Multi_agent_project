@@ -8,6 +8,7 @@ import pathlib
 import re
 
 import pytest
+from consent_helpers import allowed_ai
 
 from spending_agent.baseline.llm import ScriptedLLM, Step, ToolCall
 from spending_agent.coach import money
@@ -30,6 +31,12 @@ SUN, SUN2, MONTH = dt.date(2026, 12, 6), dt.date(2026, 12, 13), dt.date(2026, 12
 GOAL = {"name": "여행", "amount": 1_000_000, "deadline": "2027-04-30", "current_saved": 0}
 SECRET = "비밀하소연"                         # 유저의 원문에만 들어 있는 말. 판단에게 보이면 안 된다
 PERSONAS = ("N1", "N2", "N3", "N4", "N5")
+
+
+@pytest.fixture(autouse=True)
+def unit_egress_permission():
+    with allowed_ai():
+        yield
 
 
 def row(tid, day, use="배달", name="한끼배달", amount=-20_000, time="19:00"):
@@ -69,7 +76,8 @@ KEEP = "바디핏이요."
 def start(brain, engine=None, keep=KEEP, reasons=UNKNOWN, text=""):
     """연결 → 답 → 온보딩 → 목표. 지키고 싶은 지출 = keep, 이유 질문에는 reasons 를 고른다 (또는 text 를 쓴다)."""
     sv = CoachService(Store(), "u", engine or RuleEngine(), brain)
-    sv.connect(["거래"], [], history(), D0)
+    sv.connect(["거래", "가맹점"], [], history(), D0)
+    sv.set_ai_consent(True, ["거래", "가맹점"], D0)
     while (qs := sv.questions(D0)):
         for q in qs:
             if q["kind"] == "fixed" and q["target"] == "지키고 싶은 지출":
