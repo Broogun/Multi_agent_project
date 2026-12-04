@@ -116,13 +116,11 @@ def propose(d: dict, confirmed: set[str]) -> list[dict]:
 
 
 def speak(d: dict) -> dict:
-    tone = (d.get("tone") or {}).get("name", "")
     broken = [p for p in promised(d) if p.get("state") in ("안 지킴", "일부 지킴")]
-    words = [f"이번 점검이에요. ({tone})"] + [f"{f['target']} 제안은 {f['state']}이에요." for f in broken]
     ref = next((f["ref"] for f in d.get("money_refs", []) if f["metric"] == "forecast_expected"), None)
     asks = [{"target": i["target"], "text": f"{i['target']}은(는) 요즘 어떤 때 쓰세요?", "options": ["일 때문에", "귀찮아서"], "multi": True}
             for i in d["cases"] if i["certainty"] == "잠정" and not i["can_confirm"]][:2]
-    return {"questions": asks, "addressed": [f["proposal_id"] for f in broken], "message": ref or " ".join(words)}
+    return {"questions": asks, "addressed": [f["proposal_id"] for f in broken], "message": ref or "이번 점검이에요."}
 
 
 def goal(d: dict) -> dict | None:

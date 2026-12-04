@@ -147,6 +147,7 @@ def test_goal_form_default_saved_money_comes_from_the_service(live):
 
 def test_a_reaction_can_be_changed_and_the_last_one_counts(live):
     """잘못 고른 제안은 다시 고를 수 있어야 한다. 화면과 홈의 진행 중인 절약은 마지막 선택을 따른다."""
+    live = live_session()                  # 다른 검사가 바꾼 거래/목표의 오래된 제안은 M4에서 새 수락을 막는다.
     assert live.set_goal("여행", 2_000_000, "2027-12-31", 0)
     for _ in range(14):
         assert live.advance()
@@ -171,7 +172,8 @@ def test_screen_state_shows_how_comments_were_read_and_what_to_keep():
     assert live.set_goal("여행", 2_000_000, "2027-12-31", 800000), live.error
     snap = live.snapshot()
     assert snap["today"] < snap["start"]
-    assert set(snap["settings"]) == {"protect", "institutions", "memo_consent"} and snap["settings"]["institutions"]
+    assert set(snap["settings"]) == {"protect", "institutions", "memo_consent", "ai_consent"} and snap["settings"]["institutions"]
+    assert snap["settings"]["ai_consent"]["enabled"] is False
     assert all(x["url"].startswith("https://") for x in snap["links"]["links"])
     assert live.advance()
     tx = next(r for r in live.snapshot()["rows"] if r["타입"] == "지출" and r["날짜"] == live.day.isoformat())
@@ -231,7 +233,8 @@ def test_screen_keeps_its_state_when_the_server_sends_only_an_error():
     from spending_agent.coach.app.server import STATIC
     html = (STATIC / "index.html").read_text(encoding="utf-8")
     assert "S = j.state || j" not in html
-    assert "if (j && j.state) S = j.state;" in html and "Object.assign(S || {}, { error:" in html
+    assert "if (j && j.state) {" in html and "Object.assign(S || {}, { error:" in html
+    assert "beforeAI !== aiEpoch" in html                 # 오래 걸린 응답이 최신 철회 상태를 덮지 않는다
 
 
 def test_answered_questions_can_be_seen_again_and_fixed():
@@ -274,8 +277,13 @@ def _drive(s, days=0):
 
 
 def _same(a: dict, b: dict) -> None:
-    a, b = {**a, "error": ""}, {**b, "error": ""}
-    assert a == b
+    def stable(value):
+        if isinstance(value, dict):
+            return {k: stable(v) for k, v in value.items() if k not in ("revision", "ai_consent_revision", "error")}
+        if isinstance(value, (list, tuple)):
+            return [stable(v) for v in value]
+        return value
+    assert stable(a) == stable(b)                          # 서로 독립한 가입의 임의 동의 사건 ID는 다르다
 
 
 def test_resumed_session_matches_one_that_never_stopped(tmp_path):
@@ -310,7 +318,7 @@ def test_resume_keeps_comments_reactions_and_pending_questions(tmp_path):
     assert s.comment(tx["거래ID"], "야근해서")
     prop = next((p for r in s.reports for p in r.get("proposals") or []), None)
     if prop:
-        assert s.react(prop["proposal_id"], "수락")
+        assert s.react(prop["proposal_id"], "보류")        # 추가 거래 뒤 과거 제안은 새 수락 대신 보류/거절 가능.
     snap = s.snapshot()
     s.service.store.close()
     back = _file_session(tmp_path / "b.db")

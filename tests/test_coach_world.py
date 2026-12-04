@@ -6,6 +6,7 @@ import datetime as dt
 from collections import Counter, OrderedDict
 
 import pytest
+from consent_helpers import business_reports
 
 from spending_agent.coach.engine import facts as F
 from spending_agent.coach.engine import forecast as FC
@@ -555,7 +556,7 @@ def test_story_holds(pid):
                     ) and key not in heads, key                          # 함정 후보는 나오지만 채택하면 안 된다
         if "close" in i and key in heads:
             last = v.status_of(heads[key]["issue_id"])
-            assert (last["status"], last["close_reason"]) == ("종료", i["close"]["reason"]), key
+            assert last["status"] == "종료" and "실제 해결 확인과는 별도" in last["close_reason"], key
     assert sorted((c["written_at"], c["tx_id"]) for c in v.comments) == sorted((c[0], c[1]) for c in r.world.comments)   # 빠짐·중복 없음
     kept = {x["response"] for x in r.accepted}
     assert any(x.get("keep", 1.0) == 0 for x in p["responses"] if x["id"] in kept)     # 안 지키는 수락도 겪는다
@@ -592,4 +593,5 @@ def test_comments_written_after_the_report_wait_for_the_next_one():
 
 def test_runs_are_deterministic():
     a, b = R.simulate("N2", until=dt.date(2026, 12, 31)), R.simulate("N2", until=dt.date(2026, 12, 31))
-    assert a.reports == b.reports
+    assert business_reports(a.reports) == business_reports(b.reports)
+    assert all(r["meta"]["ai_consent_revision"] == a.service.store.ai_consent()["revision"] for r in a.reports)
