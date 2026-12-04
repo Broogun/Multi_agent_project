@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import datetime as dt
 
+from .. import proposal_limits
 from ..engine import Engine
 from ..engine.flows import DAY, between, use_of
 from ..engine.patterns import WEEK, baseline, label_by_tx, stat, variable_rows, week_end
@@ -86,7 +87,11 @@ def build(role: str, board: Board, engine: Engine, blind: bool = True) -> list[T
     def effect(a: dict) -> dict:
         strength = {k: a[k] for k in ("per_week", "amount", "deadline", "to") if a.get(k) is not None}
         p = {"target": str(a["target"]), "action": str(a["action"]), "strength": strength}
-        return {"effect": engine.effect(view, p)}
+        limits = proposal_limits.basis(view, p)
+        context = {"proposal_limit": limits} if limits is not None else {}
+        if why := proposal_limits.problem(view, p):
+            return {"error": why, **context}
+        return {"effect": engine.effect(view, p), **context}
 
     def goal_plan(a: dict) -> dict:
         return {"plan": engine.goal_plan(view, int(a["amount"]), str(a["deadline"]))}

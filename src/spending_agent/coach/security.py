@@ -7,14 +7,13 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import re
 import time
 import unicodedata
 from dataclasses import replace
 
 from ..baseline.llm import LLM, Step, ToolCall
-from . import consent, ops
+from . import consent, control, ops
 from .consent import RequestBlocked
 
 POLICY_VERSION = "coach-egress-v2"
@@ -76,8 +75,7 @@ def _native(value):
 
 def prepare_request(system: str, transcript: list[dict], tools: list[dict]) -> tuple[str, list[dict], list[dict]]:
     """질문·도구 결과·되돌림을 매 호출마다 검사한다. 입력 객체를 수정하지 않는다."""
-    if os.getenv("COACH_LLM_ENABLED", "1").strip().lower() not in ("1", "true", "on"):
-        raise RequestBlocked("AI 호출이 운영 설정에서 중지되어 있어요.")
+    control.require()
     scope = consent.require()
     out = []
     for item in transcript:

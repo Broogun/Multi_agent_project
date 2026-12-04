@@ -14,7 +14,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from ...search.link_sites import links_for
-from .. import lifecycle, ops, schedule
+from .. import control, lifecycle, ops, schedule
 from ..brains import Brain
 from ..engine.effects import saved_now
 from ..engine.rules import RuleEngine
@@ -256,6 +256,18 @@ class AppSession:
                          "today": self.day.isoformat() if self.day else None,
                          "end": (self.world.end - DAY).isoformat(),
                          "goal_min": (self.clock.date() + DAY).isoformat()}    # 목표 기한은 서비스 시계의 다음 날부터
+            consent = sv.store.ai_consent()
+            if self.mode.get("id") == "unspecified":
+                analysis = "판단 방식 미지정"
+            elif not self.mode.get("real"):
+                analysis = "가상 데이터 · 로컬 판단 시연"
+            elif not consent["enabled"]:
+                analysis = "외부 AI 분석 꺼짐"
+            elif not control.state()["enabled"]:
+                analysis = "외부 AI 분석 운영 중지"
+            else:
+                analysis = "외부 AI 분석 허용 · 필요한 정보만 전송"
+            out["analysis_status"] = analysis
             if phase == "connected":
                 out["questions"] = self._with_basis(sv.questions(self.clock.isoformat()))
                 out["progress"] = self._progress(out["questions"])
