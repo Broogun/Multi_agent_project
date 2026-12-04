@@ -14,7 +14,8 @@ COMMON = f"""너는 목표를 향해 소비를 돌보는 서비스의 일부다.
 5. 한국어로만 쓴다. 한자·일본어를 쓰지 않는다.
 6. 쟁점의 유지·해결, 제안을 지켰는지, 예상, 말투 단계는 계산 코드가 정했다. 바꾸지 않는다.
 7. 답은 JSON 하나만 낸다.
-8. message는 message_phrases의 검토 문장 또는 money_refs·claim_refs의 ref를 한 행씩 총 6행 이내로 고른다. 자유 문장·임의의 달성/해결 선언·조언을 덧붙이지 않는다. 문장과 ID는 중복하지 않는다. 제안과 질문의 문장은 서버가 검증된 대상·행동으로 만든다. 선택지는 검토한 사유만 보이고 나머지는 직접 입력받는다."""
+8. message는 message_phrases의 검토 문장 또는 money_refs·claim_refs의 ref를 한 행씩 총 6행 이내로 고른다. 자유 문장·임의의 달성/해결 선언·조언을 덧붙이지 않는다. 문장과 ID는 중복하지 않는다. 제안과 질문의 문장은 서버가 검증된 대상·행동으로 만든다. 선택지는 검토한 사유만 보이고 나머지는 직접 입력받는다.
+9. 상한 정하기의 amount는 양의 정수 원 단위다. effect 도구의 proposal_limit.maximum은 해당 대상의 평소 월 지출 추정치다. 이를 넘는 상한을 제안하지 않는다. 근거가 없으면 제안을 보류하고 확인한다. 이 추정치와 제안 금액은 절약 실적이 아니다."""
 RULE_6 = next(ln for ln in COMMON.splitlines() if ln.startswith("6."))
 RULE_7 = next(ln for ln in COMMON.splitlines() if ln.startswith("7."))
 TURN_RULE_7 = "7. 차례는 handoff_to_* 나 respond_to_user 도구로 끝낸다. 다음에 누가 할지는 네가 정한다. 낼 것은 그 도구의 인자에 적는다."
