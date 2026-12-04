@@ -15,7 +15,7 @@ import re
 from decimal import Decimal
 
 from ...agent.tools import verify_response
-from .. import claims, money
+from .. import claims, money, proposal_limits
 from ..consent import LABEL_COMMAND
 from ..engine.candidates import SEP
 from ..engine.flows import use_of
@@ -408,6 +408,8 @@ def proposal_problems(d: Draft, board: Board) -> list[str]:
             bad.append("제안에 대상이나 문장이 없다")
         if not _strength(x):
             bad.append(f"제안 강도가 없거나 틀렸다: {target} {action}")
+        if why := proposal_limits.problem(view, x):
+            bad.append(why)
         if action == "해지" and target not in shops:
             bad.append(f"해지 대상은 내역에 있는 이름이어야 한다: {target}")
         elif action in (*CUTS, "경비 청구") and target and target not in real and target != heads.get(x.get("issue_id"), {}).get("target"):   # type: ignore[union-attr,call-overload]

@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from ...baseline.llm import LLM, Step, ToolCall
-from .. import consent
+from .. import consent, ops
 from ..claude import AnthropicMessages
 from ..gpt import GPT
 from ..provider import Guard, ProviderStop
@@ -70,6 +70,7 @@ class Budget:
             if self.spend.usd >= self.spend.max_usd:
                 raise BudgetExceeded(f"예산 {self.spend.max_usd:.2f}달러를 다 썼다 ({self.spend.usd:.2f}달러, {self.spend.calls}번)")
         out = self.llm.step(system, transcript, tools)
+        ops.observe_usage(out.usage)
         with self._lock:
             self.spend.add(out.usage)
         return out
@@ -121,6 +122,7 @@ class Recorder:
                 if hit is None:
                     raise RecordMismatch(f"{self.path} {self.replayed + 1}번째: 기록할 때와 입력이 다르다 (프롬프트·코드·데이터가 바뀜). 다른 폴더로 돌린다")
                 self._used.add(hit)
+                ops.replayed()
                 self.replayed += 1
                 x = self._log[hit]
                 return Step(text=x["text"], calls=[ToolCall(**c) for c in x["calls"]], usage=x["usage"], seconds=x["seconds"], native=x["native"])

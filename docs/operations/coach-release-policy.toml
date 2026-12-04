@@ -1,0 +1,15 @@
+# 261203 사용자(팀장) 결정으로 이번 데모 운영 담당을 확정했다.
+# 근거: docs/reports/261203-1835-a-coach-handover.md. 실제 배포·삭제 승인은 별도다.
+[owners]
+status = "confirmed"
+release_reviewers = ["parky2won", "KIM-YUNHO"]
+stop_owner = "Broogun"
+delete_owner = "Broogun"
+confirmed_by = "Broogun"
+confirmed_at = "2026-12-03T18:35:00+09:00"
+
+[scope]
+target = "local_demo"
+actual_llm_evaluation = "not_run"
+budget_approval = "not_verified"
+public_readiness = "not_assessed"
