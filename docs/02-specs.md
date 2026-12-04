@@ -2,6 +2,14 @@
 
 인터페이스와 데이터 형식. 바꾸면 같은 PR에서 이 문서를 고치고, 관련 담당자를 리뷰어로 넣는다.
 
+## coach 대안 찾기 UI
+
+첫 화면·홈·설정에서 `대안 찾기`를 연다. `#alternatives`로 직접 진입할 수 있으며 닫으면 기존 화면으로 돌아간다. 현재 링크는 기존 허용 목록의 요금제 비교(스마트초이스·알뜰폰허브)와 청년 지원(온통청년)이다. 교통·쇼핑 등 나머지 분야는 확인한 링크가 없어 준비 중으로 표시한다.
+
+`GET /api/alternatives`는 `mode=links_only`, `notice`, `groups[{id,title,description,icon,status,links[{name,url,kind}]}]`를 반환한다. 세션·DB·LLM·검색 호출을 사용하지 않고 개인별 입력·검색어·쿼리 파라미터를 받지 않는다. `groups`는 별도 UI 메모리에만 두며 업무 상태 `S`·저장소·에이전트 입력에 복사하지 않는다. 기존 `/api/state.links`와 공유 `SearchPanelEvent` 계약은 유지한다.
+
+https 원래 주소·허용 요금제 도메인만 사용하고 자격 증명·포트·쿼리·조각은 거절한다. 쇼핑의 서로 다른 허용 운영사 조건도 유지한다. 별도 창에서 `noopener noreferrer`로 직접 열고 앱이 링크 페이지를 읽지 않는다. 로딩·빈 목록·준비 중·조회 실패/10초 시간 초과와 재시도를 표시한다. 가격·절감액·가입 가능성은 계산하지 않으며 실시간 검색으로 표시하지 않는다 → [검색 정책](06-search-policy.md), [결정 근거](reports/261204-0014-a-coach-alternatives.md).
+
 ## coach 지출 상한 제안의 수치 검증 (후속 M6)
 
 `coach/proposal_limits.py`의 `coach-proposal-limits-v1`이다. 코치가 `상한 정하기`를 제안할 때 `strength.amount`는 **양의 정수 원 단위**이고, 해당 대상의 `engine.effects.usual_monthly` 계산값 이하여야 한다. 임의의 전역 금액을 생활비 상한으로 정하지 않는다. 값이 없거나 0 이하이면 제안을 보류한다.
