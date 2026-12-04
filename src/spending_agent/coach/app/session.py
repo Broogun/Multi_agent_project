@@ -12,6 +12,7 @@ import re
 import threading
 from collections.abc import Callable
 from pathlib import Path
+from typing import Protocol
 
 from ...search.link_sites import links_for
 from .. import control, lifecycle, ops, schedule
@@ -45,12 +46,33 @@ UNSPECIFIED_MODE = {"id": "unspecified", "label": "판단 방식 미지정", "re
                     "note": "어떤 판단기로 만든 문장인지 알려지지 않았어요. 실제 LLM의 답이라고 보면 안 돼요."}
 
 
+class VirtualUser(Protocol):
+    """시연에서 화면 밖의 가상 페르소나가 하는 일 (없어도 된다). 만드는 쪽은 sim/live.py 다.
+
+    - world: 지금의 세계 (수락한 제안이 반영되면 바뀐다)
+    - comments_on(day): 그날 쓰는 코멘트 [(쓴 시각, 거래ID, 글)]
+    - react(proposal, decision, day, view): 사람이 고른 반응을 받아, 가상 페르소나가 생활을 바꾸면 세계를 다시 만든다
+    - state() / load(state): 이어 가기용 값"""
+
+    world: object
+
+    def comments_on(self, day: dt.date) -> list[tuple[str, str, str]]: ...
+    def react(self, proposal: dict, decision: str, day: dt.date, view: object) -> None: ...
+    def state(self) -> dict: ...
+    def load(self, state: dict) -> None: ...
+
+
 class AppSession:
     """world 는 화면이 보여 줄 거래를 주는 쪽이다 (코멘트·정답은 쓰지 않는다):
-    persona{user_id}, d0, end, accounts, history, days. 가상 데이터를 어디서 만드는지는 이 층이 모른다 (sim/live.py)."""
+    persona{user_id}, d0, end, accounts, history, days. 가상 데이터를 어디서 만드는지는 이 층이 모른다 (sim/live.py).
 
-    def __init__(self, world, brain: Brain, mode: dict | None = None, db_path: str | Path | None = None):
-        self.world = world
+    virtual 을 주면 시연용 가상 유저가 그날의 코멘트를 쓰고, 수락한 제안대로 다음 날부터 거래가 바뀐다 (sim.run 과 같은 순서).
+    주지 않으면 사람이 쓴 코멘트만 들어가고 거래는 처음 만든 그대로다."""
+
+    def __init__(self, world, brain: Brain, mode: dict | None = None, db_path: str | Path | None = None,
+                 virtual: VirtualUser | None = None):
+        self.virtual = virtual
+        self.world = virtual.world if virtual else world
         self.mode = {**UNSPECIFIED_MODE, **(mode or {})}
         self.pid = str(world.persona.get("id") or world.persona["user_id"])
         self.d0 = world.d0
@@ -96,7 +118,8 @@ class AppSession:
         self.service.store.save_app_state({"persona": self.pid, "clock": self.clock.isoformat(),
                                            "day": self.day.isoformat() if self.day else None,
                                            "pending": self.pending.isoformat() if self.pending else None,
-                                           **({"proposed": sorted(proposed)} if isinstance(proposed, set) else {})})
+                                           **({"proposed": sorted(proposed)} if isinstance(proposed, set) else {}),
+                                           **({"virtual": self.virtual.state()} if self.virtual else {})})
 
     def _restore(self) -> None:
         """저장된 파일이 있으면 이어 간다. 리포트·코멘트·반응·들어온 거래는 저장소에서 다시 만든다."""
@@ -112,6 +135,9 @@ class AppSession:
         self.pending = dt.date.fromisoformat(saved["pending"]) if saved["pending"] else None
         if isinstance(getattr(self.service.brain, "proposed", None), set):
             self.service.brain.proposed |= set(saved.get("proposed") or [])
+        if self.virtual:                                  # 수락한 제안이 반영된 세계부터 되살린다 (들어온 거래를 그 세계에서 다시 찾는다)
+            self.virtual.load(saved.get("virtual") or {})
+            self.world = self.virtual.world
         reports = st.reports()
         self.report0 = next((r for r in reports if r["kind"] == "onboarding"), None)
         self.reports = [r for r in reports if r["kind"] in ("weekly", "monthly")]
@@ -212,12 +238,17 @@ class AppSession:
                 nxt = self.day + DAY
                 if nxt >= self.world.end:
                     raise FlowError("데모 기간이 끝났다")
+                if self.day >= self.d0:
+                    # 어젯밤(점검 뒤)에 쓴 코멘트. 점검 바로 뒤에 넣으면 방금 나온 리포트가 '이전 자료'로 표시되므로
+                    # 다음 날로 넘어갈 때 넣는다. 쓴 시각은 그대로라 판단 입력은 sim.run 과 같다.
+                    self._virtual_comments(self.day, night=True)
                 self.clock = max(self.clock, dt.datetime.fromisoformat(schedule.cutoff_on(nxt)))
                 rows = self.world.days[nxt.isoformat()]
                 self.service.add_day(rows, self.clock.isoformat())
                 for r in rows:
                     self.sent[r["거래ID"]] = r
                 self.day = self.pending = nxt
+                self._virtual_comments(nxt, night=False)  # 점검 전에 쓴 것 (지난 거래의 코멘트)
             due = self.pending
             try:
                 rep = self.service.feedback(due)
@@ -228,6 +259,16 @@ class AppSession:
             if rep:
                 self.reports.append(rep)
         return self._run(go)
+
+    def _virtual_comments(self, day: dt.date, night: bool) -> None:
+        """가상 유저가 그날 쓴 코멘트를 쓴 시각 그대로 넣는다. 점검 시각 전과 뒤를 나눠 넣는 것은 sim.run 과 같다."""
+        if not self.virtual:
+            return
+        cutoff = schedule.cutoff_on(day)
+        for at, tx_id, text in self.virtual.comments_on(day):
+            if (at >= cutoff) == night:
+                self.service.comment(tx_id, text, at)
+                self.comments[tx_id] = " ".join(text.split())
 
     def comment(self, tx_id: str, text: str) -> bool:
         def go() -> None:
@@ -242,8 +283,14 @@ class AppSession:
 
     def react(self, proposal_id: str, decision: str) -> bool:
         def go() -> None:
-            self.service.react(proposal_id, decision, self._tick())
+            at = self._tick()
+            self.service.react(proposal_id, decision, at)
             self.reactions[proposal_id] = decision
+            if self.virtual and self.day:
+                view = self.service.store.view(at)
+                proposal = next(p for p in view.proposals if p["proposal_id"] == proposal_id)
+                self.virtual.react(proposal, decision, self.day, view)
+                self.world = self.virtual.world
         return self._run(go)
 
     # ------------------------------------------------------------------ 화면에 내보내기
