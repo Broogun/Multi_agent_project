@@ -7,12 +7,14 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
+import re
 import threading
 from collections.abc import Callable
 from pathlib import Path
 
 from ...search.link_sites import links_for
-from .. import schedule
+from .. import control, lifecycle, ops, schedule
 from ..brains import Brain
 from ..engine.effects import saved_now
 from ..engine.rules import RuleEngine
@@ -131,12 +133,56 @@ class AppSession:
             self.service.store.close()
 
     # ------------------------------------------------------------------ 온보딩
-    def connect(self, consents: list[str]) -> bool:
+    def connect(self, consents: list[str], ai_consent: bool = False, ai_merchant: bool = False) -> bool:
         def go() -> None:
+            if not isinstance(ai_consent, bool) or not isinstance(ai_merchant, bool):
+                raise FlowError("AI 동의는 명시적으로 선택해 주세요")
+            if ai_consent and ai_merchant and "가맹점" not in consents:
+                raise FlowError("가맹점 수집 범위 안에서 AI 전송을 선택해 주세요")
             self.service.connect(consents, self.world.accounts, self.world.history, self._tick())
+            self.service.set_ai_consent(ai_consent, ["거래", "가맹점"] if ai_merchant else ["거래"], self.clock.isoformat())
             for r in self.world.history:
                 self.sent[r["거래ID"]] = r
         return self._run(go)
+
+    def set_ai_consent(self, enabled: bool, scopes: list[str]) -> dict:
+        """분석 중에도 철회할 수 있도록 긴 세션 잠금을 잡지 않는다. DB의 짧은 잠금으로 직렬화한다."""
+        return self.service.set_ai_consent(enabled, scopes, dt.datetime.now().isoformat(timespec="seconds"))
+
+    def perform(self, action: str, request_id: str) -> bool:
+        """응답을 잃어 같은 버튼을 다시 눌러도 날짜/보고서를 두 번 진행하지 않는다.
+
+        처리 도중 종료된 요청의 적용 여부를 추측해 재실행하지 않는다. 저장된 현재 화면을 확인한다.
+        검색 이벤트·전체 HTTP 응답은 영속 저장하지 않는다.
+        """
+        if action not in ("advance", "onboarding") or not isinstance(request_id, str) or not re.fullmatch(r"[a-f0-9]{32}", request_id):
+            raise ValueError("요청 식별자 형식이 맞지 않아요")
+        st = self.service.store
+        with self.lock:
+            with st.transaction():
+                rows = st._all("SELECT action, body FROM request_receipts WHERE user_id = ? AND request_id = ?", request_id)
+                if rows:
+                    if rows[0]["action"] != action:
+                        raise ValueError("같은 요청 식별자를 다른 동작에 사용할 수 없어요")
+                    body = json.loads(rows[0]["body"])
+                    if body["state"] != "completed":
+                        body["state"] = "unknown"
+                        st._s.db.execute("UPDATE request_receipts SET body = ? WHERE user_id = ? AND request_id = ?",
+                                         (json.dumps(body), st.user_id, request_id))
+                    self.error = "이전 요청의 적용 여부를 현재 화면에서 확인해 주세요." if body["state"] != "completed" else body.get("error", "")
+                    return bool(body.get("ok", False))
+                st._insert("request_receipts", request_id=request_id, action=action,
+                           body=json.dumps({"state": "started", "ok": None}))
+            with ops.request_scope(request_id):
+                ok = getattr(self, action)()
+            with st.transaction():
+                self._save()
+                # 오류 원문/모델 응답은 저장하지 않는다. 화면 안내도 정해진 문구만 남긴다.
+                body = {"state": "completed", "ok": ok,
+                        "error": "이 요청을 완료하지 못했어요. 현재 상태를 확인한 뒤 다시 요청해 주세요." if not ok else ""}
+                st._s.db.execute("UPDATE request_receipts SET body = ? WHERE user_id = ? AND request_id = ?",
+                                 (json.dumps(body), st.user_id, request_id))
+            return ok
 
     def answer(self, question_id: str, choices: list[str], text: str) -> bool:
         return self._run(lambda: self.service.answer(question_id, self._tick(), choices=choices, text=text))
@@ -202,12 +248,26 @@ class AppSession:
 
     # ------------------------------------------------------------------ 화면에 내보내기
     def snapshot(self) -> dict:
-        with self.lock:
+        with self.lock, lifecycle.operation(self.service) as basis:
             sv, phase = self.service, self.phase
+            if phase != "new":
+                self.sent = {r["거래ID"]: r for r in sv.store.view(self.clock.isoformat()).rows}
             out: dict = {"persona": self.pid, "phase": phase, "error": self.error, "consents": CONSENTS, "mode": self.mode,
                          "today": self.day.isoformat() if self.day else None,
                          "end": (self.world.end - DAY).isoformat(),
                          "goal_min": (self.clock.date() + DAY).isoformat()}    # 목표 기한은 서비스 시계의 다음 날부터
+            consent = sv.store.ai_consent()
+            if self.mode.get("id") == "unspecified":
+                analysis = "판단 방식 미지정"
+            elif not self.mode.get("real"):
+                analysis = "가상 데이터 · 로컬 판단 시연"
+            elif not consent["enabled"]:
+                analysis = "외부 AI 분석 꺼짐"
+            elif not control.state()["enabled"]:
+                analysis = "외부 AI 분석 운영 중지"
+            else:
+                analysis = "외부 AI 분석 허용 · 필요한 정보만 전송"
+            out["analysis_status"] = analysis
             if phase == "connected":
                 out["questions"] = self._with_basis(sv.questions(self.clock.isoformat()))
                 out["progress"] = self._progress(out["questions"])
@@ -241,22 +301,23 @@ class AppSession:
                 out["start"] = self.d0.isoformat()                    # 운영 첫날. 이 전에는 "내일부터"라고 알린다
                 out["settings"] = self._settings()
                 out["links"] = links_for("public_benefit")            # 허용한 사이트의 주소만 (docs/06)
+            basis.check()
             return out
 
     def _home(self) -> dict:
-        """홈에 보여 줄 것: 가장 최근 피드백의 이번 달 예상, 수락한 제안(절약), 아직 답하지 않은 제안 수, 월말 달성도.
-        숫자는 모두 리포트(서비스가 계산한 값)에서 가져온다. 새로 계산하지 않는다."""
+        """현재 거래의 예상은 계산 엔진에서 다시 얻고, 과거 점검·수락 기록은 그때 기록으로 구분한다."""
         last = self.reports[-1] if self.reports else None
         state = {f["proposal_id"]: f["state"] for f in (last or {}).get("follow_ups") or []}
         plans = [{"proposal_id": p["proposal_id"], "target": p["target"], "action": p["action"], "text": p["text"],
-                  "monthly": (p.get("effect") or {}).get("monthly"), "state": state.get(p["proposal_id"], "아직 모름"),
+                  "monthly": (p.get("effect") or {}).get("monthly") if self.service.proposal_current(p["proposal_id"]) else None,
+                  "state": state.get(p["proposal_id"], "아직 모름"),
                   "accepted_on": r["feedback_at"][:10]}
                  for r in self.reports for p in r.get("proposals", []) if self.reactions.get(p["proposal_id"]) == "수락"]
         monthly = next((r for r in reversed(self.reports) if r.get("achievement")), None)
         return {"as_of": last["feedback_at"][:10] if last else None, "kind": last["kind"] if last else None,
-                "forecast": (last or {}).get("forecast"), "plans": plans,
+                "forecast": self.service.current_forecast(self.clock.isoformat()), "forecast_as_of": self.clock.date().isoformat(), "plans": plans,
                 "pending": sum(1 for p in _shown(last or {}) if p["proposal_id"] not in self.reactions),
-                "achievement": monthly["achievement"] if monthly else None}
+                "achievement": monthly["achievement"] if monthly and self.service.report_status(monthly)["current"] else None}
 
     def _understood(self, r: dict) -> list[dict]:
         """이 점검에서 처음 읽은 코멘트와 거기서 뽑은 이유. 지난 점검 뒤부터 이번 점검까지 쓴 것이다."""
@@ -279,7 +340,7 @@ class AppSession:
         said = [", ".join([c for c in a["choices"] if c != "모르겠어요"] + ([a["text"]] if a["text"] else []))
                 for q, a in view.answers if q["target"] == "지키고 싶은 지출"]
         return {"protect": next((x for x in said if x), ""), "institutions": [n for n, _, _ in self._institutions()],
-                "memo_consent": "적요" in self.service.store.consents()}
+                "memo_consent": "적요" in self.service.store.consents(), "ai_consent": self.service.store.ai_consent()}
 
     def _institutions(self) -> list[tuple[str, str, str]]:
         """가상 데이터에 있는 금융사 [(이름, 은행|카드, 이름)]. 카드는 계좌가 아니라 거래의 결제수단에서 찾는다."""
@@ -319,8 +380,10 @@ class AppSession:
 
     def _report(self, r: dict) -> dict:
         out = {k: r.get(k) for k in REPORT_KEYS}
+        status = self.service.report_status(r)
+        out["stale"], out["stale_notice"] = not status["current"], status["notice"]
         out["safe"] = bool((r.get("meta") or {}).get("safe"))
-        out["proposals"] = _shown(r)
+        out["proposals"] = [{**p, "available": self.service.proposal_current(p["proposal_id"])} for p in _shown(r)]
         # 쟁점의 근거 거래: 무엇을 말하는지 화면에서 이름으로 보인다
         out["issues"] = [{**i, "items": [{k: self.sent[t][k] for k in ("날짜", "내용", "금액")} for t in i.get("evidence") or [] if t in self.sent]}
                          for i in r.get("issues") or []]

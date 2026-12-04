@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import dataclasses
 
+from .. import claims, money
 from ..engine import candidates as C
 from ..engine.candidates import BIG, DUPLICATE, HABIT, NEW, PRICE, REPEAT_MIN, SEP, SPIKE
 from ..engine.flows import use_of
@@ -76,7 +77,9 @@ def answer_names(view: View) -> list[dict]:
 
 def contexts(view: View, names_only: bool) -> list[dict]:
     """생활 맥락. names_only 면 코멘트·답에서 짧게 다듬은 것과 코드가 만든 것만 (유저가 쓴 글 그대로는 뺀다)."""
-    return [{"text": c["text"], "start": c["start"], "end": c["end"], "certainty": c["certainty"], "ref": c["ref"]}
+    return [{"text": c["text"], "start": c["start"], "end": c["end"], "certainty": c["certainty"], "ref": c["ref"],
+             "source": c["source"], "provenance": "model_inference" if c["source"] == "comment" else
+             "code" if c["source"] == "code" else "user_statement", "untrusted": c["source"] != "code"}
             for c in view.contexts if not names_only or c["source"] in ("comment", "code")]
 
 
@@ -302,6 +305,9 @@ def for_coach(board: Board, judged: dict, blind: bool = True) -> dict:
                    behavior=not blind, judged=judged.get("verdicts"))}
     if board.kind == "onboarding":
         out["cashflow"] = (v.facts or {}).get("cashflow")
+    out["money_refs"] = money.refs(board, {i["target"] for i in out["cases"]} | {i["target"] for i in out["new_issues"]})
+    out["claim_refs"] = claims.refs(board, {i["target"] for i in out["cases"]} | {i["target"] for i in out["new_issues"]})
+    out["message_phrases"] = list(claims.PHRASES)
     return out if blind else {**out, "candidates": candidates(board, with_intents=True), **({"facts": facts(v)} if board.kind == "onboarding" else {})}
 
 
@@ -411,6 +417,9 @@ def for_single(board: Board) -> dict:
             out["closed_or_solved"] = closed
         if (missed := monthly_missed_views(board)[0]):
             out["missed_uses"] = missed
+    out["money_refs"] = money.refs(board)
+    out["claim_refs"] = claims.refs(board)
+    out["message_phrases"] = list(claims.PHRASES)
     return {**out, **_own(board)} if board.own_states else out
 
 

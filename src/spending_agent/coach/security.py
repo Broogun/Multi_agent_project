@@ -7,15 +7,16 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import re
 import time
 import unicodedata
 from dataclasses import replace
 
 from ..baseline.llm import LLM, Step, ToolCall
+from . import consent, control, ops
+from .consent import RequestBlocked
 
-POLICY_VERSION = "coach-egress-v1"
+POLICY_VERSION = "coach-egress-v2"
 LOGGER = logging.getLogger(__name__)
 _PATTERNS = (
     ("주민번호", re.compile(r"(?<!\d)\d{6}\s*[-–—]\s*[1-8]\d{6}(?!\d)")),
@@ -24,10 +25,6 @@ _PATTERNS = (
     # 앞 경계와 길이 제한으로 긴 한 덩어리 입력에서 반복 탐색이 커지지 않게 한다.
     ("이메일", re.compile(r"(?<![\w.+-])[\w.+-]{1,64}@[\w.-]{1,253}\.[A-Za-z]{2,63}(?![A-Za-z])")),
 )
-
-
-class RequestBlocked(ValueError):
-    """전송 정책 위반. 메시지에는 원문을 넣지 않는다."""
 
 
 def redact_text(text: str) -> str:
@@ -78,21 +75,27 @@ def _native(value):
 
 def prepare_request(system: str, transcript: list[dict], tools: list[dict]) -> tuple[str, list[dict], list[dict]]:
     """질문·도구 결과·되돌림을 매 호출마다 검사한다. 입력 객체를 수정하지 않는다."""
-    if os.getenv("COACH_LLM_ENABLED", "1").strip().lower() not in ("1", "true", "on"):
-        raise RequestBlocked("AI 호출이 운영 설정에서 중지되어 있어요.")
+    control.require()
+    scope = consent.require()
     out = []
     for item in transcript:
         row = {}
         for key, value in item.items():
             if key == "native" and value is not None:
                 plain = _native(value)
-                if _clean(plain) != plain:
+                if _clean(scope.data(plain)) != plain:
                     raise RequestBlocked("제공자 대화 블록에 개인정보 패턴이 있어 전송을 중단했어요.")
                 row[key] = plain
             elif key == "calls":
                 if not all(isinstance(c, ToolCall) for c in value):
                     raise RequestBlocked("검사할 수 없는 도구 호출 형식이에요.")
-                row[key] = [replace(c, id=redact_text(c.id), name=redact_text(c.name), args=_clean(c.args)) for c in value]
+                row[key] = [replace(c, id=redact_text(c.id), name=redact_text(c.name), args=_clean(scope.data(c.args))) for c in value]
+            elif key == "text" and isinstance(value, str) and item.get("role") == "user":
+                row[key] = _clean(scope.message(value, consent.current_role()))
+            elif key == "output" and isinstance(value, str) and item.get("role") == "tool":
+                row[key] = _clean(scope.tool_output(str(item.get("name", "")), value))
+            elif key == "text" and isinstance(value, str) and item.get("role") == "assistant":
+                row[key] = _clean(scope.data(value))
             else:
                 row[key] = _clean(value)
         out.append(row)
@@ -103,8 +106,21 @@ def call_llm(llm: LLM, role: str, system: str, transcript: list[dict], tools: li
     """원문 없는 시도 기록. 로깅 저장·접근·보관 설정은 운영자가 별도로 정한다."""
     started, status = time.monotonic(), "error"
     try:
-        prepared = prepare_request(system, transcript, tools)
-        step = llm.step(*prepared)
+        with consent.role(role):
+            prepared = prepare_request(system, transcript, tools)
+            with ops.call(role, llm.model, prepared):
+                step = llm.step(*prepared)
+                ops.observe_usage(step.usage)
+            scope = consent.current()
+            scope.check(required=True)
+            try:
+                decoded = json.loads(step.text)
+            except (ValueError, TypeError):
+                text = scope.restore(step.text)
+            else:
+                restored = scope.restore(decoded)
+                text = json.dumps(restored, ensure_ascii=False) if restored != decoded else step.text
+            step = replace(step, text=text, calls=[replace(c, args=scope.restore(c.args)) for c in step.calls])
         status = "completed"
         return step
     except RequestBlocked:
@@ -114,5 +130,7 @@ def call_llm(llm: LLM, role: str, system: str, transcript: list[dict], tools: li
         # 모델의 답·오류 본문·도구 인자·입력 지문은 남기지 않는다.
         LOGGER.info("coach_llm_attempt %s", json.dumps({
             "policy": POLICY_VERSION, "role": role, "status": status,
+            "purpose": consent.current().purpose if consent.current() else None,
+            "consent_revision": consent.current().revision if consent.current() else None,
             "elapsed_ms": round((time.monotonic() - started) * 1000),
         }, ensure_ascii=False))

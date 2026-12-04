@@ -62,9 +62,11 @@ def simulate(pid: str, make_brain: Callable[[W.World], Brain] = Oracle, engine: 
     p = persona or W.load(pid)
     world = W.build(p)
     brain, user = make_brain(world), User(world)
-    sv = CoachService(store or Store(), p["user_id"], engine or RuleEngine(), brain)
+    sv = CoachService(store or Store(), p["user_id"], engine or RuleEngine(), brain, synthetic=True)
     at = dt.datetime.combine(p["d0"], dt.time(0, 1))
     sv.connect(["거래", "가맹점", "적요"], world.accounts, world.history, at.isoformat())
+    # 가상 사용자 평가에서는 모든 조건에 같은 전송 범위를 명시한다. 실제 앱의 기본값은 꺼짐이다.
+    sv.set_ai_consent(True, ["거래", "가맹점"], at.isoformat())
     while (qs := sv.questions(at.isoformat())):
         for q in qs:
             at += dt.timedelta(minutes=1)

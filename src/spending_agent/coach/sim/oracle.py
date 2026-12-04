@@ -50,7 +50,7 @@ class Oracle(EmptyBrain):
         g = self.p["onboarding"]["goal_intent"]
         last = g.get("max_deadline", g["deadline"])
         return Draft(adopt=self._adopt(board), goal_proposal={"name": g["name"], "amount": g["amount"], "deadline": last.isoformat()},
-                     message="온보딩 확인용")
+                     message="내역을 확인했어요.")
 
     def review(self, board: Board, problems: list[str]) -> Draft:
         v, today = board.view, dt.date.fromisoformat(board.view.today)
@@ -65,7 +65,7 @@ class Oracle(EmptyBrain):
         confirm = [i["issue_id"] for i in live if i["certainty"] == "잠정" and i["issue_id"] not in closing and self._sure(i, v)]
         sure = [i for i in live if (i["certainty"] == "확정" or i["issue_id"] in confirm) and i["issue_id"] not in closing]
         found = self._intents(board, {i["issue_id"] for i in live if i["issue_id"] not in closing})
-        return Draft(adopt=self._adopt(board), confirm=confirm, close=close, verdicts=found, proposals=self._proposals(sure, found), message="확인용")
+        return Draft(adopt=self._adopt(board), confirm=confirm, close=close, verdicts=found, proposals=self._proposals(sure, found), message="이번 점검이에요.")
 
     def _intents(self, board: Board, live: set[str]) -> list[dict]:
         """용도의 쟁점 안에서 되풀이되는, 짚어야 할 의도 (정답의 이유 반복)를 인정하지 않는다."""

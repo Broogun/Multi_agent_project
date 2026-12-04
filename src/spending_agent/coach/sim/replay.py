@@ -27,7 +27,7 @@ class AdoptAll(EmptyBrain):
     name = "adopt-all"
 
     def _draft(self, board: Board) -> Draft:
-        return Draft(adopt=[{"candidate_id": c["candidate_id"], "certainty": "잠정"} for c in board.candidates], message="확인용")
+        return Draft(adopt=[{"candidate_id": c["candidate_id"], "certainty": "잠정"} for c in board.candidates], message="확인했어요")
 
     def onboarding(self, board: Board, problems: list[str]) -> Draft:
         return self._draft(board)

@@ -15,6 +15,7 @@ import time
 from typing import Any
 
 from ..baseline.llm import Step, ToolCall
+from . import consent, ops
 from .provider import stopped
 from .security import prepare_request
 
@@ -32,7 +33,7 @@ class AnthropicMessages:
             import anthropic  # 선택 설치
 
             from .. import config  # noqa: F401  (.env 로딩)
-            client, errors = anthropic.Anthropic(max_retries=4), (anthropic.APIError,)       # 잠깐의 오류(429·5xx·연결)는 SDK 가 다시 해 본다
+            client, errors = anthropic.Anthropic(max_retries=0), (anthropic.APIError,)       # 재시도는 호출 기록 밖에서 숨기지 않는다
         self.errors = errors
         self.name, self.effort, self.max_tokens, self.client = model, effort, max_tokens, client
         self.model = f"{model}@{effort}"             # 기록과 리포트에 남는 이름. 세기가 바뀌면 다른 모델로 본다
@@ -65,7 +66,7 @@ class AnthropicMessages:
         system, transcript, tools = prepare_request(system, transcript, tools)
         closed = next((t["closed"] for t in reversed(transcript) if t.get("closed")), [])
         specs = [{"name": t["name"], "description": t["description"], "input_schema": t["parameters"]} for t in tools or closed]
-        req: dict = {"model": self.name, "max_tokens": self.max_tokens, "output_config": {"effort": self.effort}, "system": system,
+        req: dict = {"model": self.name, "max_tokens": min(self.max_tokens, ops.output_limit(self.max_tokens)), "output_config": {"effort": self.effort}, "system": system,
                      "messages": self.to_messages(transcript)}
         if specs:
             req |= {"tools": specs, "cache_control": CACHE, "system": [{"type": "text", "text": system, "cache_control": CACHE}]}
@@ -75,13 +76,19 @@ class AnthropicMessages:
 
     def step(self, system: str, transcript: list[dict], tools: list[dict]) -> Step:
         t0 = time.time()
+        request = self.request(system, transcript, tools)
+        client = ops.provider_client(self.client)
+        ops.provider_started()
         try:
-            r = self.client.messages.create(**self.request(system, transcript, tools))
+            r = client.messages.create(**request)
         except self.errors as e:
             raise stopped(e) from None
         u = r.usage
         read, write = getattr(u, "cache_read_input_tokens", 0) or 0, getattr(u, "cache_creation_input_tokens", 0) or 0
         usage = {"input_tokens": u.input_tokens + read + write, "output_tokens": u.output_tokens, "cache_read": read, "cache_write": write}
+        ops.observe_usage(usage)
+        consent.require()
+        ops.guard_commit()
         if r.stop_reason in ("refusal", "max_tokens"):
             return Step(usage={**usage, "stop": r.stop_reason}, seconds=time.time() - t0, native=[])
         blocks = [b.to_dict() for b in r.content]

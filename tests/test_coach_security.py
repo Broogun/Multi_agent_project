@@ -7,6 +7,7 @@ import logging
 from types import SimpleNamespace
 
 import pytest
+from consent_helpers import allowed_ai
 from test_coach_brains import ADOPT, Fixed, board_of, live_week, start
 from test_coach_claude import Client, reply, text
 
@@ -164,3 +165,9 @@ def test_free_answers_and_contexts_are_not_financial_evidence():
 def test_money_notation_is_normalized_to_calculated_won(message):
     assert gates.bad_numbers(message, '{"amounts": [120000, 60000, 9]}') == []
     assert gates.bad_numbers(message, '{"amounts": [20000]}')
+
+
+@pytest.fixture(autouse=True)
+def unit_egress_permission():
+    with allowed_ai():
+        yield

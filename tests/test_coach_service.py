@@ -299,7 +299,7 @@ def test_the_past_of_a_sent_report_cannot_change(call):
 
 def test_context_from_this_weeks_comments_is_used_from_next_week():
     def ctx(board):
-        return Draft(message="m", contexts=[{"text": "시험기간", "start": "2026-12-01", "end": "2026-12-18",
+        return Draft(message="확인했어요", contexts=[{"text": "시험기간", "start": "2026-12-01", "end": "2026-12-18",
                                              "ref": board.view.comments[0]["comment_id"]}])
 
     class Engine(NullEngine):
@@ -322,7 +322,7 @@ def test_context_from_this_weeks_comments_is_used_from_next_week():
 
 
 def test_weekly_question_answer_reaches_the_next_week():
-    b = Brain(reviews=[Draft(message="m", questions=[{"target": "택시", "text": "왜 타셨나요?", "options": ["비", "늦음"]}])])
+    b = Brain(reviews=[Draft(message="확인했어요", questions=[{"target": "택시", "text": "왜 타셨나요?", "options": ["비", "늦음"]}])])
     sv = live(b)
     q = sv.weekly(SUN)["questions"][0]
     sv.answer(q["question_id"], "2026-12-06T21:05:00", choices=["비"])
@@ -356,14 +356,14 @@ def test_known_reasons_are_passed_on():
 
 # ---------------------------------------------------------------- 장부
 def test_issue_keeps_its_id_through_add_keep_close():
-    b = Brain(onboarding=Draft(message="m", adopt=[adopt()]), reviews=[
-        Draft(message="m"), Draft(message="m", close=[{"issue_id": "I1", "reason": "유저가 유지하기로 함"}]),
-        Draft(message="m")])
+    b = Brain(onboarding=Draft(message="확인했어요", adopt=[adopt()]), reviews=[
+        Draft(message="확인했어요"), Draft(message="확인했어요", close=[{"issue_id": "I1", "reason": "유저가 유지하기로 함"}]),
+        Draft(message="확인했어요")])
     sv = live(b)
     reps = [sv.weekly(SUN), sv.weekly(SUN2), sv.weekly(SUN3)]
     track = [(e["issue_id"], e["status"]) for e in sv.store.view("2026-12-31").ledger]
     assert track == [("I1", "추가"), ("I1", "유지"), ("I1", "종료")]
-    assert reps[1]["issues"][0]["close_reason"] == "유저가 유지하기로 함" and not reps[2]["issues"]
+    assert "실제 해결 확인과는 별도" in reps[1]["issues"][0]["close_reason"] and not reps[2]["issues"]
 
 
 def test_resolved_issue_can_come_back_under_the_same_id():
@@ -376,7 +376,7 @@ def test_resolved_issue_can_come_back_under_the_same_id():
             return [{"issue_id": "I1", "feedback_at": view.cutoff, "status": s, "direction": "나빠짐" if s == "유지" else None,
                      "value": 3, "base": 2, "close_reason": None}]
 
-    sv = live(Brain(onboarding=Draft(message="m", adopt=[adopt()])), Engine())
+    sv = live(Brain(onboarding=Draft(message="확인했어요", adopt=[adopt()])), Engine())
     sv.weekly(SUN)
     assert not sv.store.view("2026-12-07").open_issues()
     sv.weekly(SUN2)
@@ -391,7 +391,7 @@ def test_engine_cannot_break_the_ledger(entries):
             return [{"issue_id": i, "feedback_at": view.cutoff, "status": s, "direction": None, "value": None, "base": None,
                      "close_reason": None} for i, s in entries]
 
-    sv = live(Brain(onboarding=Draft(message="m", adopt=[adopt()])), Engine())
+    sv = live(Brain(onboarding=Draft(message="확인했어요", adopt=[adopt()])), Engine())
     with pytest.raises(ValueError, match="장부"):
         sv.weekly(SUN)
     assert len(sv.store.reports()) == 1                                    # 온보딩 리포트만
@@ -402,7 +402,7 @@ def test_numbers_of_a_new_issue_come_from_the_engine():
         def candidates(self, view, patterns):
             return [{"candidate_id": "K1", "type": "습관 지출", "target": "택시", "evidence": ["H2"], "value": 47200, "base": 20000}]
 
-    b = Brain(onboarding=Draft(message="m", adopt=[{"candidate_id": "K1", "certainty": "잠정", "value": 999},
+    b = Brain(onboarding=Draft(message="확인했어요", adopt=[{"candidate_id": "K1", "certainty": "잠정", "value": 999},
                                                    {**adopt(), "value": 999, "base": 1}]))
     issues = live(b, Engine()).store.reports()[0]["issues"]
     assert [(i["target"], i["value"], i["base"]) for i in issues] == [("택시", 47200, 20000), ("배달", None, None)]
@@ -426,11 +426,11 @@ def test_crash_in_the_middle_saves_nothing():
 
 # ---------------------------------------------------------------- 게이트
 def test_gate_returns_once_then_falls_back_to_safe_message():
-    bad = Draft(message="m", proposals=[{"issue_id": "I1", "target": "배달", "action": "줄이기", "strength": {"per_week": 1}, "text": "줄여요"}])
-    b = Brain(onboarding=Draft(message="m", adopt=[adopt()]), reviews=[bad, bad])
+    bad = Draft(message="확인했어요", proposals=[{"issue_id": "I1", "target": "배달", "action": "줄이기", "strength": {"per_week": 1}, "text": "줄여요"}])
+    b = Brain(onboarding=Draft(message="확인했어요", adopt=[adopt()]), reviews=[bad, bad])
     r = live(b).weekly(SUN)
     assert b.problems[-1] == ["잠정 쟁점에는 제안하지 않는다 I1"]            # 되돌린 이유를 알려 준다
-    assert r["message"] == "m" and not r["proposals"] and r["meta"]["trimmed"] == ["배달 줄이기"] and len(r["meta"]["gate"]) == 2
+    assert r["message"] == "확인했어요" and not r["proposals"] and r["meta"]["trimmed"] == ["배달 줄이기"] and len(r["meta"]["gate"]) == 2
     assert [i["status"] for i in r["issues"]] == ["유지"]                   # 장부는 계산 코드의 상태로 남는다
 
 
@@ -442,7 +442,7 @@ def test_gate_lets_a_fixed_draft_through():
 
 def test_proposal_on_confirmed_issue_is_saved_and_reactable():
     p = {"issue_id": "I1", "target": "배달", "action": "줄이기", "strength": {"per_week": 1}, "text": "주 1회 줄여 볼까요?"}
-    b = Brain(onboarding=Draft(message="m", adopt=[{**adopt(), "type": "새 결제"}]), reviews=[Draft(message="m", confirm=["I1"], proposals=[p])])
+    b = Brain(onboarding=Draft(message="확인했어요", adopt=[{**adopt(), "type": "새 결제"}]), reviews=[Draft(message="확인했어요", confirm=["I1"], proposals=[p])])
     sv = live(b)
     saved = sv.weekly(SUN)["proposals"][0]
     sv.react(saved["proposal_id"], "수락", "2026-12-06T21:10:00")
@@ -455,7 +455,7 @@ def test_proposal_on_confirmed_issue_is_saved_and_reactable():
 
 def test_reaccepting_does_not_reset_the_start_date_and_a_broken_one_cannot_be_reaccepted(monkeypatch):
     p = {"issue_id": "I1", "target": "배달", "action": "줄이기", "strength": {"per_week": 1}, "text": "주 1회 줄여 볼까요?"}
-    b = Brain(onboarding=Draft(message="m", adopt=[{**adopt(), "type": "새 결제"}]), reviews=[Draft(message="m", confirm=["I1"], proposals=[p])])
+    b = Brain(onboarding=Draft(message="확인했어요", adopt=[{**adopt(), "type": "새 결제"}]), reviews=[Draft(message="확인했어요", confirm=["I1"], proposals=[p])])
     sv = live(b)
     pid = sv.weekly(SUN)["proposals"][0]["proposal_id"]
     first = sv.react(pid, "수락", "2026-12-06T21:10:00")
@@ -469,16 +469,16 @@ def test_reaccepting_does_not_reset_the_start_date_and_a_broken_one_cannot_be_re
 
 
 @pytest.mark.parametrize(("draft", "why"), [
-    (Draft(message="m", adopt=[adopt(certainty="확정")]), "모두 잠정"),
-    (Draft(message="m", adopt=[adopt(evidence=())]), "근거"),
-    (Draft(message="m", adopt=[adopt(evidence=("없는거래",))]), "근거"),
-    (Draft(message="m", adopt=[adopt(), adopt()]), "이미 있는"),
-    (Draft(message="m", adopt=[{"candidate_id": "K9", "certainty": "잠정"}]), "모르는 쟁점 후보"),
-    (Draft(message="m", confirm=["I9"]), "확정할 수 없는"),
-    (Draft(message="m", close=[{"issue_id": "I9", "reason": "끝"}]), "종료할 수 없는"),
-    (Draft(message="m", verdicts=[{"issue_id": "I9", "reason": "비", "verdict": "글쎄", "evidence": ["H1"]}]), "이유 판정"),
-    (Draft(message="m", contexts=[{"text": "시험", "start": "2026-12-01", "ref": "C9"}]), "코멘트에 근거"),
-    (Draft(message="m", questions=[{"target": "t", "text": "?"}] * 4), "질문은"),
+    (Draft(message="확인했어요", adopt=[adopt(certainty="확정")]), "모두 잠정"),
+    (Draft(message="확인했어요", adopt=[adopt(evidence=())]), "근거"),
+    (Draft(message="확인했어요", adopt=[adopt(evidence=("없는거래",))]), "근거"),
+    (Draft(message="확인했어요", adopt=[adopt(), adopt()]), "이미 있는"),
+    (Draft(message="확인했어요", adopt=[{"candidate_id": "K9", "certainty": "잠정"}]), "모르는 쟁점 후보"),
+    (Draft(message="확인했어요", confirm=["I9"]), "확정할 수 없는"),
+    (Draft(message="확인했어요", close=[{"issue_id": "I9", "reason": "끝"}]), "종료할 수 없는"),
+    (Draft(message="확인했어요", verdicts=[{"issue_id": "I9", "reason": "비", "verdict": "글쎄", "evidence": ["H1"]}]), "이유 판정"),
+    (Draft(message="확인했어요", contexts=[{"text": "시험", "start": "2026-12-01", "ref": "C9"}]), "코멘트에 근거"),
+    (Draft(message="확인했어요", questions=[{"target": "t", "text": "?"}] * 4), "질문은"),
     (Draft(message=" "), "메시지"),
 ])
 def test_gate_blocks(draft, why):
@@ -488,9 +488,9 @@ def test_gate_blocks(draft, why):
 
 def test_verdict_needs_what_the_user_said():
     def verdict(evidence):
-        return lambda board: Draft(message="m", verdicts=[{"issue_id": "I1", "reason": "비", "verdict": "인정", "evidence": evidence}])
+        return lambda board: Draft(message="확인했어요", verdicts=[{"issue_id": "I1", "reason": "비", "verdict": "인정", "evidence": evidence}])
 
-    sv = live(Brain(onboarding=Draft(message="m", adopt=[{**adopt(), "target": "식비"}]),
+    sv = live(Brain(onboarding=Draft(message="확인했어요", adopt=[{**adopt(), "target": "식비"}]),
                     reviews=[verdict(["H1"]), verdict(["H1"]), verdict(["C1", "T1"])]))
     sv.add_day([row("T1", "2026-12-02")], "2026-12-02T21:00:00")
     sv.comment("T1", "비와서", "2026-12-06T21:30:00")
@@ -525,11 +525,11 @@ def test_judge_may_close_what_the_engine_calls_solved():
             return [{"issue_id": "I1", "feedback_at": view.cutoff, "status": "해결", "direction": None, "value": 0, "base": 10,
                      "close_reason": None}]
 
-    b = Brain(onboarding=Draft(message="m", adopt=[adopt()]),
-              reviews=[Draft(message="m", close=[{"issue_id": "I1", "reason": "방학이라 줄었다"}])])
+    b = Brain(onboarding=Draft(message="확인했어요", adopt=[adopt()]),
+              reviews=[Draft(message="확인했어요", close=[{"issue_id": "I1", "reason": "방학이라 줄었다"}])])
     r = live(b, Engine()).weekly(SUN)
     assert not r["meta"].get("safe")
-    assert [(i["status"], i["close_reason"]) for i in r["issues"]] == [("종료", "방학이라 줄었다")]
+    assert len(r["issues"]) == 1 and r["issues"][0]["status"] == "종료" and "실제 해결 확인과는 별도" in r["issues"][0]["close_reason"]
 
 
 def test_goal_proposal_is_dropped_without_goal_questions_unless_hinted():
@@ -537,7 +537,7 @@ def test_goal_proposal_is_dropped_without_goal_questions_unless_hinted():
 
     class B(Brain):
         def onboarding(self, board, problems):
-            return D(message="m", goal_proposal={"name": "여행", "amount": 2_000_000, "deadline": "2027-06-30"})
+            return D(message="확인했어요", goal_proposal={"name": "여행", "amount": 2_000_000, "deadline": "2027-06-30"})
 
     def goal(**kw):
         sv = CoachService(Store(), "u1", NullEngine(), B(), **kw)
@@ -548,7 +548,7 @@ def test_goal_proposal_is_dropped_without_goal_questions_unless_hinted():
         return sv.onboarding(D0)["goal_proposal"]
 
     assert goal(ask_goal=False) is None                    # 묻지 않은 목표는 지어내지 않는다
-    assert goal(ask_goal=False, goal_hint=True)["name"] == "여행"
+    assert goal(ask_goal=False, goal_hint=True)["name"] == "저축 목표"    # 사용자 근거 없는 이름을 모델이 붙이지 않는다
 
 
 def test_a_comment_rewritten_before_the_check_is_read_once_with_the_last_text():

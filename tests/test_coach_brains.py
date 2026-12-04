@@ -8,8 +8,10 @@ import pathlib
 import re
 
 import pytest
+from consent_helpers import allowed_ai
 
 from spending_agent.baseline.llm import ScriptedLLM, Step, ToolCall
+from spending_agent.coach import money
 from spending_agent.coach.brains import Draft, EmptyBrain, gates, prompts, sight, toolbox
 from spending_agent.coach.brains.loop import MAX_BLOCKED, MAX_STEPS, Meter, Move, Tool, parse_json, talk, turn
 from spending_agent.coach.brains.multi import MultiBrain
@@ -29,6 +31,12 @@ SUN, SUN2, MONTH = dt.date(2026, 12, 6), dt.date(2026, 12, 13), dt.date(2026, 12
 GOAL = {"name": "여행", "amount": 1_000_000, "deadline": "2027-04-30", "current_saved": 0}
 SECRET = "비밀하소연"                         # 유저의 원문에만 들어 있는 말. 판단에게 보이면 안 된다
 PERSONAS = ("N1", "N2", "N3", "N4", "N5")
+
+
+@pytest.fixture(autouse=True)
+def unit_egress_permission():
+    with allowed_ai():
+        yield
 
 
 def row(tid, day, use="배달", name="한끼배달", amount=-20_000, time="19:00"):
@@ -68,7 +76,8 @@ KEEP = "바디핏이요."
 def start(brain, engine=None, keep=KEEP, reasons=UNKNOWN, text=""):
     """연결 → 답 → 온보딩 → 목표. 지키고 싶은 지출 = keep, 이유 질문에는 reasons 를 고른다 (또는 text 를 쓴다)."""
     sv = CoachService(Store(), "u", engine or RuleEngine(), brain)
-    sv.connect(["거래"], [], history(), D0)
+    sv.connect(["거래", "가맹점"], [], history(), D0)
+    sv.set_ai_consent(True, ["거래", "가맹점"], D0)
     while (qs := sv.questions(D0)):
         for q in qs:
             if q["kind"] == "fixed" and q["target"] == "지키고 싶은 지출":
@@ -92,7 +101,7 @@ def live_week(sv, upto=SUN, comment="귀찮아서", use="배달"):
         sv.comment(f"L{d}", comment, f"{d}T22:00:00")
 
 
-ADOPT = Draft(message="m", adopt=[{"candidate_id": "K1", "certainty": "잠정"}, {"candidate_id": "K2", "certainty": "잠정"}])
+ADOPT = Draft(message="확인했어요", adopt=[{"candidate_id": "K1", "certainty": "잠정"}, {"candidate_id": "K2", "certainty": "잠정"}])
 
 
 def board_of(sv, day=SUN):
@@ -135,7 +144,7 @@ def ok(d, b):
 
 # ================================================================ 게이트: 제안
 def test_good_proposal_passes(board):
-    assert ok(Draft(message="m", confirm=["I1"], proposals=[prop()]), board) == []
+    assert ok(Draft(message="확인했어요", confirm=["I1"], proposals=[prop()]), board) == []
 
 
 @pytest.mark.parametrize(("p", "why"), [
@@ -153,17 +162,17 @@ def test_good_proposal_passes(board):
     (prop(text=" "), "문장이 없다"),
 ])
 def test_bad_proposal_is_blocked(board, p, why):
-    assert any(why in x for x in ok(Draft(message="m", confirm=["I1"], proposals=[p]), board))
+    assert any(why in x for x in ok(Draft(message="확인했어요", confirm=["I1"], proposals=[p]), board))
 
 
 @pytest.mark.parametrize(("target", "action", "blocked"), [
     ("배달", "줄이기", False), ("배달 · 귀찮음", "줄이기", False), ("한끼배달", "줄이기", False), ("배달 · 낮 배달", "줄이기", True),
     ("낮 배달", "끊기", True), ("배달 · 낮 배달", "상한 정하기", True), ("배달 · 낮 배달", "바꾸기", True), ("배달 · 낮 배달", "경비 청구", True),
-    ("여행 적금", "저축 늘리기", False), ("여행 목표", "목표 조정", False)])
+    ("여행 적금", "저축 늘리기", True), ("여행", "저축 늘리기", False), ("여행 목표", "목표 조정", False)])
 def test_proposal_target_must_be_real(board, target, action, blocked):
     strength = {"줄이기": {"per_week": 1}, "상한 정하기": {"amount": 30000}, "바꾸기": {"to": "집밥"}, "저축 늘리기": {"amount": 30000},
                 "목표 조정": {"deadline": "2027-06-30"}}.get(action, {})
-    got = ok(Draft(message="m", confirm=["I1"], proposals=[prop(target=target, action=action, strength=strength)]), board)
+    got = ok(Draft(message="확인했어요", confirm=["I1"], proposals=[prop(target=target, action=action, strength=strength)]), board)
     assert any("실제로 있는" in x for x in got) == blocked and (blocked or got == [])
 
 
@@ -171,28 +180,28 @@ def test_proposal_target_must_be_real(board, target, action, blocked):
                                prop(action="바꾸기", strength={"to": "집밥"}), prop(action="해지", target="한끼배달", strength={}),
                                prop(action="목표 조정", strength={"deadline": "2027-06-30"})])
 def test_every_action_has_its_own_strength(board, p):
-    assert ok(Draft(message="m", confirm=["I1"], proposals=[p]), board) == []
+    assert ok(Draft(message="확인했어요", confirm=["I1"], proposals=[p]), board) == []
 
 
 def test_too_many_or_duplicate_proposals(board):
     many = [prop(strength={"per_week": n}, action=a) for n, a in ((1, "줄이기"), (1, "끊기"), (1, "바꾸기"), (1, "경비 청구"))]
     many[2]["strength"] = {"to": "집밥"}
-    assert any("3개까지" in x for x in ok(Draft(message="m", confirm=["I1"], proposals=many), board))
-    assert any("두 번" in x for x in ok(Draft(message="m", confirm=["I1"], proposals=[prop(), prop(text="또")]), board))
+    assert any("3개까지" in x for x in ok(Draft(message="확인했어요", confirm=["I1"], proposals=many), board))
+    assert any("두 번" in x for x in ok(Draft(message="확인했어요", confirm=["I1"], proposals=[prop(), prop(text="또")]), board))
 
 
 @pytest.mark.parametrize(("keep", "blocked"), [("배달은 줄이기 싫어요", True), ("한끼배달이요", True), ("커피요", False)])
 def test_protected_spending_is_not_cut(keep, blocked):
     sv = start(Fixed(onboarding=ADOPT, labels={"귀찮아서": "귀찮음"}), keep=keep)
     live_week(sv)
-    bad = ok(Draft(message="m", confirm=["I1"], proposals=[prop()]), board_of(sv))
+    bad = ok(Draft(message="확인했어요", confirm=["I1"], proposals=[prop()]), board_of(sv))
     assert any("지키고 싶은" in x for x in bad) == blocked
     # 줄이는 제안이 아니면 막지 않는다
-    assert ok(Draft(message="m", confirm=["I1"], proposals=[prop(action="저축 늘리기", strength={"amount": 10000})]), board_of(sv)) == []
+    assert ok(Draft(message="확인했어요", confirm=["I1"], proposals=[prop(action="저축 늘리기", strength={"amount": 10000})]), board_of(sv)) == []
 
 
 def after_reaction(decision, day=SUN2):
-    sv = start(Fixed(Draft(message="m", confirm=["I1"], proposals=[prop()]), onboarding=ADOPT, labels={"귀찮아서": "귀찮음"}))
+    sv = start(Fixed(Draft(message="확인했어요", confirm=["I1"], proposals=[prop()]), onboarding=ADOPT, labels={"귀찮아서": "귀찮음"}))
     live_week(sv)
     s = sv.weekly(SUN)["proposals"][0]
     if decision:
@@ -233,7 +242,7 @@ def test_resting_proposal_is_blocked_by_the_gate():
     sv = after_reaction("거절")
     live_week(sv, SUN2)
     b = board_of(sv, SUN2)
-    assert any("거절한 제안" in x for x in ok(Draft(message="m", proposals=[prop()]), b))
+    assert any("거절한 제안" in x for x in ok(Draft(message="확인했어요", proposals=[prop()]), b))
     assert any("배달 줄이기" in x for x in sight.resting(b))
 
 
@@ -254,8 +263,8 @@ def test_coach_is_told_what_it_may_point_at():
     assert case(sight.for_coach(b, {}))["targets"] == case(sight.for_single(b))["targets"] == ["배달", "배달 · 귀찮음"]
     assert "targets" not in case(sight.for_judge(b))
     for t in case(sight.for_coach(b, {}))["targets"]:
-        assert ok(Draft(message="m", confirm=["I1"], proposals=[prop(target=t)]), b) == []
-    why = ok(Draft(message="m", confirm=["I1"], proposals=[prop(target="배달 · 야근")]), b)
+        assert ok(Draft(message="확인했어요", confirm=["I1"], proposals=[prop(target=t)]), b) == []
+    why = ok(Draft(message="확인했어요", confirm=["I1"], proposals=[prop(target="배달 · 야근")]), b)
     assert why == ["제안 대상은 쟁점의 대상이거나 실제로 있는 용도·가맹점·이유여야 한다: 배달 · 야근 (고를 수 있는 것: 배달, 배달 · 귀찮음)"]
     assert gates.targets_of({"target": "배달 · 귀찮음"}, b.view) == ["배달 · 귀찮음"]
     assert "targets 에 있는 것" in prompts.PROPOSE
@@ -269,16 +278,17 @@ def test_subscription_targets_are_the_payments():
 
 # ================================================================ 게이트: 숫자와 글
 @pytest.mark.parametrize(("text", "blocked"), [
-    ("배달은 20,000원이에요", False),                 # 집계에 있는 값
+    ("배달은 20,000원이에요", True),                  # 값이 같아도 대상·기간은 ID에 묶어서 인용
     ("배달은 23,450원이에요", True),                  # 없는 값
-    ("60,000원을 썼어요", False),                     # 최근 4주 합
-    ("3번 시켰어요", False),                          # 한 자리는 세지 않는다
-    ("6.0만 원쯤이에요", False),                      # 두 자리가 아니다
-    ("12월 6일이에요", False),
+    ("60,000원을 썼어요", True),
+    ("3번 시켰어요", True),
+    ("6.0만 원쯤이에요", True),
+    ("12월 6일이에요", True),
+    ("지난 내역을 확인했어요", False),
 ])
 def test_numbers_must_come_from_the_board(board, text, blocked):
     bad = ok(Draft(message=text), board)
-    assert any("없는 숫자" in x for x in bad) == blocked, bad
+    assert bool(bad) == blocked, bad
 
 
 def test_transaction_ids_do_not_allow_numbers(board):
@@ -288,25 +298,27 @@ def test_transaction_ids_do_not_allow_numbers(board):
     assert any("7777, 8888" in x for x in ok(Draft(message="7777원 8888원"), b))
 
 
-def test_numbers_from_tools_strengths_and_the_user_are_allowed(board):
-    assert ok(Draft(message="81,234원 줄어요", seen=[{"effect": {"monthly": 81234}}]), board) == []
-    p = prop(action="상한 정하기", strength={"amount": 45000}, text="한 달 45,000원까지만 써 볼까요?")
-    assert ok(Draft(message="45,000원 상한은 어때요?", confirm=["I1"], proposals=[p]), board) == []
-    assert ok(Draft(message="1,000,000원을 모으고 싶다고 하셨어요"), board) == []
-    assert any("77,000" in x or "77000" in x for x in ok(Draft(message="m", confirm=["I1"], proposals=[prop(text="77,000원 아껴요")]), board))
+def test_money_requires_a_bound_reference_even_when_the_value_is_known(board):
+    assert ok(Draft(message="81,234원 줄어요", seen=[{"effect": {"monthly": 81234}}]), board)
+    p = prop(action="상한 정하기", strength={"amount": 45000}, text="상한을 정해 볼까요?")
+    assert ok(Draft(message="45,000원 상한은 어때요?", confirm=["I1"], proposals=[p]), board)
+    assert ok(Draft(message="1,000,000원을 모으고 싶다고 하셨어요"), board)
+    ref = next(f.token for f in money.catalog(board).values() if f.metric == "goal_amount")
+    assert ok(Draft(message=ref, confirm=["I1"], proposals=[p]), board) == []
+    assert any("77,000" in x or "77000" in x for x in ok(Draft(message="확인했어요", confirm=["I1"], proposals=[prop(text="77,000원 아껴요")]), board))
     q = {"target": "배달", "text": "배달은 왜", "options": ["99,999원이라서"]}
-    assert any("99999" in x for x in ok(Draft(message="m", questions=[q]), board))
+    assert any("99999" in x for x in ok(Draft(message="확인했어요", questions=[q]), board))
 
 
 @pytest.mark.parametrize(("d", "why"), [
     (Draft(message="핑계는 그만"), "비난"),
-    (Draft(message="m", questions=[{"target": "배달", "text": "변명인가요?"}]), "비난"),
+    (Draft(message="확인했어요", questions=[{"target": "배달", "text": "변명인가요?"}]), "비난"),
     (Draft(message="外食が多い"), "한국어"),
     (Draft(message="カフェ"), "한국어"),
     (Draft(message="가" * 901), "900자"),
-    (Draft(message="m", questions=[{"target": "배달", "text": "왜?", "options": list("가나다라마바사")}]), "보기는"),
-    (Draft(message="m", questions=[{"text": "왜?"}]), "대상과 문장"),
-    (Draft(message="m", addressed=["S9"]), "수락한 제안이 아니다"),
+    (Draft(message="확인했어요", questions=[{"target": "배달", "text": "왜?", "options": list("가나다라마바사")}]), "보기는"),
+    (Draft(message="확인했어요", questions=[{"text": "왜?"}]), "대상과 문장"),
+    (Draft(message="확인했어요", addressed=["S9"]), "수락한 제안이 아니다"),
 ])
 def test_bad_text_is_blocked(board, d, why):
     assert any(why in x for x in ok(d, board))
@@ -317,59 +329,59 @@ def test_onboarding_does_not_talk_about_trends_and_checks_the_goal(board):
     assert any("추세" in x for x in ok(Draft(message="배달이 늘고 있어요"), b))
     assert not any("추세" in x for x in ok(Draft(message="배달이 늘고 있어요"), board))
     good = {"name": "여행", "amount": 1_000_000, "deadline": "2027-04-30"}
-    assert ok(Draft(message="m", goal_proposal=good), b) == []
+    assert ok(Draft(message="확인했어요", goal_proposal=good), b) == []
     for change in ({"amount": 0}, {"amount": "백만"}, {"amount": True}, {"name": ""}, {"deadline": "2026-12-01"}, {"deadline": None}):
-        assert any("목표안" in x for x in ok(Draft(message="m", goal_proposal={**good, **change}), b)), change
-    assert any("모두 잠정" in x for x in ok(Draft(message="m", adopt=[{"type": "t", "target": "x", "certainty": "확정", "evidence": ["H0"]}]), b))
+        assert any("목표안" in x for x in ok(Draft(message="확인했어요", goal_proposal={**good, **change}), b)), change
+    assert any("모두 잠정" in x for x in ok(Draft(message="확인했어요", adopt=[{"type": "t", "target": "x", "certainty": "확정", "evidence": ["H0"]}]), b))
 
 
 # ================================================================ 게이트: 쟁점과 형식
 def test_confirm_needs_comments_or_an_answer(board):
-    assert ok(Draft(message="m", confirm=["I1"]), board) == []                 # 배달: 이유를 단 코멘트 3건
-    assert any("확정할 근거" in x for x in ok(Draft(message="m", confirm=["I2"]), board))      # 택시: 없음
+    assert ok(Draft(message="확인했어요", confirm=["I1"]), board) == []                 # 배달: 이유를 단 코멘트 3건
+    assert any("확정할 근거" in x for x in ok(Draft(message="확인했어요", confirm=["I2"]), board))      # 택시: 없음
     two = {k: v for n, (k, v) in enumerate(board.view.labels.items()) if n < 2}
     few = dataclasses.replace(board, view=dataclasses.replace(board.view, labels=two))
-    assert any("확정할 근거" in x for x in ok(Draft(message="m", confirm=["I1"]), few))
+    assert any("확정할 근거" in x for x in ok(Draft(message="확인했어요", confirm=["I1"]), few))
     adopt = {"type": "습관 지출", "target": "편의점", "certainty": "확정", "evidence": ["H0"]}
-    assert any("확정할 근거" in x for x in ok(Draft(message="m", adopt=[adopt]), board))
-    assert ok(Draft(message="m", adopt=[{**adopt, "certainty": "잠정"}]), board) == []
-    assert ok(Draft(message="m", adopt=[{**adopt, "type": "새 결제"}]), board) == []             # 거래로 확정할 수 있는 유형
+    assert any("확정할 근거" in x for x in ok(Draft(message="확인했어요", adopt=[adopt]), board))
+    assert ok(Draft(message="확인했어요", adopt=[{**adopt, "certainty": "잠정"}]), board) == []
+    assert ok(Draft(message="확인했어요", adopt=[{**adopt, "type": "새 결제"}]), board) == []             # 거래로 확정할 수 있는 유형
 
 
 def test_answer_to_a_reason_question_confirms_but_unknown_does_not():
     said = start(Fixed(onboarding=ADOPT), text="귀찮아서요")
-    assert ok(Draft(message="m", confirm=["I1", "I2"]), board_of(said)) == []
+    assert ok(Draft(message="확인했어요", confirm=["I1", "I2"]), board_of(said)) == []
     dunno = start(Fixed(onboarding=ADOPT))
-    assert len(ok(Draft(message="m", confirm=["I1", "I2"]), board_of(dunno))) == 2
+    assert len(ok(Draft(message="확인했어요", confirm=["I1", "I2"]), board_of(dunno))) == 2
 
 
 def test_verdicts_contexts_and_relabels(board):
     v = {"issue_id": "I1", "reason": "귀찮음", "verdict": "인정 안 함", "evidence": ["C1"]}
-    assert ok(Draft(message="m", verdicts=[v]), board) == []
-    assert any("두 번" in x for x in ok(Draft(message="m", verdicts=[v, {**v, "verdict": "인정"}]), board))
-    assert any("판정은" in x for x in ok(Draft(message="m", verdicts=[{**v, "reason": " "}]), board))
-    assert any("판정은" in x for x in ok(Draft(message="m", verdicts=[{**v, "reason": "가" * (gates.LABEL_MAX + 1)}]), board))
-    assert any("의도 이름" in x for x in ok(Draft(message="m", verdicts=[{**v, "reason": "피곤"}]), board))      # 그 쟁점의 의도만 판정한다
+    assert ok(Draft(message="확인했어요", verdicts=[v]), board) == []
+    assert any("두 번" in x for x in ok(Draft(message="확인했어요", verdicts=[v, {**v, "verdict": "인정"}]), board))
+    assert any("판정은" in x for x in ok(Draft(message="확인했어요", verdicts=[{**v, "reason": " "}]), board))
+    assert any("판정은" in x for x in ok(Draft(message="확인했어요", verdicts=[{**v, "reason": "가" * (gates.LABEL_MAX + 1)}]), board))
+    assert any("의도 이름" in x for x in ok(Draft(message="확인했어요", verdicts=[{**v, "reason": "피곤"}]), board))      # 그 쟁점의 의도만 판정한다
     silent = dataclasses.replace(board, view=dataclasses.replace(board.view, labels={}))
     said = {**v, "reason": "가" * gates.LABEL_MAX, "evidence": ["Q4"]}
-    assert ok(Draft(message="m", verdicts=[said]), silent) == []                                                 # 코멘트의 의도가 아직 없으면 답의 말
-    assert any("코멘트나 답" in x for x in ok(Draft(message="m", verdicts=[{**v, "evidence": ["H0"]}]), board))
+    assert ok(Draft(message="확인했어요", verdicts=[said]), silent) == []                                                 # 코멘트의 의도가 아직 없으면 답의 말
+    assert any("코멘트나 답" in x for x in ok(Draft(message="확인했어요", verdicts=[{**v, "evidence": ["H0"]}]), board))
     taxi = {**v, "issue_id": "I2"}                                          # 배달의 코멘트를 택시 쟁점의 근거로
-    assert any("그 쟁점의 지출" in x for x in ok(Draft(message="m", verdicts=[taxi]), board))
-    assert ok(Draft(message="m", verdicts=[{**taxi, "evidence": ["Q4"]}]), board) == []           # 답만 들었으면 따지지 않는다
+    assert any("그 쟁점의 지출" in x for x in ok(Draft(message="확인했어요", verdicts=[taxi]), board))
+    assert ok(Draft(message="확인했어요", verdicts=[{**taxi, "evidence": ["Q4"]}]), board) == []           # 답만 들었으면 따지지 않는다
     c = {"text": "시험기간", "start": "2026-12-01", "end": "2026-12-18", "ref": "C1"}
-    assert ok(Draft(message="m", contexts=[c, {**c, "ref": "Q1", "end": None}]), board) == []
+    assert ok(Draft(message="확인했어요", contexts=[c, {**c, "ref": "Q1", "end": None}]), board) == []
     for change in ({"ref": "C99"}, {"text": ""}, {"text": "가" * 61}, {"start": "어제"}, {"start": None}, {"end": "곧"}, {"text": "試験"}):
-        assert any("맥락" in x for x in ok(Draft(message="m", contexts=[{**c, **change}]), board)), change
+        assert any("맥락" in x for x in ok(Draft(message="확인했어요", contexts=[{**c, **change}]), board)), change
 
 
 @pytest.mark.parametrize("d", [
-    Draft(message="m", adopt="K1"), Draft(message="m", proposals=["줄이기"]), Draft(message="m", confirm=[{"issue_id": "I1"}]),
-    Draft(message=None), Draft(message="m", verdicts=[{"issue_id": "I1", "reason": "r", "verdict": "인정", "evidence": "C1"}]),
-    Draft(message="m", verdicts=[{"issue_id": "I1", "reason": "r", "verdict": "인정", "evidence": [{"id": "C1"}]}]),
-    Draft(message="m", proposals=[prop(strength=["주 1회"])]), Draft(message="m", questions=[{"target": "t", "text": "?", "options": "네"}]),
-    Draft(message="m", goal_proposal="여행"), Draft(message="m", close=[{"issue_id": ["I1"], "reason": "끝"}]),
-    Draft(message="m", relabels=["C1"]), Draft(message="m", adopt=[{"candidate_id": {}, "certainty": "잠정", "evidence": [[]]}]),
+    Draft(message="확인했어요", adopt="K1"), Draft(message="확인했어요", proposals=["줄이기"]), Draft(message="확인했어요", confirm=[{"issue_id": "I1"}]),
+    Draft(message=None), Draft(message="확인했어요", verdicts=[{"issue_id": "I1", "reason": "r", "verdict": "인정", "evidence": "C1"}]),
+    Draft(message="확인했어요", verdicts=[{"issue_id": "I1", "reason": "r", "verdict": "인정", "evidence": [{"id": "C1"}]}]),
+    Draft(message="확인했어요", proposals=[prop(strength=["주 1회"])]), Draft(message="확인했어요", questions=[{"target": "t", "text": "?", "options": "네"}]),
+    Draft(message="확인했어요", goal_proposal="여행"), Draft(message="확인했어요", close=[{"issue_id": ["I1"], "reason": "끝"}]),
+    Draft(message="확인했어요", relabels=["C1"]), Draft(message="확인했어요", adopt=[{"candidate_id": {}, "certainty": "잠정", "evidence": [[]]}]),
 ])
 def test_malformed_output_is_a_problem_not_a_crash(board, d):
     assert ok(d, board)
@@ -382,9 +394,9 @@ def test_issue_revived_by_the_engine_can_be_discussed(board):
                             issues=tuple({**i, "certainty": "확정"} for i in board.view.issues))
     b = dataclasses.replace(board, view=v, ledger=[{"issue_id": "I1", "feedback_at": v.cutoff, "status": "유지", "direction": "나빠짐",
                                                     "value": 5, "base": 1, "close_reason": None}])
-    assert ok(Draft(message="m", proposals=[prop()]), b) == []
-    assert ok(Draft(message="m", close=[{"issue_id": "I1", "reason": "끝남"}]), b) == []
-    assert ok(Draft(message="m", proposals=[prop()]), dataclasses.replace(b, ledger=[]))
+    assert ok(Draft(message="확인했어요", proposals=[prop()]), b) == []
+    assert ok(Draft(message="확인했어요", close=[{"issue_id": "I1", "reason": "끝남"}]), b) == []
+    assert ok(Draft(message="확인했어요", proposals=[prop()]), dataclasses.replace(b, ledger=[]))
     assert [i["issue_id"] for i in sight.issues(b)] == ["I1", "I2"]
 
 
@@ -407,8 +419,8 @@ def test_questions_are_cleaned_by_code():
         {"target": "택시", "text": "택시를 10번 타셨네요. 왜요?", "options": ["비", "비", "핑계", "늦잠", 3, "  "]},
         {"target": "배달", "text": "배달이 늘고 있네요?"}, {"target": "카페", "text": "카페 7777번"}, {"target": "없는 것", "text": "?"}])
     assert [q["target"] for q in got] == ["택시", "배달", "카페", "옷"]
-    assert got[0]["text"] == "택시를 10번 타셨네요. 왜요?" and got[0]["options"] == ["비", "늦잠", "3"]
-    assert got[1]["text"] == "배달에 쓴 돈은 주로 어떤 때인가요?" and got[2]["text"].startswith("카페에") and got[3]["text"].startswith("옷에")
+    assert "택시" in got[0]["text"] and "10" not in got[0]["text"] and got[0]["options"] == ["비", "늦잠"]
+    assert all(q["target"] in q["text"] and "7777" not in q["text"] and "늘고" not in q["text"] for q in got)
     assert all(q["multi"] for q in got) and gates.clean_questions(items, None)[0]["options"] == []
 
 
@@ -416,7 +428,7 @@ def test_statements_without_grounds_are_dropped(board):
     month = board.view.facts["habits"][0]["monthly"]
     got = gates.clean_statements([{"target": "배달", "text": f"배달에 한 달 {month:,}원 써요."}, {"target": "배달", "text": "배달에 한 달 1원짜리 99,999원 써요."},
                                   {"target": "배달", "text": "배달이 점점 늘어요."}, {"text": ""}, "x", {"text": "주말에 많아요."}], board.view)
-    assert [g["text"] for g in got] == [f"배달에 한 달 {month:,}원 써요.", "주말에 많아요."] and got[1]["target"] == "확인"
+    assert len(got) == 1 and "사유를 확인하며" in got[0]["text"] and "주말에 많" not in got[0]["text"] and got[0]["target"] == "확인"
 
 
 # ================================================================ 흐름에 붙은 것
@@ -435,7 +447,7 @@ def test_spare_question_is_asked_once_and_only_when_something_is_unknown():
 
 
 def test_proposal_gets_its_effect_from_the_engine():
-    sv = start(Fixed(Draft(message="m", confirm=["I1"], proposals=[prop()]), onboarding=ADOPT, labels={"귀찮아서": "귀찮음"}))
+    sv = start(Fixed(Draft(message="확인했어요", confirm=["I1"], proposals=[prop()]), onboarding=ADOPT, labels={"귀찮아서": "귀찮음"}))
     live_week(sv)
     p = sv.weekly(SUN)["proposals"][0]
     assert p["effect"]["monthly"] == round(20_000 * 1 * 30 / 7) and "20,000" in p["effect"]["calc"]
@@ -443,7 +455,7 @@ def test_proposal_gets_its_effect_from_the_engine():
 
 def test_goal_proposal_gets_its_plan_from_the_engine():
     g = {"name": "여행", "amount": 1_000_000, "deadline": "2027-04-30"}
-    sv = CoachService(Store(), "u", RuleEngine(), Fixed(onboarding=Draft(message="m", goal_proposal={**g, "plan": "내 맘대로"})))
+    sv = CoachService(Store(), "u", RuleEngine(), Fixed(onboarding=Draft(message="확인했어요", goal_proposal={**g, "plan": "내 맘대로"})))
     sv.connect(["거래"], [{"account_id": "s", "institution": "은행", "kind": "적금", "balance": 100_000, "as_of": D0}], history(), D0)
     while (qs := sv.questions(D0)):
         for q in qs:
@@ -454,8 +466,8 @@ def test_goal_proposal_gets_its_plan_from_the_engine():
 
 
 def test_relabels_are_used_from_the_next_feedback():
-    fix = Draft(message="m", relabels=[{"comment_id": "C1", "purpose": None, "reason": "야근"}, {"comment_id": "C99", "reason": "x"}])
-    b = Fixed(fix, Draft(message="m", relabels=[{"comment_id": "C2", "reason": "약속"}]), onboarding=ADOPT, labels={"귀찮아서": "귀찮음"})
+    fix = Draft(message="확인했어요", relabels=[{"comment_id": "C1", "purpose": None, "reason": "야근"}, {"comment_id": "C99", "reason": "x"}])
+    b = Fixed(fix, Draft(message="확인했어요", relabels=[{"comment_id": "C2", "reason": "약속"}]), onboarding=ADOPT, labels={"귀찮아서": "귀찮음"})
     sv = start(b)
     live_week(sv)
     sv.weekly(SUN)
@@ -475,7 +487,7 @@ def test_changed_answer_replaces_the_old_context():
 
 
 def test_board_carries_follow_ups_and_tone_and_report_keeps_them():
-    sv = start(Fixed(Draft(message="m", confirm=["I1"], proposals=[prop()]), Draft(message="m"), Draft(message="m", addressed=["S1"]),
+    sv = start(Fixed(Draft(message="확인했어요", confirm=["I1"], proposals=[prop()]), Draft(message="확인했어요"), Draft(message="확인했어요", addressed=["S1"]),
                      onboarding=ADOPT, labels={"귀찮아서": "귀찮음"}))
     live_week(sv)
     sv.react(sv.weekly(SUN)["proposals"][0]["proposal_id"], "수락", f"{SUN}T21:30:00")
@@ -818,8 +830,8 @@ def test_single_fixes_in_the_same_conversation():
     roles = Roles(single=[say(message="77,777원이에요"), say(message="고쳤어요", confirm=["I1"])])
     sv = with_roles(roles, SingleBrain)
     r = sv.weekly(SUN)
-    assert r["message"] == "고쳤어요" and r["meta"]["gate"] == [["작업판과 도구 결과에 없는 숫자: 77777"]]
-    assert roles.asked[1][2] == ["작업판과 도구 결과에 없는 숫자: 77777"]
+    assert r["message"] == "고쳤어요" and any("근거 ID" in x for x in r["meta"]["gate"][0])
+    assert roles.asked[1][2] == r["meta"]["gate"][0]
     last = roles.llm.inputs[-1]["transcript"]
     assert [t["role"] for t in last] == ["user", "assistant", "user"]                 # 같은 대화에 이어서
     assert r["meta"]["calls"] == 3 and r["meta"]["by_role"] == {"single": 3}           # 코멘트 읽기 + 판단 + 고침
@@ -847,7 +859,7 @@ def test_one_bad_proposal_does_not_throw_away_the_verdicts():
     roles = Roles(single=[whole(proposals=[good], message="한 달 87,654원 줄어요", verdicts=[V1], confirm=["I1"])] * 2)
     r = with_roles(roles, SingleBrain).weekly(SUN)
     assert r["message"] == gates.SAFE_MESSAGE and r["verdicts"] and r["meta"]["trimmed"] == ["메시지"] and r["proposals"]
-    roles = Roles(single=[whole(proposals=[good], message="m", verdicts=[V1], confirm=["I1", "I99"])] * 2)                      # 쟁점까지 틀리면 모두 버린다
+    roles = Roles(single=[whole(proposals=[good], message="확인했어요", verdicts=[V1], confirm=["I1", "I99"])] * 2)                      # 쟁점까지 틀리면 모두 버린다
     r = with_roles(roles, SingleBrain).weekly(SUN)
     assert r["meta"]["safe"] and not r["verdicts"] and not r["proposals"]
 
@@ -1013,9 +1025,9 @@ def test_the_note_on_the_baton_does_not_cross_the_wall():
 def test_agent_that_does_not_move_is_moved_by_code():
     """도구로 끝내지 않으면 한 번 다시 시키고, 그래도 안 되면 글로 낸 것을 살려 코드가 넘긴다."""
     plain = say(adopt=[], confirm=["I1"], close=[], verdicts=[V1])
-    r = with_roles(Roles(judge=[plain, plain], coach=[say(message="글만 냈어요")] * 2)).weekly(SUN)
+    r = with_roles(Roles(judge=[plain, plain], coach=[say(message="확인했어요")] * 2)).weekly(SUN)
     assert path(r) == [("judge", "coach"), ("coach", "user")] and [b["by"] for b in r["meta"]["batons"]] == ["code", "code"]
-    assert r["message"] == "글만 냈어요" and r["verdicts"][0]["verdict"] == "인정 안 함" and r["meta"]["chosen"] == 0
+    assert r["message"] == "확인했어요" and r["verdicts"][0]["verdict"] == "인정 안 함" and r["meta"]["chosen"] == 0
     r = with_roles(Roles(judge=[plain, judge()], coach=[coach()])).weekly(SUN)
     assert r["meta"]["chosen"] == 2
     idle = Roles(judge=[judge()], coach=[coach(to="judge"), coach()])                                        # 물을 것도 없이 판단에게 넘기지 못한다
@@ -1250,7 +1262,7 @@ def test_rewording_keeps_the_approval_but_a_new_strength_does_not():
     roles = Roles(judge=[judge(), judge(approve=[1], reject=[{"n": 2, "reason": "겹친다"}])],
                   coach=[coach(prop(), prop(action="끊기", strength={})), coach(prop(text="한 번만 줄여 봐요"), to="user")])
     r = with_roles(roles).weekly(SUN)
-    assert [p["text"] for p in r["proposals"]] == ["한 번만 줄여 봐요"] and path(r)[-1] == ("coach", "user")
+    assert len(r["proposals"]) == 1 and "배달" in r["proposals"][0]["text"] and "이용을 줄이는" in r["proposals"][0]["text"] and path(r)[-1] == ("coach", "user")
     roles = Roles(judge=[judge(), judge(approve=[1], reject=[{"n": 2, "reason": "겹친다"}]), judge()],
                   coach=[coach(prop(), prop(action="끊기", strength={})), coach(prop(strength={"per_week": 3})), coach()])
     assert with_roles(roles).weekly(SUN)["proposals"] == []
@@ -1263,25 +1275,26 @@ def test_coach_cannot_change_the_verdict():
     assert [(i["issue_id"], i["status"], i["certainty"]) for i in r["issues"]] == [("I1", "유지", "확정"), ("I2", "유지", "잠정")]
 
 
-def test_coach_may_say_numbers_it_looked_up():
+def test_tool_numbers_cannot_bypass_bound_message_policy():
     def look(system, transcript, tools):
         first = tools and not any(t["role"] == "tool" for t in transcript)
         if first and stub.role_of(system) == "coach" and stub.read_task(transcript)[1]["kind"] != "onboarding":
             return Step(calls=[ToolCall("1", "effect", {"target": "배달", "action": "줄이기", "per_week": 0.9})])
         return roles.policy(system, transcript, tools)
 
-    for say_it, saved in (("77,143", True), ("77,144", False)):                    # 20,000 × 0.9 × 30 ÷ 7
+    for say_it in ("77,143", "77,144"):                    # 올바른 값도 대상·기간을 자유 문장에 붙이지 못한다
         roles = Roles(judge=[judge(), judge()], coach=[coach(message=f"한 달 {say_it}원 줄어요")] * 2)
         roles.llm = ScriptedLLM(look)
-        assert (with_roles(roles).weekly(SUN)["message"] != gates.SAFE_MESSAGE) == saved
+        assert with_roles(roles).weekly(SUN)["message"] == gates.SAFE_MESSAGE
 
 
 def test_coach_may_say_the_effect_of_an_approved_proposal():
     roles = Roles(judge=[judge(), judge(approve=[1], reject=[{"n": 2, "reason": "겹친다"}])],
                   coach=[coach(prop(strength={"per_week": 0.9}), prop(action="끊기", strength={})),
-                         coach(prop(strength={"per_week": 0.9}), to="user", message="한 달 77,143원 줄어요")])
+                         coach(prop(strength={"per_week": 0.9}), to="user", message="제안의 계산 카드를 확인해 보세요")])
     r = with_roles(roles).weekly(SUN)
-    assert r["message"] == "한 달 77,143원 줄어요" and r["meta"]["gate"] == []
+    assert r["message"] == "제안의 계산 카드를 확인해 보세요" and r["meta"]["gate"] == []
+    assert r["proposals"][0]["effect"]["monthly"] == 77143
 
 
 @pytest.mark.parametrize("kind", [SingleBrain, MultiBrain])
@@ -1315,10 +1328,10 @@ def test_saved_context_is_not_a_ground_for_numbers(board):
     assert ok(Draft(message="87,654원"), with_ctx("comment")) and ok(Draft(message="87,654원"), with_ctx("answer"))
 
 
-def test_commented_transaction_amounts_may_be_said(board):
+def test_commented_transaction_amounts_still_need_a_bound_reference(board):
     v = board.view
     rows = tuple({**r, "금액": -87_654} if r["거래ID"] == board.new_comments[0]["tx_id"] else r for r in v.rows)
-    assert ok(Draft(message="87,654원"), dataclasses.replace(board, view=dataclasses.replace(v, rows=rows))) == []
+    assert ok(Draft(message="87,654원"), dataclasses.replace(board, view=dataclasses.replace(v, rows=rows)))
     assert ok(Draft(message="87,654원"), board)
 
 
@@ -1415,7 +1428,8 @@ def test_turn_limit_forces_the_coach_to_finish():
 def test_gate_sends_ledger_problems_to_the_judge_and_text_problems_to_the_coach():
     roles = Roles(judge=[judge(confirm=["I2"]), judge(confirm=[])], coach=[coach(message="99,999원이에요"), coach(message="고쳤어요")])
     r = with_roles(roles).weekly(SUN)
-    assert r["message"] == "고쳤어요" and len(r["meta"]["gate"][0]) == 2
+    assert r["message"] == "고쳤어요" and any("확정할 근거" in x for x in r["meta"]["gate"][0])
+    assert any("근거 ID" in x for x in r["meta"]["gate"][0])
     assert path(r) == [("judge", "coach"), ("coach", "user"), ("gate", "judge"), ("judge", "coach"), ("coach", "user")]
     texts = [x["transcript"][0]["text"] for x in roles.llm.inputs if "[되돌림]" in x["transcript"][0]["text"]]
     assert len(texts) == 2 and "확정할 근거" in texts[0] and "숫자" not in texts[0].split("[되돌림]")[1].split("[자료]")[0]
@@ -1468,9 +1482,9 @@ def test_monthly_rejudges_and_asks_the_user_when_it_differs():
     roles, r = monthly_run("인정", coach_asks=False)
     assert "verdicts" not in next(d for role, d, _ in reversed(roles.asked) if role == "judge")
     assert roles.asked[-1][1]["changed"] == [{"issue_id": "I1", "target": "배달", "reason": "귀찮아서", "was": "인정 안 함", "now": "인정"}]
-    assert [q["target"] for q in r["questions"]] == ["배달"] and "귀찮아서" in r["questions"][0]["text"]
+    assert [q["target"] for q in r["questions"]] == ["배달"] and "배달" in r["questions"][0]["text"] and "어떤 때" in r["questions"][0]["text"]
     _, r = monthly_run("인정", coach_asks=True)
-    assert [q["text"] for q in r["questions"]] == ["요즘도 귀찮아서인가요?"]                         # 코치가 물었으면 또 묻지 않는다
+    assert len(r["questions"]) == 1 and "배달" in r["questions"][0]["text"]          # 코치가 물었으면 또 묻지 않는다
     roles, r = monthly_run("인정 안 함", coach_asks=False)
     assert r["questions"] == [] and "changed" not in roles.asked[-1][1]
 
