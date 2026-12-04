@@ -8,6 +8,7 @@ import socket
 import threading
 import time
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -16,10 +17,14 @@ from spending_agent.coach.app import server as srv
 
 class StubSession:
     made = 0
+    erased = 0
 
     def __init__(self):
         StubSession.made += 1
         self.calls = []
+
+    def erase(self):
+        StubSession.erased += 1
 
     def snapshot(self):
         return {"phase": "new", "mode": {"id": "stub", "label": "시험", "real": False, "note": "시험용"}}
@@ -33,6 +38,10 @@ class StubSession:
 
     def connect(self, consents):
         return True
+
+    def set_ai_consent(self, enabled, scopes):
+        self.calls.append(("ai-consent", enabled, scopes))
+        return {"enabled": enabled, "scopes": scopes if enabled else [], "revision": "test"}
 
     def answer(self, question_id, choices, text):
         return True
@@ -141,12 +150,12 @@ def test_oversized_body_is_refused_before_reading(running):
 
 def test_reset_needs_confirmation(running):
     _, port = running
-    before = StubSession.made
+    before, erased = StubSession.made, StubSession.erased
     assert call(port, "POST", "/api/reset", {})[0] == 400
     assert call(port, "POST", "/api/reset", {"confirm": "true"})[0] == 400              # 문자열 "true" 도 확인으로 보지 않는다
-    assert StubSession.made == before
+    assert StubSession.made == before and StubSession.erased == erased        # 확인이 없으면 지우지 않는다
     assert call(port, "POST", "/api/reset", {"confirm": True})[0] == 200
-    assert StubSession.made == before + 1
+    assert StubSession.made == before + 1 and StubSession.erased == erased + 1  # 저장된 옛 데이터를 지우고 새로 시작한다
 
 
 def test_internal_errors_do_not_leak_details(running):
@@ -204,3 +213,40 @@ def test_refusal_reaches_a_client_that_is_still_sending_a_large_body(running):
         assert call(port, "POST", "/api/comment", big, {"Origin": "http://evil.example"})[0] == 403
         assert call(port, "POST", "/api/comment", big, {"Content-Type": "text/plain"})[0] == 415
         assert call(port, "POST", "/api/comment", big, host="evil.example")[0] == 403
+
+
+def test_ai_consent_route_keeps_origin_and_body_validation(running):
+    _, port = running
+    body = {"enabled": False, "scopes": []}
+    assert call(port, "POST", "/api/ai-consent", body, {"Origin": "http://evil.example"})[0] == 403
+    assert call(port, "POST", "/api/ai-consent", {"enabled": "true"})[0] == 400
+    assert call(port, "POST", "/api/ai-consent", {**body, "user_id": "other"})[0] == 400
+    status, _, raw = call(port, "POST", "/api/ai-consent", body)
+    assert status == 200 and json.loads(raw)["ai_consent"]["enabled"] is False
+
+
+def test_ai_revocation_does_not_wait_for_a_long_analysis():
+    started, release = threading.Event(), threading.Event()
+    class SlowSession(StubSession):
+        def advance(self):
+            started.set()
+            assert release.wait(5)
+            return True
+    httpd = srv.make_server(SlowSession, 0)
+    worker = threading.Thread(target=httpd.serve_forever, daemon=True)
+    worker.start()
+    port = httpd.server_address[1]
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            analysis = pool.submit(call, port, "POST", "/api/advance", {})
+            assert started.wait(2)
+            revocation = pool.submit(call, port, "POST", "/api/ai-consent", {"enabled": False, "scopes": []})
+            try:
+                assert revocation.result(timeout=2)[0] == 200
+            finally:
+                release.set()
+            assert analysis.result(timeout=2)[0] == 200
+    finally:
+        release.set()
+        httpd.shutdown()
+        httpd.server_close()

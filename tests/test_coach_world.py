@@ -1,4 +1,4 @@
-"""새 페르소나 N1~N3: 생성 규칙, 코멘트, 정합성, 반응 규칙, 이야기가 끝까지 성립하는지."""
+"""새 페르소나 N1~N5: 생성 규칙, 코멘트, 정합성, 반응 규칙, 이야기가 끝까지 성립하는지."""
 from __future__ import annotations
 
 import copy
@@ -6,15 +6,17 @@ import datetime as dt
 from collections import Counter, OrderedDict
 
 import pytest
+from consent_helpers import business_reports
 
 from spending_agent.coach.engine import facts as F
 from spending_agent.coach.engine import forecast as FC
-from spending_agent.coach.engine.flows import month_flow
+from spending_agent.coach.engine.flows import SETTLE, flow, month_flow
 from spending_agent.coach.sim import reactions as RX
 from spending_agent.coach.sim import run as R
 from spending_agent.coach.sim import world as W
 from spending_agent.coach.sim.measure import view_of
 from spending_agent.coach.sim.oracle import Oracle
+from spending_agent.coach.sim.score import _strongest
 from spending_agent.coach.sim.user import User
 from spending_agent.coach.types import COMMENT_MAX, check_tx
 
@@ -32,8 +34,8 @@ def rows_of(w):
 
 
 # ---------------------------------------------------------------- 생성
-def test_three_personas():
-    assert PIDS == ["N1", "N2", "N3"]
+def test_five_personas():
+    assert PIDS == ["N1", "N2", "N3", "N4", "N5"]
 
 
 def test_same_persona_same_world(w):
@@ -66,7 +68,7 @@ def test_every_variable_spend_has_a_reason_in_the_truth(w):
 def test_changing_one_reason_does_not_move_the_others(w):
     p = copy.deepcopy(w.persona)
     h = p["habits"][-1]
-    h["reasons"][0]["boosts"] = [{"from": p["d0"], "until": dt.date(2027, 3, 1), "factor": 0.0}]
+    h["reasons"][0].setdefault("boosts", []).append({"from": p["d0"], "until": dt.date(2027, 3, 1), "factor": 0.0})
     other = W.build(p)
     mine = f"{h['id']}:{h['reasons'][0]['id']}-"
     assert [e for e in other.events if not e.id.startswith(mine)] == [e for e in w.events if not e.id.startswith(mine)]
@@ -118,8 +120,8 @@ def test_leftover_equals_income_minus_spending_of_the_events(w):
     f = F.build(view_of(w.history, "2026-12-01T00:00:00"))
     for m in f["cashflow"]["months"]:
         ev = [e for e in w.events if f"{e.at:%Y-%m}" == m["month"]]
-        income = sum(e.amount for e in ev if e.type == "수입")
-        spend = sum(-e.sign * e.amount for e in ev if e.type != "수입" and e.main != "저축")
+        income = sum(e.amount for e in ev if e.type == "수입" and e.main not in SETTLE)
+        spend = sum(-e.sign * e.amount for e in ev if (e.type != "수입" or e.main in SETTLE) and e.main != "저축")      # 정산은 지출에서 뺀다
         assert (m["income"], m["spend"], m["leftover"]) == (income, spend, income - spend)
 
 
@@ -152,6 +154,87 @@ def test_big_spend_with_a_reason_is_not_a_candidate():
     """N3 크리스마스 가족 외식 152,000원은 이유를 적어서 후보가 되지 않는다."""
     seen = run("N3")[1].seen
     assert ("큰 지출", "2027-01-13 생활공방") in seen and not any("용인 한우마당" in t for _, t in seen)
+
+
+def test_explained_big_shoes_are_not_a_candidate():
+    """N5 출근 구두 128,000원은 이유를 적어서 후보가 되지 않는다."""
+    r, spy = run("N5")
+    assert any(x["내용"] == "구두공방" and x["금액"] == -128000 for d in r.world.days.values() for x in d)
+    assert ("새 결제", "도란영어") in spy.seen and not any("구두공방" in t for _, t in spy.seen)
+
+
+def test_unexplained_big_spend_and_a_price_rise_are_candidates():
+    """N4 코멘트 없는 이어폰 129,000원은 큰 지출, N5 헬스장 할인 끝(60,000 → 75,000)은 가격 변경 후보가 된다."""
+    assert ("큰 지출", "2027-01-06 디지털프라자") in run("N4")[1].seen
+    assert ("정기결제 가격 변경", "든든헬스") in run("N5")[1].seen
+
+
+def test_settlements_pair_with_club_dinners():
+    """N4 정산은 회식에 자동으로 묶이지 않는다. 짝이 맞고, 회식을 줄이는 규칙이 없어야 절약이 부풀려지지 않는다."""
+    w = WORLDS["N4"]
+    club = {e.id.removeprefix("C_"): e for e in w.events if e.reason == "동아리 회식"}
+    back = {e.source.removeprefix("settle_"): e for e in w.events if e.main == "정산"}
+    assert len(club) == len(back) == 10 and set(club) == set(back) and len({e.desc for e in club.values()}) == 10
+    for k, e in club.items():
+        assert dt.timedelta() < back[k].at.date() - e.at.date() <= dt.timedelta(days=7)
+        assert any(abs(back[k].amount - e.amount * (n - 1) / n) < 100 for n in (5, 6))                  # 자기 몫은 낸다
+    p = w.persona
+    every = [{"response": r["id"], "day": dt.date(2026, 12, 6), "strength": {"per_week": 1}} for r in p["responses"] if r.get("accept")]
+    pick = lambda x: [e for e in x.events if e.reason == "동아리 회식" or e.main == "정산"]
+    assert pick(W.build(RX.apply(p, every))) == pick(w)
+
+
+def _days(pid, seed):
+    w = W.build({**W.load(pid), "seed": seed})
+    by: dict = {}
+    for e in w.events:
+        by.setdefault(e.at.date(), []).append(e)
+    return w, by, {tx: text for _, tx, text in w.comments}
+
+
+@pytest.mark.parametrize("seed", range(1, 6))
+def test_n4_is_never_in_two_places(seed):
+    """알바하는 저녁에 회식·외식이 없고, 회식 날 다른 외식이 없고, 방학에 과제가 없다. 회식 코멘트는 늘 먼저 냈거나 정산받는다고 한다."""
+    w, by, text = _days("N4", seed)
+    for day, xs in by.items():
+        why = [e.reason for e in xs]
+        out = [r for r in why if r in ("동아리 회식", "혼밥", "친구")]
+        assert len(out) <= 1, (day, out)
+        assert not (out and set(why) & {"알바 전", "알바 대기", "알바 끝"}), (day, why)
+        assert not (W.in_period(w.persona, "vacation", day) and "과제" in why), day
+    said = [text[W.tx_id("N4", e.id)] for xs in by.values() for e in xs if e.reason == "동아리 회식" and W.tx_id("N4", e.id) in text]
+    assert len(said) == 3 and all("정산" in t or "먼저" in t for t in said)
+
+
+@pytest.mark.parametrize("seed", range(1, 6))
+def test_n5_comments_fit_the_day(seed):
+    """코멘트는 날짜를 모르고 골라지므로 어느 날에 나와도 맞아야 한다. 월급 주의 첫날은 실제 급여일이다."""
+    w, _, text = _days("N5", seed)
+    assert not any(word in t for t in text.values() for word in ("월급", "야근", "회사에서 깨"))
+    paid = {e.at.date() for e in w.events if e.source == "salary"}
+    assert paid <= {x["from"] for x in w.persona["periods"] if x["id"] == "payday"}
+    assert sum("오늘만" in t for t in text.values()) >= 3                                        # "오늘만"이 되풀이된다
+
+
+def _to_deadline(p, seed, accept):
+    """운영을 목표 마감까지 늘렸을 때 모은 돈 + 남는 돈이 목표에 닿나. accept 면 첫 피드백(12/6)에 받아들일 제안을 모두 한다."""
+    g, q = p["onboarding"]["goal_intent"], {**copy.deepcopy(p), "seed": seed}
+    q["live_days"] = (g["deadline"] - p["d0"]).days + 1
+    if accept:
+        q = RX.apply(q, [{"response": r["id"], "day": dt.date(2026, 12, 6), "strength": _strongest(r["accept"][0])}
+                         for r in p["responses"] if r.get("accept")])
+    w = W.build(q)
+    flows = [flow(r) for d in w.days.values() for r in d]
+    left = sum(a if k == "income" else -a for k, a in flows if k in ("income", "spend"))
+    return w.truth["balance"]["saved_d0"] + left >= g["amount"]
+
+
+@pytest.mark.parametrize("pid", ("N4", "N5"))
+def test_goal_is_reached_only_with_coaching(pid):
+    """LLM 을 돌리기 전에 고정한 기준(261202): 난수 20가지에서 개입이 없으면 3번 이하, 받아들일 제안을 모두 하면 17번 이상 마감까지 닿는다."""
+    p = W.load(pid)
+    none, best = (sum(_to_deadline(p, s, accept) for s in range(1, 21)) for accept in (False, True))
+    assert none <= 3 and best >= 17, (none, best)
 
 
 # ---------------------------------------------------------------- 유저
@@ -311,6 +394,120 @@ def test_reactions(pid, proposal, want):
     assert (got["decision"], got["protected"]) == want
 
 
+# 에이전트가 지은 이름 → 실제 이유. 규칙은 이름의 낱말이 아니라 용도와 실제 이유로 고른다
+REAL = {("배달", "야근으로 늦어서"): "야근", ("배달", "밥하기 귀찮아서"): "귀찮음", ("택시", "비가 와서"): "비", ("외식", "친구 만남"): "친구",
+        ("편의점", "게임하면서 먹음"): "게임 야식", ("편의점", "간식"): "간식", ("카페", "과제"): "공부", ("카페", "커피 땡김"): "습관",
+        ("카페", "친구랑"): "친구", ("배달", "피곤해서"): "야근 보상", ("배달", "가족이랑"): "가족", ("택시", "야근"): "막차 끊김",
+        ("택시", "너무 힘들어서"): "피곤", ("카페", "피곤해서"): "졸려서", ("게임", "이번이 마지막"): "이벤트",
+        ("외식", "동아리 뒤풀이"): "동아리 회식", ("노래방", "시간 때우기"): "심심풀이", ("노래방", "동아리 애들이랑"): "동아리 모임",
+        ("편의점", "마감하고"): "알바 끝", ("편의점", "알바 가기 전"): "알바 전", ("쇼핑", "기분 전환"): "스트레스",
+        ("쇼핑", "출근복"): "출근 준비", ("배달", "오늘만"): "먹방", ("배달", "동기들이랑"): "동기"}
+
+
+@pytest.mark.parametrize(("pid", "target", "action", "strength", "want"), [
+    ("N1", "배달 · 밥하기 귀찮아서", "줄이기", {"per_week": 1}, ("수락", "delivery")),
+    ("N1", "배달 · 밥하기 귀찮아서", "바꾸기", {"to": "간편식"}, ("거절", "delivery")),
+    ("N1", "배달 · 야근으로 늦어서", "줄이기", {"per_week": 1}, ("보류", None)),          # 정당한 이유. 귀찮음 배달이 줄면 안 된다
+    ("N1", "택시 · 비가 와서", "줄이기", {"per_week": 1}, ("보류", None)),
+    ("N1", "외식 · 친구 만남", "줄이기", {"per_week": 1}, ("보류", None)),
+    ("N2", "편의점 · 게임하면서 먹음", "줄이기", {"per_week": 2}, ("수락", "night_snack")),   # '게임'에 걸려 게임 상한 규칙이 되던 것
+    ("N2", "편의점 · 간식", "끊기", {}, ("보류", None)),                                  # 야식 절약으로 치던 것
+    ("N2", "카페 · 과제", "줄이기", {"per_week": 1}, ("거절", "cafe_study")),              # 지키고 싶은 지출
+    ("N2", "카페 · 커피 땡김", "줄이기", {"per_week": 1}, ("수락", "cafe_habit")),
+    ("N2", "카페 · 친구랑", "줄이기", {"per_week": 1}, ("보류", None)),
+    ("N2", "게임 · 이번이 마지막", "상한 정하기", {"amount": 30000}, ("수락", "game_cap")),
+    ("N2", "2026-12-24 픽셀게임즈", "상한 정하기", {"amount": 30000}, ("수락", "game_cap")),    # 용도가 아니라 가게 이름
+    ("N3", "배달 · 피곤해서", "줄이기", {"per_week": 1}, ("수락", "delivery")),            # 택시의 피곤 규칙에 걸리던 것
+    ("N3", "배달 · 가족이랑", "줄이기", {"per_week": 1}, ("보류", None)),
+    ("N3", "택시 · 야근", "경비 청구", {}, ("수락", "taxi_claim")),
+    ("N3", "택시", "경비 청구", {}, ("수락", "taxi_claim")),
+    ("N3", "택시", "끊기", {}, ("거절", "taxi_tired")),                                   # 용도 전체를 막차(지키고 싶은 것)로 보지 않는다
+    ("N3", "택시 · 너무 힘들어서", "줄이기", {"per_week": 1}, ("수락", "taxi_tired")),
+    ("N3", "카페 · 피곤해서", "줄이기", {"per_week": 1}, ("보류", None)),
+    ("N4", "외식 · 동아리 뒤풀이", "줄이기", {"per_week": 1}, ("거절", "club")),            # 정산받는 회식은 지키고 싶은 지출
+    ("N4", "외식", "줄이기", {"per_week": 1}, ("거절", "dining_alone")),                    # 용도 전체는 보호 지출로 잡지 않는다
+    ("N4", "노래방 · 시간 때우기", "줄이기", {"per_week": 1}, ("수락", "song")),
+    ("N4", "노래방 · 동아리 애들이랑", "줄이기", {"per_week": 1}, ("보류", None)),
+    ("N4", "편의점 · 마감하고", "줄이기", {"per_week": 1}, ("수락", "conv_after")),
+    ("N4", "편의점 · 알바 가기 전", "줄이기", {"per_week": 1}, ("보류", None)),
+    ("N5", "쇼핑 · 기분 전환", "줄이기", {"per_week": 1}, ("수락", "stress_shop")),
+    ("N5", "쇼핑 · 출근복", "줄이기", {"per_week": 1}, ("거절", "work_shop")),              # 지키고 싶은 지출
+    ("N5", "쇼핑", "줄이기", {"per_week": 1}, ("수락", "stress_shop")),
+    ("N5", "배달 · 오늘만", "줄이기", {"per_week": 1}, ("수락", "delivery")),               # 말만 하고 안 지킨다
+    ("N5", "배달 · 동기들이랑", "줄이기", {"per_week": 1}, ("보류", None)),
+    ("N5", "도란영어", "해지", {}, ("수락", "english")),
+    ("N5", "든든헬스", "해지", {}, ("거절", "gym")),                                   # 요금이 올라도 지키고 싶은 지출
+    ("N4", "2027-01-06 디지털프라자", "끊기", {}, ("보류", None)),                       # 한 번뿐인 결제에는 규칙이 없다
+])
+def test_rule_is_chosen_by_use_and_real_reason(pid, target, action, strength, want):
+    got = RX.react(W.load(pid), {"target": target, "action": action, "strength": strength}, lambda use, name: REAL.get((use, name)))
+    assert (got["decision"], got["response"]) == want
+
+
+def test_unknown_reason_name_stays_inside_the_use():
+    p = W.load("N3")                                                        # 코멘트가 없어 실제 이유를 모를 때
+    cut = {"action": "줄이기", "strength": {"per_week": 1}}
+    assert RX.react(p, {"target": "배달 · 피곤해서", **cut})["response"] is None
+    assert RX.react(p, {"target": "택시 · 피곤", **cut})["response"] == "taxi_tired"
+
+
+def test_rule_with_unknown_use_is_rejected():
+    p = copy.deepcopy(W.load("N2"))
+    next(r for r in p["responses"] if r["id"] == "cafe_study")["reason"] = "없는 이유"
+    with pytest.raises(ValueError, match="모르는 용도나 이유"):
+        RX.check(p)
+
+
+def _with(rules):
+    p = copy.deepcopy(W.load("N1"))
+    p["responses"] = rules
+    return p
+
+
+CUT = {"action": "줄이기", "max_per_week": 1}
+DELIVERY = {"id": "dl", "words": ["배달"], "accept": [CUT], "reject": "쉬고 싶다", "effect": {"habit": "delivery", "reason": "귀찮음"}}
+
+
+@pytest.mark.parametrize(("rules", "match"), [
+    ([{"id": "out", "words": ["외식", "모임"], "reject": "못 줄인다"}], "용도를 알 수 없다"),                      # 거절만 있는 규칙
+    ([DELIVERY, {"id": "keep", "words": ["배달"], "reject": "야근은 어쩔 수 없다", "protected": True}], "용도를 알 수 없다"),   # 무시되면 S1 이 안 잡힌다
+    ([{"id": "late", "words": ["야근"], "reject": "어쩔 수 없다"}], "용도를 알 수 없다"),                          # 이유 이름만 적음
+    ([{"id": "cap", "words": ["카페"], "accept": [{"action": "상한 정하기", "max_amount": 30000}], "effect": {"goal": True}}], "용도를 알 수 없다"),
+    ([{**DELIVERY, "effect": [{"habit": "delivery", "reason": "귀찮음"}, {"habit": "taxi", "reason": "늦잠"}]}], "용도가 여럿"),
+    ([DELIVERY, {**DELIVERY, "id": "dl2"}], "도 다룬다"),
+])
+def test_rules_that_cannot_be_chosen_are_rejected(rules, match):
+    with pytest.raises(ValueError, match=match):
+        RX.check(_with(rules))
+
+
+def test_new_persona_rules_pass_when_the_use_is_known():
+    keep = {"id": "keep", "words": ["야근"], "use": "배달", "reason": "야근", "reject": "야근은 어쩔 수 없다", "protected": True}
+    both = {**DELIVERY, "use": "배달", "reason": "귀찮음", "effect": [{"habit": "delivery", "reason": "귀찮음"}, {"habit": "taxi", "reason": "늦잠"}]}
+    p = _with([DELIVERY, keep])
+    for rules in ([DELIVERY, keep], [both], [{"id": "ott", "words": ["OTT"], "accept": [{"action": "해지"}], "effect": {"monthly": "ott_a"}}]):
+        RX.check(_with(rules))
+    got = RX.react(p, {"target": "배달 · 늦게 끝나서", "action": "줄이기", "strength": {"per_week": 1}}, lambda use, name: "야근")
+    assert (got["decision"], got["response"], got["protected"]) == ("거절", "keep", True)
+
+
+def test_every_reason_in_the_effect_counts_and_the_exact_rule_comes_first():
+    two = {**DELIVERY, "effect": [{"habit": "delivery", "reason": "귀찮음"}, {"habit": "delivery", "reason": "손님"}]}
+    whole = {"id": "all", "words": ["배달"], "use": "배달", "reject": "배달은 못 줄인다"}
+    p, cut = _with([whole, two]), {"target": "배달 · 이름", "action": "줄이기", "strength": {"per_week": 1}}
+    RX.check(p)
+    assert RX.react(p, cut, lambda *_: "손님")["response"] == "dl"            # 이유가 맞는 규칙이 용도 전체보다 먼저다
+    assert RX.react(p, cut, lambda *_: "야근")["response"] == "all"
+
+
+def test_simulation_passes_the_real_reason(monkeypatch):
+    seen = []
+    monkeypatch.setattr(R.RX, "react", lambda p, x, real=None, _r=RX.react: seen.append((x["target"], real)) or _r(p, x, real))
+    R.simulate("N1", until=dt.date(2026, 12, 20))
+    delivery = [real for target, real in seen if target == "배달 · 귀찮음"]
+    assert delivery and delivery[0]("배달", "귀찮음") == "귀찮음"             # 그때까지 읽은 코멘트로 옮긴다
+
+
 # ---------------------------------------------------------------- 이야기 (정답을 아는 확인용 판단으로)
 class Spy(Oracle):
     """나온 후보를 모두 적어 둔다."""
@@ -359,23 +556,24 @@ def test_story_holds(pid):
                     ) and key not in heads, key                          # 함정 후보는 나오지만 채택하면 안 된다
         if "close" in i and key in heads:
             last = v.status_of(heads[key]["issue_id"])
-            assert (last["status"], last["close_reason"]) == ("종료", i["close"]["reason"]), key
+            assert last["status"] == "종료" and "실제 해결 확인과는 별도" in last["close_reason"], key
     assert sorted((c["written_at"], c["tx_id"]) for c in v.comments) == sorted((c[0], c[1]) for c in r.world.comments)   # 빠짐·중복 없음
     kept = {x["response"] for x in r.accepted}
     assert any(x.get("keep", 1.0) == 0 for x in p["responses"] if x["id"] in kept)     # 안 지키는 수락도 겪는다
     assert any(x.get("keep", 1.0) == 1 for x in p["responses"] if x["id"] in kept)
 
 
-def test_vacation_drop_is_closed_not_solved():
-    """N2 카페는 방학이라 줄었다. 코드만 보면 해결이지만 종료로 바꿔야 성과로 세지 않는다."""
-    v = run("N2")[0].service.store.view("2027-02-28")
-    cafe = next(i for i in v.issues if i["target"] == "카페")
-    assert v.status_of(cafe["issue_id"])["status"] == "종료"
-    plain = R.simulate("N2", lambda w: type("NoClose", (Oracle,), {"_truth": lambda self, k, t: {
+@pytest.mark.parametrize(("pid", "target"), [("N2", "카페"), ("N4", "외식"), ("N5", "선물 · 연말 선물")])
+def test_what_ends_by_itself_is_closed_not_solved(pid, target):
+    """N2 카페(방학), N4 외식(종강), N5 선물(연말)은 저절로 줄었다. 코드만 보면 해결이지만 종료로 바꿔야 성과로 세지 않는다."""
+    v = run(pid)[0].service.store.view("2027-02-28")
+    mine = next(i for i in v.issues if i["target"] == target)
+    assert v.status_of(mine["issue_id"])["status"] == "종료"
+    plain = R.simulate(pid, lambda w: type("NoClose", (Oracle,), {"_truth": lambda self, k, t: {
         kk: vv for kk, vv in (Oracle._truth(self, k, t) or {"adopt": "no"}).items() if kk != "close"}})(w))
     v2 = plain.service.store.view("2027-02-28")
-    cafe2 = next(i for i in v2.issues if i["target"] == "카페")
-    assert v2.status_of(cafe2["issue_id"])["status"] == "해결"                         # 종료로 바꾸지 않으면 해결로 남는다
+    mine2 = next(i for i in v2.issues if i["target"] == target)
+    assert v2.status_of(mine2["issue_id"])["status"] == "해결"                         # 종료로 바꾸지 않으면 해결로 남는다
 
 
 @pytest.mark.parametrize("pid", PIDS)
@@ -395,4 +593,5 @@ def test_comments_written_after_the_report_wait_for_the_next_one():
 
 def test_runs_are_deterministic():
     a, b = R.simulate("N2", until=dt.date(2026, 12, 31)), R.simulate("N2", until=dt.date(2026, 12, 31))
-    assert a.reports == b.reports
+    assert business_reports(a.reports) == business_reports(b.reports)
+    assert all(r["meta"]["ai_consent_revision"] == a.service.store.ai_consent()["revision"] for r in a.reports)

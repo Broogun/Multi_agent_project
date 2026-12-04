@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import dataclasses
 
-from ..engine.candidates import BIG, DUPLICATE, NEW, PRICE, REPEAT_MIN, SEP
+from .. import claims, money
+from ..engine import candidates as C
+from ..engine.candidates import BIG, DUPLICATE, HABIT, NEW, PRICE, REPEAT_MIN, SEP, SPIKE
 from ..engine.flows import use_of
 from ..engine.ledger import can_confirm
 from ..engine.tone import NAMES, RULES
@@ -19,6 +21,7 @@ from ..types import Board, Comment, LedgerEntry, View
 from . import gates
 
 SINGLE, READER, JUDGE, COACH = "single", "reader", "judge", "coach"
+MONTHLY_MISSED_MAX = 3
 
 
 # ---------------------------------------------------------------- 유저의 말
@@ -74,7 +77,9 @@ def answer_names(view: View) -> list[dict]:
 
 def contexts(view: View, names_only: bool) -> list[dict]:
     """생활 맥락. names_only 면 코멘트·답에서 짧게 다듬은 것과 코드가 만든 것만 (유저가 쓴 글 그대로는 뺀다)."""
-    return [{"text": c["text"], "start": c["start"], "end": c["end"], "certainty": c["certainty"], "ref": c["ref"]}
+    return [{"text": c["text"], "start": c["start"], "end": c["end"], "certainty": c["certainty"], "ref": c["ref"],
+             "source": c["source"], "provenance": "model_inference" if c["source"] == "comment" else
+             "code" if c["source"] == "code" else "user_statement", "untrusted": c["source"] != "code"}
             for c in view.contexts if not names_only or c["source"] in ("comment", "code")]
 
 
@@ -114,12 +119,126 @@ def issues(board: Board) -> list[dict]:
     return out
 
 
-def candidates(board: Board, only: set[str] | None = None) -> list[dict]:
+def candidates(board: Board, only: set[str] | None = None, *, with_intents: bool = False, with_targets: bool = False) -> list[dict]:
     v, keep = board.view, gates.protected_text(board.view)
+    pats = {p["use"]: p for p in patterns(board)} if with_intents and board.kind != "onboarding" else {}
     drop = ("evidence",)
-    return [{**{k: x for k, x in c.items() if k not in drop}, "can_confirm": can_confirm(c, v),                # type: ignore[arg-type]
-             "protected": gates.is_protected(c["target"], keep)}
-            for c in board.candidates if only is None or c["candidate_id"] in only]
+    out = []
+    for c in board.candidates:
+        if only is not None and c["candidate_id"] not in only:
+            continue
+        item = {**{k: x for k, x in c.items() if k not in drop}, "can_confirm": can_confirm(c, v),              # type: ignore[arg-type]
+                "protected": gates.is_protected(c["target"], keep)}
+        if pats:
+            use, _, reason = c["target"].partition(SEP)
+            if (p := pats.get(use)):
+                item["intents"] = [{**x, "repeated": x["count"] >= REPEAT_MIN}
+                                   for x in p["reasons"] if not reason or x["reason"] == reason]
+                item["spend"] = {"week": p["week"], "four_weeks": p["four_weeks"], "usual_week": p["base"], "no_reason": p["no_reason"]}
+        if with_targets and board.kind != "onboarding":
+            head = {"issue_id": c["candidate_id"], "type": c["type"], "target": c["target"], "certainty": "확정"}
+            item["targets"] = sorted(_keys(head, v)) if c["type"] in (DUPLICATE, NEW, PRICE) else gates.targets_of(head, v)   # type: ignore[arg-type]
+        out.append(item)
+    return out
+
+
+def fresh_words(board: Board) -> list[dict]:
+    """지난 피드백 뒤에 유저가 직접 쓴 답 (고정 생활·고민 및 이유·주간 질문)."""
+    new = {q["question_id"] for q, a in board.view.answers if board.since is None or a["answered_at"] > board.since}
+    return [a for a in answers(board.view)
+            if (a["kind"] in ("reason", "weekly") or (a["kind"] == "fixed" and "지키고" not in a["target"]))
+            and a["text"] and a["question_id"] in new]
+
+
+def protected_solved_ids(board: Board) -> set[str]:
+    """수락한 제안 성과로 '해결' 판정된 쟁점 ID — 종료로 덮어쓸 수 없다."""
+    v = board.view
+    ym = v.today[:7]
+    solved_now = {e["issue_id"] for e in board.ledger if e["status"] == "해결"}
+    if board.kind == "monthly":
+        solved_now |= {i["issue_id"] for i in v.issues
+                       if (last := v.status_of(i["issue_id"])) is not None
+                       and last["status"] == "해결" and last["feedback_at"].startswith(ym)}
+    last_rx = {r["proposal_id"]: r["decision"] for r in v.reactions}
+    accepted = {p["issue_id"] for p in v.proposals if last_rx.get(p["proposal_id"]) == "수락"}
+    return solved_now & accepted
+
+
+def monthly_closed_or_solved(board: Board) -> list[dict]:
+    """월간 재검토 2축: 이번 달 '해결' 또는 '종료'된 쟁점(열린 쟁점·수락 성과 해결 제외)의 블라인드 요약."""
+    if board.kind != "monthly" or board.own_states:
+        return []
+    v = board.view
+    ym = v.today[:7]
+    open_ids = board.open_ids()
+    open_hs_uses = {i["target"] for i in v.open_issues() if i["type"] in (HABIT, SPIKE)}
+    pats = {p["use"]: p for p in patterns(board)}
+    follow = {f["proposal_id"]: f for f in board.follow_ups}
+    promises = [{**p, **({k: follow[p["proposal_id"]][k] for k in ("state", "calc")} if p["proposal_id"] in follow else {})}
+                for p in proposals(v)]
+    traj = board.trajectory or {}
+    out = []
+    for i in v.issues:
+        iid = i["issue_id"]
+        if iid in open_ids:
+            continue
+        last = v.status_of(iid)
+        if last is None or last["status"] not in ("해결", "종료") or not last["feedback_at"].startswith(ym):
+            continue
+        use, _, reason = i["target"].partition(SEP)
+        p = pats.get(use)
+        mine_promises = [pr for pr in promises if pr["issue_id"] == iid]
+        if last["status"] == "해결" and any(pr.get("decision") == "수락" for pr in mine_promises):
+            continue
+        if last["status"] == "종료" and i["type"] in (HABIT, SPIKE) and i["target"] in open_hs_uses:
+            continue
+        item = {
+            "issue_id": iid, "type": i["type"], "target": i["target"], "certainty": i["certainty"],
+            "last_status": last["status"], "last_on": last["feedback_at"][:10], "close_reason": last.get("close_reason"),
+            "promises": mine_promises, "trajectory": traj.get(iid),
+        }
+        if p:
+            item["spend"] = {"week": p["week"], "four_weeks": p["four_weeks"], "usual_week": p["base"], "no_reason": p["no_reason"]}
+            item["intents"] = [{**x, "repeated": x["count"] >= REPEAT_MIN}
+                               for x in p["reasons"] if not reason or x["reason"] == reason]
+        out.append(item)
+    return out
+
+
+def monthly_missed_views(board: Board) -> tuple[list[dict], dict[tuple[str, str], list[str]]]:
+    """월간 재검토 3축: 주간에 놓친 누적 지출(최대 3건). (표시용 목록, (type, target) → raw_evidence)."""
+    if board.kind != "monthly" or board.own_states:
+        return [], {}
+    v = board.view
+    pats = {p["use"]: p for p in patterns(board)}
+    keep = gates.protected_text(v)
+    shown_list, raw_map = [], {}
+    for m in C.monthly_missed(v, board.patterns, board.candidates)[:MONTHLY_MISSED_MAX]:
+        p = pats.get(m["target"])
+        intents_ = [{**x, "repeated": x["count"] >= REPEAT_MIN} for x in p["reasons"]] if p else []
+        shown = {k: x for k, x in m.items() if k != "evidence"}
+        shown |= {"can_confirm": can_confirm(m, v), "protected": gates.is_protected(m["target"], keep), "intents": intents_}   # type: ignore[arg-type]
+        shown_list.append(shown)
+        raw_map[(m["type"], m["target"])] = list(m["evidence"])
+    return shown_list, raw_map
+
+
+def hydrate_missed_adopts(adopt: list[dict], board: Board) -> list[dict]:
+    """월간 missed_uses 에서 채택한 항목에 원본 거래 ID(evidence)를 채워 넣는다."""
+    if board.kind != "monthly" or not adopt:
+        return adopt
+    _, raw_map = monthly_missed_views(board)
+    if not raw_map:
+        return adopt
+    out = []
+    for x in adopt:
+        if isinstance(x, dict) and x.get("candidate_id") is None and not x.get("evidence"):
+            key = (str(x.get("type") or ""), str(x.get("target") or ""))
+            if key in raw_map:
+                out.append({**x, "evidence": list(raw_map[key])})
+                continue
+        out.append(x)
+    return out
 
 
 def verdicts(view: View) -> list[dict]:
@@ -156,26 +275,40 @@ def for_reader(board: Board, fresh_comments: list[Comment], blind: bool = True) 
     return out if blind else {**out, **_behavior(board), **_goal(board)}
 
 
-def for_judge(board: Board, blind: bool = True) -> dict:
-    """판단: 말은 이유 이름·횟수·ID 로만, 행동은 전부. 월간에는 지난 판정을 보지 않고 다시 판정한다."""
+def for_judge(board: Board, blind: bool = True, *, include_answers: bool = False) -> dict:
+    """판단: 말은 이유 이름·횟수·ID 로만, 행동은 전부. 월간에는 지난 판정을 보지 않고 다시 판정한다.
+    include_answers=True 는 2명 단방향(DuoBrain)처럼 별도 Reader 턴이 없을 때 코멘트 원문만 차단하고 Q&A 답은 넘긴다."""
     v = board.view
-    out = {**_base(board), **_goal(board), "candidates": candidates(board), "resting": resting(board),
-           **cases(board, issues(board), answer_names(v) if blind else answers(v), contexts(v, names_only=blind),
+    said = answers(v) if (not blind or include_answers) else answer_names(v)
+    ctxs = contexts(v, names_only=blind and not include_answers)
+    out = {**_base(board), **_goal(board), "candidates": candidates(board, with_intents=True), "resting": resting(board),
+           **cases(board, issues(board), said, ctxs,
                    past=board.kind != "monthly" or not blind, words=None if blind else board.new_comments)}
-    return {**out, "facts": facts(v)} if board.kind == "onboarding" else out
+    if board.kind == "onboarding":
+        out["facts"] = facts(v)
+    elif board.kind == "monthly":
+        if (closed := monthly_closed_or_solved(board)):
+            out["closed_or_solved"] = closed
+        if (missed := monthly_missed_views(board)[0]):
+            out["missed_uses"] = missed
+    return out
 
 
 def for_coach(board: Board, judged: dict, blind: bool = True) -> dict:
     """코치: 원문과 판정 결과. judged = 이번 차례의 판정 (desk)."""
     v = board.view
-    adopted = {x["candidate_id"] for x in judged.get("adopt", []) if x.get("candidate_id")}
+    adopt_list = judged.get("adopt") if isinstance(judged.get("adopt"), list) else []
+    adopted = {x["candidate_id"] for x in adopt_list if isinstance(x, dict) and x.get("candidate_id")}
     out = {**_base(board), **_goal(board), "new_issues": candidates(board, adopted), "judged": judged, "tone": board.tone, "resting": resting(board),
            "protected": gates.protected_text(v), "unknown": board.unknown,
-           **cases(board, _as_judged(issues(board), judged), answers(v), contexts(v, names_only=False), past=False, words=board.new_comments,
+           **cases(board, _as_judged(issues(board), judged, board), answers(v), contexts(v, names_only=False), past=False, words=board.new_comments,
                    behavior=not blind, judged=judged.get("verdicts"))}
     if board.kind == "onboarding":
         out["cashflow"] = (v.facts or {}).get("cashflow")
-    return out if blind else {**out, "candidates": candidates(board), **({"facts": facts(v)} if board.kind == "onboarding" else {})}
+    out["money_refs"] = money.refs(board, {i["target"] for i in out["cases"]} | {i["target"] for i in out["new_issues"]})
+    out["claim_refs"] = claims.refs(board, {i["target"] for i in out["cases"]} | {i["target"] for i in out["new_issues"]})
+    out["message_phrases"] = list(claims.PHRASES)
+    return out if blind else {**out, "candidates": candidates(board, with_intents=True), **({"facts": facts(v)} if board.kind == "onboarding" else {})}
 
 
 # ---------------------------------------------------------------- 쟁점별 묶음
@@ -234,21 +367,59 @@ def cases(board: Board, shown: list[dict], said: list[dict], ctx: list[dict], *,
     return rest
 
 
-def _as_judged(shown: list[dict], judged: dict) -> list[dict]:
-    """이번 차례에 판단이 확정한 것은 확정으로, 종료한 것은 빼고. 저장은 피드백 끝이라 보드에는 아직 없다."""
+def _as_judged(shown: list[dict], judged: dict, board: Board | None = None) -> list[dict]:
+    """이번 차례에 판단이 확정한 것은 확정으로, 종료한 것은 빼고, 새로 확정 채택·월간 재오픈한 것도 포함한다."""
     confirm = judged.get("confirm") if isinstance(judged.get("confirm"), list) else []
     closing = {x.get("issue_id") for x in judged.get("close") or [] if isinstance(x, dict)} if isinstance(judged.get("close"), list) else set()
-    return [{**i, "certainty": "확정" if i["can_confirm"] and i["issue_id"] in confirm else i["certainty"]} for i in shown
-            if i["issue_id"] not in closing]
+    out = [{**i, "certainty": "확정" if i["can_confirm"] and i["issue_id"] in confirm else i["certainty"]} for i in shown
+           if i["issue_id"] not in closing]
+    if board is None or board.kind == "onboarding":
+        return out
+    v = board.view
+    have = {i["issue_id"] for i in out}
+    cands = {c["candidate_id"]: c for c in candidates(board)}
+    adopt_list = judged.get("adopt") if isinstance(judged.get("adopt"), list) else []
+    for x in adopt_list:
+        if isinstance(x, dict) and x.get("certainty") == "확정" and (cid := x.get("candidate_id")) in cands and cid not in have:
+            c = cands[cid]
+            if not c.get("can_confirm"):
+                continue
+            out.append({**c, "issue_id": cid, "certainty": "확정", "newly_adopted": True, "now": {"status": "유지"}})
+            have.add(cid)
+    if board.kind == "monthly":
+        heads = {i["issue_id"]: i for i in v.issues}
+        keep = gates.protected_text(v)
+        reopen_list = judged.get("reopen") if isinstance(judged.get("reopen"), list) else []
+        for x in reopen_list:
+            if isinstance(x, dict) and (iid := x.get("issue_id")) in heads and iid not in have and iid not in closing:
+                last = v.status_of(iid)
+                if last is None or last["status"] != "종료":
+                    continue
+                h = heads[iid]
+                out.append({"issue_id": iid, "type": h["type"], "target": h["target"], "certainty": h["certainty"],
+                            "can_confirm": can_confirm(h, v), "found_on": h["found_at"][:10],
+                            "protected": gates.is_protected(h["target"], keep), "before": "종료",
+                            "now": {"status": "유지"}, "reopened": True})
+                have.add(iid)
+    return out
 
 
 def for_single(board: Board) -> dict:
     v = board.view
-    out = {**_base(board), **_goal(board), "candidates": candidates(board), "resting": resting(board), "protected": gates.protected_text(v),
+    out = {**_base(board), **_goal(board), "candidates": candidates(board, with_intents=True, with_targets=True),
+           "resting": resting(board), "protected": gates.protected_text(v),
            "tone": board.tone, "unknown": board.unknown,
            **cases(board, issues(board), answers(v), contexts(v, names_only=False), past=True, words=board.new_comments)}
     if board.kind == "onboarding":
         out["facts"] = facts(v)
+    elif board.kind == "monthly" and not board.own_states:
+        if (closed := monthly_closed_or_solved(board)):
+            out["closed_or_solved"] = closed
+        if (missed := monthly_missed_views(board)[0]):
+            out["missed_uses"] = missed
+    out["money_refs"] = money.refs(board)
+    out["claim_refs"] = claims.refs(board)
+    out["message_phrases"] = list(claims.PHRASES)
     return {**out, **_own(board)} if board.own_states else out
 
 

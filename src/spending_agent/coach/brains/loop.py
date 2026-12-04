@@ -10,10 +10,13 @@ turn   도구 호출 → 결과 → … → 차례를 끝내는 도구 하나 (h
 from __future__ import annotations
 
 import json
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from ...baseline.llm import LLM
+from .. import arguments, ops
+from ..security import POLICY_VERSION, call_llm
 from . import gates
 
 MAX_STEPS = 6
@@ -62,22 +65,33 @@ class Meter:
     by_role: dict = field(default_factory=dict)
     stops: dict = field(default_factory=dict)                       # 거절·길이 한도로 끝난 호출
     blocked: int = 0                                                # 막힌 이동
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
     def add(self, role: str, step) -> None:
-        self.calls += 1
-        self.input_tokens += step.usage.get("input_tokens", 0)
-        self.output_tokens += step.usage.get("output_tokens", 0)
-        self.seconds += step.seconds
-        self.cached_tokens += step.usage.get("cache_read", 0)
-        self.reasoning_tokens += step.usage.get("reasoning", 0)
-        if (stop := step.usage.get("stop")):
-            self.stops[stop] = self.stops.get(stop, 0) + 1
-        self.by_role[role] = self.by_role.get(role, 0) + 1
+        with self._lock:
+            self.calls += 1
+            self.input_tokens += step.usage.get("input_tokens", 0)
+            self.output_tokens += step.usage.get("output_tokens", 0)
+            self.seconds += step.seconds
+            self.cached_tokens += step.usage.get("cache_read", 0)
+            self.reasoning_tokens += step.usage.get("reasoning", 0)
+            if (stop := step.usage.get("stop")):
+                self.stops[stop] = self.stops.get(stop, 0) + 1
+            self.by_role[role] = self.by_role.get(role, 0) + 1
+
+    def add_tool(self, n: int = 1) -> None:
+        with self._lock:
+            self.tools += n
+
+    def add_blocked(self, n: int = 1) -> None:
+        with self._lock:
+            self.blocked += n
 
     def meta(self) -> dict:
-        return {"calls": self.calls, "input_tokens": self.input_tokens, "output_tokens": self.output_tokens,
-                "seconds": round(self.seconds, 1), "tool_calls": self.tools, "cached_tokens": self.cached_tokens, "reasoning_tokens": self.reasoning_tokens, "by_role": dict(self.by_role),
-                "stops": dict(self.stops), "blocked": self.blocked}
+        with self._lock:
+            return {"calls": self.calls, "input_tokens": self.input_tokens, "output_tokens": self.output_tokens,
+                    "seconds": round(self.seconds, 1), "tool_calls": self.tools, "cached_tokens": self.cached_tokens, "reasoning_tokens": self.reasoning_tokens, "by_role": dict(self.by_role),
+                    "stops": dict(self.stops), "blocked": self.blocked, "security_policy": POLICY_VERSION}
 
 
 def parse_json(text: str) -> dict | None:
@@ -95,14 +109,17 @@ def parse_json(text: str) -> dict | None:
 
 
 def _run(tools: dict[str, Tool], name: str, args) -> dict:
+    ops.guard_commit()
     if name not in tools:
         return {"error": f"없는 도구 {name}"}
     if not isinstance(args, dict):
         return {"error": "인자는 사전이어야 한다"}
+    if not arguments.valid(args, tools[name].parameters):
+        return {"error": "도구 인자의 형식·범위가 맞지 않는다"}
     try:
         return tools[name].run(args)
-    except (KeyError, TypeError, ValueError) as e:
-        return {"error": f"인자가 틀렸다: {type(e).__name__} {e}"}
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return {"error": "도구 인자의 형식·범위가 맞지 않는다"}
 
 
 def talk(llm: LLM, role: str, system: str, transcript: list[dict], tools: list[Tool], meter: Meter, seen: list) -> dict:
@@ -112,13 +129,13 @@ def talk(llm: LLM, role: str, system: str, transcript: list[dict], tools: list[T
         last = n >= MAX_STEPS
         if last and tools:
             transcript.append({"role": "user", "text": NO_MORE, "closed": [t.spec() for t in tools]})   # 연결부가 닫힌 목록을 알아야 할 때가 있다
-        step = llm.step(system, transcript, [] if last else [t.spec() for t in tools])
+        step = call_llm(llm, role, system, transcript, [] if last else [t.spec() for t in tools])
         meter.add(role, step)
         transcript.append({"role": "assistant", "text": step.text, "calls": step.calls, "native": step.native})
         if step.calls:
             for c in step.calls:
                 out = {"error": "도구를 더 쓸 수 없다"} if last else _run(by, c.name, c.args)
-                meter.tools += 1
+                meter.add_tool()
                 if "error" not in out:
                     seen.append(gates.grounds(out, c.args))
                 transcript.append({"role": "tool", "call_id": c.id, "name": c.name,
@@ -145,20 +162,21 @@ def turn(llm: LLM, role: str, system: str, transcript: list[dict], tools: list[T
         last = n >= MAX_STEPS
         if last:
             transcript.append({"role": "user", "text": NO_MORE_MOVE + names})
-        step = llm.step(system, transcript, specs)
+        step = call_llm(llm, role, system, transcript, specs)
         meter.add(role, step)
         transcript.append({"role": "assistant", "text": step.text, "calls": step.calls, "native": step.native})
         for c in step.calls:
             if c.name in ends or c.name.startswith(MOVES):
                 args = c.args if isinstance(c.args, dict) else {}
-                why = ends[c.name].take(args) if c.name in ends else f"지금은 갈 수 없다. 고를 수 있는 것: {names}"
+                ops.guard_commit()
+                why = "이동 인자의 형식·범위가 맞지 않는다" if not arguments.bounded(args) else ends[c.name].take(args) if c.name in ends else f"지금은 갈 수 없다. 고를 수 있는 것: {names}"
                 if why is None:
                     return c.name, args
                 blocked, out = blocked + 1, {"error": why}
-                meter.blocked += 1
+                meter.add_blocked()
             else:
                 out = {"error": "자료 도구를 더 쓸 수 없다"} if last else _run(by, c.name, c.args)
-                meter.tools += 1
+                meter.add_tool()
                 if "error" not in out:
                     seen.append(gates.grounds(out, c.args))
             transcript.append({"role": "tool", "call_id": c.id, "name": c.name,

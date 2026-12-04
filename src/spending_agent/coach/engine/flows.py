@@ -14,7 +14,7 @@ from collections.abc import Iterable
 from ..types import Tx
 
 SAVING = {"저축"}
-SKIP = {"카드대금", "충전"}          # 이미 센 결제의 돈
+SKIP = {"카드대금", "충전", "내부이체"}          # 이미 센 결제 또는 명시적으로 분류된 내 계좌 간 이동
 SETTLE = {"정산"}                    # 대신 낸 돈을 돌려받은 것 → 지출에서 뺀다
 DAY = dt.timedelta(days=1)
 

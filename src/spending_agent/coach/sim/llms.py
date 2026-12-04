@@ -13,11 +13,13 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from ...baseline.llm import LLM, Step, ToolCall
+from .. import consent, ops
 from ..claude import AnthropicMessages
 from ..gpt import GPT
 from ..provider import Guard, ProviderStop
@@ -61,12 +63,16 @@ class Spend:
 class Budget:
     def __init__(self, llm: LLM, spend: Spend):
         self.llm, self.spend, self.model = llm, spend, llm.model
+        self._lock = threading.Lock()
 
     def step(self, system: str, transcript: list[dict], tools: list[dict]) -> Step:
-        if self.spend.usd >= self.spend.max_usd:
-            raise BudgetExceeded(f"예산 {self.spend.max_usd:.2f}달러를 다 썼다 ({self.spend.usd:.2f}달러, {self.spend.calls}번)")
+        with self._lock:
+            if self.spend.usd >= self.spend.max_usd:
+                raise BudgetExceeded(f"예산 {self.spend.max_usd:.2f}달러를 다 썼다 ({self.spend.usd:.2f}달러, {self.spend.calls}번)")
         out = self.llm.step(system, transcript, tools)
-        self.spend.add(out.usage)
+        ops.observe_usage(out.usage)
+        with self._lock:
+            self.spend.add(out.usage)
         return out
 
 
@@ -92,6 +98,9 @@ class Recorder:
         self.llm, self.path, self.model = llm, Path(path), llm.model
         self.replayed = self.called = 0
         self._log = self._read()
+        self._used: set[int] = set()
+        self._cleaned = False
+        self._lock = threading.Lock()
 
     def _read(self) -> list[dict]:
         if not self.path.exists():
@@ -106,21 +115,28 @@ class Recorder:
 
     def step(self, system: str, transcript: list[dict], tools: list[dict]) -> Step:
         key = fingerprint(self.model, system, transcript, tools)
-        if self.replayed < len(self._log):
-            x = self._log[self.replayed]
-            if x["key"] != key:
-                raise RecordMismatch(f"{self.path} {self.replayed + 1}번째: 기록할 때와 입력이 다르다 (프롬프트·코드·데이터가 바뀜). 다른 폴더로 돌린다")
-            self.replayed += 1
-            return Step(text=x["text"], calls=[ToolCall(**c) for c in x["calls"]], usage=x["usage"], seconds=x["seconds"], native=x["native"])
+        consent.require()
+        with self._lock:
+            if self.replayed < len(self._log):
+                hit = next((i for i, x in enumerate(self._log) if i not in self._used and x["key"] == key), None)
+                if hit is None:
+                    raise RecordMismatch(f"{self.path} {self.replayed + 1}번째: 기록할 때와 입력이 다르다 (프롬프트·코드·데이터가 바뀜). 다른 폴더로 돌린다")
+                self._used.add(hit)
+                ops.replayed()
+                self.replayed += 1
+                x = self._log[hit]
+                return Step(text=x["text"], calls=[ToolCall(**c) for c in x["calls"]], usage=x["usage"], seconds=x["seconds"], native=x["native"])
         out = self.llm.step(system, transcript, tools)
-        self.called += 1
         line = {"key": key, "text": out.text, "calls": [{"id": c.id, "name": c.name, "args": c.args} for c in out.calls],
                 "usage": out.usage, "seconds": round(out.seconds, 2), "native": _plain(out.native)}
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        if not self.called - 1:                              # 끊긴 줄이 남아 있으면 지우고 잇는다
-            self.path.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in self._log), encoding="utf-8", newline="\n")
-        with self.path.open("a", encoding="utf-8", newline="\n") as f:
-            f.write(json.dumps(line, ensure_ascii=False, default=str) + "\n")
+        with consent.result_commit(), self._lock:
+            self.called += 1
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            if not self._cleaned:                              # 끊긴 줄이 남아 있으면 한 번만 지우고 잇는다
+                self._cleaned = True
+                self.path.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in self._log), encoding="utf-8", newline="\n")
+            with self.path.open("a", encoding="utf-8", newline="\n") as f:
+                f.write(json.dumps(line, ensure_ascii=False, default=str) + "\n")
         return out
 
 

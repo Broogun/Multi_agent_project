@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 
 from ...baseline.llm import ScriptedLLM, Step, ToolCall
+from ..brains import eun
 from ..engine.candidates import REPEAT
 
 ASK_MIN = 2                  # 같은 이유가 이만큼이면 인정하지 않는다 (규칙일 뿐이다)
@@ -24,7 +25,15 @@ def read_task(transcript: list[dict]) -> tuple[str, dict, list[str]]:
 
 def role_of(system: str) -> str:
     line = system.split("\n", 1)[0]
-    return next(r for r, w in (("single", "싱글"), ("reader", "유저 이해"), ("judge", "역할: 판단"), ("coach", "코치")) if w in line)
+    return next(r for r, w in (
+        ("single", "싱글"),
+        ("analyst", "유저 이해(분석)"),
+        ("reader", "유저 이해"),
+        ("issue_judge", "역할: 쟁점 판단"),
+        ("judge", "역할: 판단"),
+        ("strategist", "역할: 전략가"),
+        ("coach", "코치"),
+    ) if w in line)
 
 
 def label(d: dict) -> dict:
@@ -40,14 +49,14 @@ def label(d: dict) -> dict:
 
 
 def questions(d: dict) -> dict:
-    return {"questions": [{"target": i["target"], "text": f"{i['target']}은(는) 주로 어떤 때 쓰세요?", "options": ["귀찮아서", "약속", "일 때문에"]}
+    return {"questions": [{"target": i["target"], "text": f"{eun(i['target'])} 주로 어떤 때 쓰세요?", "options": ["귀찮아서", "약속", "일 때문에"]}
                           for i in d["items"]]}
 
 
 def statements(d: dict) -> dict:
     f = d["facts"] or {"habits": []}
     said = {a["target"]: ", ".join([*a["choices"], *([a["text"]] if a["text"] else [])]) for a in d["answers"] if a["kind"] == "reason"}
-    return {"statements": [{"target": h["use"], "text": f"{h['use']}에 한 달에 {h['monthly']:,}원쯤 쓰고, 이유는 {said.get(h['use'], '아직 몰라요')}."}
+    return {"statements": [{"target": h["use"], "text": f"{h['use']}에 쓰는 이유는 {said.get(h['use'], '아직 몰라요')}."}
                            for h in f["habits"][:6]]}
 
 
@@ -100,22 +109,18 @@ def propose(d: dict, confirmed: set[str]) -> list[dict]:
             continue
         if i["type"] in ("습관 지출", "지출 급증", REPEAT):
             out.append({"issue_id": i["issue_id"], "target": i["target"], "action": "줄이기", "strength": {"per_week": 1},
-                        "text": f"{i['target']}을(를) 주 1번만 줄여 볼까요?"})
+                        "text": f"{i['target']}을(를) 줄여 볼까요?"})
         elif i["type"] == "새 결제":
             out.append({"issue_id": i["issue_id"], "target": i["target"], "action": "해지", "strength": {}, "text": f"{i['target']}을(를) 계속 쓰시나요?"})
     return out[:3]
 
 
 def speak(d: dict) -> dict:
-    tone = (d.get("tone") or {}).get("name", "")
     broken = [p for p in promised(d) if p.get("state") in ("안 지킴", "일부 지킴")]
-    words = [f"이번 점검이에요. ({tone})"] + [f"{f['target']} 제안은 {f['state']}이에요." for f in broken]
-    f = d.get("forecast")
-    if f:
-        words.append(f"이번 달은 {f['expected']:,}원쯤 남을 것 같아요.")
+    ref = next((f["ref"] for f in d.get("money_refs", []) if f["metric"] == "forecast_expected"), None)
     asks = [{"target": i["target"], "text": f"{i['target']}은(는) 요즘 어떤 때 쓰세요?", "options": ["일 때문에", "귀찮아서"], "multi": True}
             for i in d["cases"] if i["certainty"] == "잠정" and not i["can_confirm"]][:2]
-    return {"questions": asks, "addressed": [f["proposal_id"] for f in broken], "message": " ".join(words)}
+    return {"questions": asks, "addressed": [f["proposal_id"] for f in broken], "message": ref or "이번 점검이에요."}
 
 
 def goal(d: dict) -> dict | None:
@@ -133,32 +138,90 @@ def move(to: str, args: dict) -> Step:
     return Step(calls=[ToolCall("m", "respond_to_user" if say else f"handoff_to_{to}", args if say else {"reason": "정해진 순서", **args})])
 
 
+def _issue_judge(name: str, d: dict) -> dict:
+    """케이스 6 쟁점별 Judge 가짜 규칙."""
+    if name.startswith("제안승인:"):
+        return {"approve": [p["n"] for p in d.get("proposed", [])], "reject": []}
+    kind, item = d.get("item_kind"), d.get("item") or {}
+    if kind == "candidate":
+        if item.get("protected"):
+            return {"adopt": False}
+        cert = "잠정" if d["kind"] == "onboarding" else ("확정" if item.get("can_confirm") else "잠정")
+        vs = ([{"reason": r["reason"], "verdict": "인정 안 함" if r["count"] > ASK_MIN else "보류", "evidence": r["comment_ids"]}
+               for r in item.get("intents", []) if r.get("comment_ids")] if cert == "확정" and d["kind"] != "onboarding" else [])
+        return {"adopt": True, "certainty": cert, "verdicts": vs}
+    if kind == "missed_use":
+        return {"adopt": False}
+    if kind == "closed_or_solved":
+        helped = any(p.get("decision") == "수락" for p in item.get("promises", []))
+        if item.get("last_status") == "해결" and not helped:
+            return {"close": {"reason": "제안 없이 줄었다"}}
+        return {}
+    now = item.get("now") or {}
+    helped = any(p.get("decision") == "수락" for p in item.get("promises", []))
+    confirm = item.get("certainty") == "잠정" and bool(item.get("can_confirm")) and now.get("status") == "유지"
+    close = {"reason": "제안 없이 줄었다"} if now.get("status") == "해결" and not helped else None
+    vs = [{"reason": r["reason"], "verdict": "인정 안 함" if r["count"] > ASK_MIN else "보류", "evidence": r["comment_ids"]}
+          for r in item.get("intents", []) if r.get("comment_ids")]
+    return {"confirm": confirm, "close": close, "verdicts": vs}
+
+
+def _strategist(d: dict) -> dict:
+    """케이스 6 Strategist 가짜 규칙."""
+    if d["kind"] == "onboarding":
+        return {"goal_proposal": goal(d), "plan_notes": "목표안"}
+    rest, out = " ".join(d["resting"]), []
+    for i in d["cases"]:
+        if i.get("protected") or i["target"] in rest:
+            continue
+        if not (i.get("newly_adopted") or i.get("reopened") or (i.get("now") and i["now"]["status"] == "유지")):
+            continue
+        if i["type"] in ("습관 지출", "지출 급증", REPEAT):
+            out.append({"issue_id": i["issue_id"], "target": i["target"], "action": "줄이기", "strength": {"per_week": 1},
+                        "text": f"{i['target']}을(를) 주 1번만 줄여 볼까요?"})
+        elif i["type"] == "새 결제":
+            out.append({"issue_id": i["issue_id"], "target": i["target"], "action": "해지", "strength": {},
+                        "text": f"{i['target']}을(를) 계속 쓰시나요?"})
+    return {"proposals": out[:3], "plan_notes": "전략 조합"}
+
+
 def policy(system: str, transcript: list[dict], tools: list[dict]) -> Step:
     role, (name, d, _) = role_of(system), read_task(transcript)
     to = None                                                        # 멀티가 고르는 다음 차례
+    has_move = any(t["name"] in ("respond_to_user", "submit") or t["name"].startswith("handoff_to_") for t in tools)
     simple = {"코멘트 읽기": label, "질문 만들기": questions, "확인 문장 만들기": statements}.get(name)
     if simple:
         out = simple(d)
+    elif role == "analyst":
+        out = {"contexts": [{"text": f"{a['target']}: {a['text']}"[:40], "start": d["today"], "end": None, "ref": a["question_id"]}
+                            for a in d["new_answers"]]}
+    elif role == "issue_judge":
+        out = _issue_judge(name, d)
+    elif role == "strategist":
+        out = _strategist(d)
     elif role == "reader":
         out = {"contexts": [{"text": f"{a['target']}: {a['text']}"[:40], "start": d["today"], "end": None, "ref": a["question_id"]}
                             for a in d["new_answers"]], "labels": []}
         to = "judge"
     elif role == "judge":
-        out = {**judge(d), "approve": [p["n"] for p in d.get("proposed", [])], "reject": []}
-        to = "coach"
+        out = ({**judge(d), "approve": [p["n"] for p in d.get("proposed", [])], "reject": []} if has_move
+               else ({"adopt": judge(d)["adopt"]} if d["kind"] == "onboarding" else judge(d)))
+        to = "coach" if has_move else None
+    elif role == "coach" and not has_move and "approved" in d:         # 케이스 6 코치 (Strategist 가 제안을 이미 만듦)
+        out = {"message": "지난 내역을 확인했어요."} if d["kind"] == "onboarding" else {**speak(d), "objection": None}
     elif d["kind"] == "onboarding":
-        out = {"goal_proposal": goal(d), "message": "3개월 내역을 확인했어요.", **(judge(d) if role == "single" else {})}
+        out = {"goal_proposal": goal(d), "message": "지난 내역을 확인했어요.", **(judge(d) if role == "single" else {})}
         out |= {"confirm": [], "verdicts": []} if role == "single" else {}
-        to = "user"
+        to = "user" if has_move else None
     else:
         extra = {}
         if "levels" in (d.get("tone") or {}):
             extra = own(d)
             d = with_own(d, extra)
         mine = {**judge(d), **extra} if role == "single" else {}
-        sure = {i["issue_id"] for i in d["cases"] if i["certainty"] == "확정"} | set((mine or d["judged"])["confirm"])
+        sure = {i["issue_id"] for i in d["cases"] if i["certainty"] == "확정"} | set((mine or d["judged"]).get("confirm") or [])
         out = {**mine, **speak(d), "proposals": propose(d, sure)}
-        to = "judge" if out["proposals"] and not d.get("approved") else "user"
+        to = ("judge" if out["proposals"] and not d.get("approved") else "user") if has_move else None
         if to == "judge" and role == "coach":
             out["send_if_approved"] = True
     if any(t["name"] == "submit" for t in tools):                    # 순서를 고정한 조건
