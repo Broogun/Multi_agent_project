@@ -44,7 +44,7 @@ _PRIVATE = frozenset(("user_id", "account_id", "institution", "결제수단", "�
 _TOOLS = {
     "comments": {"since", "total", "comments"}, "transactions": {"since", "total", "rows"},
     "use_detail": {"usual_week", "weeks"}, "issue_history": {"issue_id", "type", "target", "certainty", "ledger", "proposals", "verdicts"},
-    "effect": {"effect"}, "goal_plan": {"plan"},
+    "effect": {"effect", "proposal_limit"}, "goal_plan": {"plan"},
     "compare_plans": {"status", "value", "calc", "sources", "as_of", "caveats", "own_cost", "own_cost_calc", "candidates", "reason"},
     "open_search_panel": {"opened", "panel_id", "notice", "reason"},
 }

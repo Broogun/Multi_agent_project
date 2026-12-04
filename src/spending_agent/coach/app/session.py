@@ -14,7 +14,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from ...search.link_sites import links_for
-from .. import ops, schedule
+from .. import control, lifecycle, ops, schedule
 from ..brains import Brain
 from ..engine.effects import saved_now
 from ..engine.rules import RuleEngine
@@ -248,12 +248,26 @@ class AppSession:
 
     # ------------------------------------------------------------------ 화면에 내보내기
     def snapshot(self) -> dict:
-        with self.lock:
+        with self.lock, lifecycle.operation(self.service) as basis:
             sv, phase = self.service, self.phase
+            if phase != "new":
+                self.sent = {r["거래ID"]: r for r in sv.store.view(self.clock.isoformat()).rows}
             out: dict = {"persona": self.pid, "phase": phase, "error": self.error, "consents": CONSENTS, "mode": self.mode,
                          "today": self.day.isoformat() if self.day else None,
                          "end": (self.world.end - DAY).isoformat(),
                          "goal_min": (self.clock.date() + DAY).isoformat()}    # 목표 기한은 서비스 시계의 다음 날부터
+            consent = sv.store.ai_consent()
+            if self.mode.get("id") == "unspecified":
+                analysis = "판단 방식 미지정"
+            elif not self.mode.get("real"):
+                analysis = "가상 데이터 · 로컬 판단 시연"
+            elif not consent["enabled"]:
+                analysis = "외부 AI 분석 꺼짐"
+            elif not control.state()["enabled"]:
+                analysis = "외부 AI 분석 운영 중지"
+            else:
+                analysis = "외부 AI 분석 허용 · 필요한 정보만 전송"
+            out["analysis_status"] = analysis
             if phase == "connected":
                 out["questions"] = self._with_basis(sv.questions(self.clock.isoformat()))
                 out["progress"] = self._progress(out["questions"])
@@ -287,22 +301,23 @@ class AppSession:
                 out["start"] = self.d0.isoformat()                    # 운영 첫날. 이 전에는 "내일부터"라고 알린다
                 out["settings"] = self._settings()
                 out["links"] = links_for("public_benefit")            # 허용한 사이트의 주소만 (docs/06)
+            basis.check()
             return out
 
     def _home(self) -> dict:
-        """홈에 보여 줄 것: 가장 최근 피드백의 이번 달 예상, 수락한 제안(절약), 아직 답하지 않은 제안 수, 월말 달성도.
-        숫자는 모두 리포트(서비스가 계산한 값)에서 가져온다. 새로 계산하지 않는다."""
+        """현재 거래의 예상은 계산 엔진에서 다시 얻고, 과거 점검·수락 기록은 그때 기록으로 구분한다."""
         last = self.reports[-1] if self.reports else None
         state = {f["proposal_id"]: f["state"] for f in (last or {}).get("follow_ups") or []}
         plans = [{"proposal_id": p["proposal_id"], "target": p["target"], "action": p["action"], "text": p["text"],
-                  "monthly": (p.get("effect") or {}).get("monthly"), "state": state.get(p["proposal_id"], "아직 모름"),
+                  "monthly": (p.get("effect") or {}).get("monthly") if self.service.proposal_current(p["proposal_id"]) else None,
+                  "state": state.get(p["proposal_id"], "아직 모름"),
                   "accepted_on": r["feedback_at"][:10]}
                  for r in self.reports for p in r.get("proposals", []) if self.reactions.get(p["proposal_id"]) == "수락"]
         monthly = next((r for r in reversed(self.reports) if r.get("achievement")), None)
         return {"as_of": last["feedback_at"][:10] if last else None, "kind": last["kind"] if last else None,
-                "forecast": (last or {}).get("forecast"), "plans": plans,
+                "forecast": self.service.current_forecast(self.clock.isoformat()), "forecast_as_of": self.clock.date().isoformat(), "plans": plans,
                 "pending": sum(1 for p in _shown(last or {}) if p["proposal_id"] not in self.reactions),
-                "achievement": monthly["achievement"] if monthly else None}
+                "achievement": monthly["achievement"] if monthly and self.service.report_status(monthly)["current"] else None}
 
     def _understood(self, r: dict) -> list[dict]:
         """이 점검에서 처음 읽은 코멘트와 거기서 뽑은 이유. 지난 점검 뒤부터 이번 점검까지 쓴 것이다."""
@@ -365,8 +380,10 @@ class AppSession:
 
     def _report(self, r: dict) -> dict:
         out = {k: r.get(k) for k in REPORT_KEYS}
+        status = self.service.report_status(r)
+        out["stale"], out["stale_notice"] = not status["current"], status["notice"]
         out["safe"] = bool((r.get("meta") or {}).get("safe"))
-        out["proposals"] = _shown(r)
+        out["proposals"] = [{**p, "available": self.service.proposal_current(p["proposal_id"])} for p in _shown(r)]
         # 쟁점의 근거 거래: 무엇을 말하는지 화면에서 이름으로 보인다
         out["issues"] = [{**i, "items": [{k: self.sent[t][k] for k in ("날짜", "내용", "금액")} for t in i.get("evidence") or [] if t in self.sent]}
                          for i in r.get("issues") or []]

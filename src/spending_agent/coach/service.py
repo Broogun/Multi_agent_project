@@ -12,9 +12,10 @@ from __future__ import annotations
 
 import dataclasses
 import datetime as dt
+import json
 from collections.abc import Callable, Iterable
 
-from . import claims, consent, money, ops, schedule
+from . import claims, consent, lifecycle, money, ops, proposal_limits, provenance, schedule
 from .brains import Brain, Draft, gates
 from .engine import Engine
 from .engine import questions as qs
@@ -214,6 +215,7 @@ class CoachService:
         """보고서(사실 / 잠정 쟁점 / 모르는 것)와 목표안."""
         at = stamp(at)
         if self.store.phase != "new" and (done := next((r for r in self.store.reports() if r["kind"] == "onboarding"), None)):
+            lifecycle.require_report(self, done)
             return done
         self._need("connected")
         if self.questions(at):
@@ -255,6 +257,35 @@ class CoachService:
         self._need("live")
         return self.store.add_comment(tx_id, text, self._fresh(at))
 
+    def amend_transaction(self, event_id: str, tx_id: str, replacement: dict | None, at: str) -> bool:
+        """정정/수집 행 무효화용 서버 진입점. 모델 도구로 제공하지 않는다."""
+        at = self._fresh(at)
+        with self.store.transaction():
+            changed = self.store.change_transaction(event_id, tx_id, replacement, at)
+            if changed:
+                view = self.store.view(at)
+                period = (view.facts or {}).get("period")
+                if period:
+                    anchor = dt.date.fromisoformat(period["to"]) + dt.timedelta(days=1)
+                    baseline = dataclasses.replace(view, cutoff=stamp(anchor), rows=tuple(r for r in view.rows if r["날짜"] < anchor.isoformat()))
+                    facts = self.engine.facts(baseline)
+                    self.store._write("INSERT INTO facts (user_id, at, body) VALUES (?, ?, ?) ON CONFLICT (user_id, at) DO UPDATE SET body = excluded.body",
+                                      (self.store.user_id, at, json.dumps(facts, ensure_ascii=False, sort_keys=True)))
+            return changed
+
+    def report_status(self, report: Report) -> dict:
+        return lifecycle.report_status(self, report)
+
+    def proposal_current(self, proposal_id: str) -> bool:
+        report = next((r for r in self.store.reports() if any(p["proposal_id"] == proposal_id for p in r["proposals"])), None)
+        return bool(report and lifecycle.proposal_current(self, report))
+
+    def current_forecast(self, at: str) -> dict | None:
+        with lifecycle.operation(self) as basis:
+            value = self.engine.forecast(self.store.view(stamp(at)))
+            basis.check()
+            return value
+
     def react(self, proposal_id: str, decision: str, at: str) -> Reaction:
         at = self._fresh(at)
         p = next((x for x in self.store.view(at).proposals if x["proposal_id"] == proposal_id), None)
@@ -271,6 +302,8 @@ class CoachService:
                 kept = dataclasses.replace(view, reactions=tuple(x for x in view.reactions if x["proposal_id"] != proposal_id or x["decision"] == "수락"))
                 if any(f["proposal_id"] == proposal_id and f["state"] == "안 지킴" for f in self.engine.follow_ups(kept)):
                     raise FlowError("지키지 못한 제안은 다시 수락할 수 없다")
+            if not self.proposal_current(proposal_id) or p["action"] in gates.CUTS and gates.is_protected(p["target"], gates.protected_text(view)):
+                raise FlowError("자료·설정이 달라진 제안은 다음 점검에서 다시 확인한 뒤 수락해 주세요")
         r: Reaction = {"proposal_id": proposal_id, "decision": decision, "reacted_at": at}
         self.store.add_reaction(r)
         return r
@@ -296,13 +329,15 @@ class CoachService:
         at = schedule.cutoff_on(day)
         reports = self.store.reports()
         if (done := next((r for r in reports if r["feedback_at"] == at), None)):
+            lifecycle.require_report(self, done)
             return done
         if reports and reports[-1]["feedback_at"] > at:
             raise FlowError("지난 피드백보다 앞선 날이다")
 
         # 1~2. 그 시점까지로 고정하고, 지난 피드백 뒤에 쓴 코멘트에 이유를 붙인다
         view = self.store.view(at)
-        new = self.store.comments(at, after=reports[-1]["feedback_at"] if reports else None)
+        since = reports[-1]["feedback_at"] if reports else ""
+        new = [c for c in view.comments if c["written_at"] > since]
         new = list({c["tx_id"]: c for c in new}.values())          # 같은 거래를 고쳐 썼으면 마지막 글만 읽는다 (낡은 글은 판단구간에 보이지 않는다)
         labels = self._label(view, new)
         view = dataclasses.replace(view, labels={**view.labels, **{x["comment_id"]: x for x in labels}})
@@ -379,6 +414,9 @@ class CoachService:
         heads = {i["issue_id"]: i for i in view.issues}
         with self.store.transaction():
             consent.guard_commit()
+            for proposal in d.proposals:
+                if why := proposal_limits.problem(view, proposal):
+                    raise ValueError(why)
             fixed = {x["comment_id"]: x for x in gates.clean_labels(
                 [c for c in view.comments if c["comment_id"] in {x.get("comment_id") for x in d.relabels}], d.relabels)}
             new = {x["comment_id"] for x in labels}                          # 판단하며 고친 이유는 다음 피드백부터 쓴다
@@ -456,6 +494,11 @@ class CoachService:
                          "claims_policy": claims.POLICY, "claim_facts": claim_facts,
                          "ai_consent_policy": consent.VERSION,
                          "ai_consent_revision": consent.current().revision if consent.current() else None,
+                         "input_basis": lifecycle.report_basis(self, at),
+                         "release": provenance.manifest(self),
+                         "proposal_limits_policy": proposal_limits.VERSION,
+                         "proposal_limit_bases": [{"proposal_id": p["proposal_id"], **limit} for p in proposals
+                                                  if (limit := proposal_limits.basis(view, p)) is not None],
                          "proposal_claims": [{"proposal_id": p["proposal_id"], "issue_id": p["issue_id"],
                                               "subject": p["target"], "action": p["action"], "strength": p["strength"],
                                               "nature": "proposal", "as_of": at} for p in proposals]},

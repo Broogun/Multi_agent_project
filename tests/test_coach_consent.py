@@ -102,6 +102,7 @@ def test_erasure_and_recreation_do_not_reactivate_an_old_operation():
     user.set_ai_consent(True, ["거래"], D0)
     old = scoped(user)
     user.erase()
+    user = store.user("u")                 # 삭제 전 핸들은 다시 연결한 세대의 쓰기 권한이 없다 (M4).
     user.add_consents(["거래"], D0)
     user.set_ai_consent(True, ["거래"], D0)
     with pytest.raises(RequestBlocked):

@@ -2,6 +2,7 @@
 
 GET  /                 화면
 GET  /api/state        세션 상태
+GET  /api/alternatives 개인정보·검색어 없이 허용된 안내 링크 조회 (세션·DB 비저장)
 POST /api/connect      {"consents": ["거래", ...]}
 POST /api/answer       {"question_id": "Q1", "choices": [...], "text": "..."}
 POST /api/onboarding   보고서·목표안 만들기
@@ -26,6 +27,7 @@ import threading
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from .alternatives import catalog
 from .session import AppSession
 
 STATIC = pathlib.Path(__file__).with_name("static")
@@ -129,6 +131,10 @@ def make_handler(get: Callable[[], AppSession], reset: Callable[[], None]):
             try:
                 if path in ("/", "/index.html"):
                     self._send(200, (STATIC / "index.html").read_bytes(), "text/html; charset=utf-8")
+                elif path == "/api/alternatives":
+                    if self.path != path:
+                        return self._json(400, {"error": "안내 링크 조회에는 검색어나 개인 정보를 보내지 않아요"})
+                    self._json(200, catalog())
                 elif path == "/api/state":
                     with gate:
                         self._json(200, get().snapshot())
