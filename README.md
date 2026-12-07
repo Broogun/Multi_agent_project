@@ -27,6 +27,22 @@
 2. **피드백 한 번의 안쪽 (하네스 4단계)**: 허용된 데이터 구성 → 제한된 판단·도구 실행 → 근거 검증·저장 → 종료·기록·재평가.
 3. **판단 구간은 쟁점 분할이 기본입니다.** 앞뒤(사실표·집계·장부·예상·게이트·저장)는 코드라서 같고, 가운데 판단 구간만 싱글·2명·스웜으로 갈아 끼워 같은 조건에서 비교합니다.
 
+## 🏗️ 시스템 아키텍처
+
+<p align="center">
+  <img src="docs/architecture/coach-system.png" alt="모아 시스템 아키텍처: 화면·서버, 코치 코어(서비스·엔진·저장소·판단 구간·게이트), LLM 전송 경계와 외부 서비스, 평가" width="960">
+</p>
+
+<sub>그림 원본: [coach-system.svg](docs/architecture/coach-system.svg)</sub>
+
+| 층 | 구성 | 위치 |
+|---|---|---|
+| 화면·서버 | 화면 한 장과 표준 라이브러리 HTTP JSON API. 대안 찾기는 허용 목록 링크만 | `coach/app/` |
+| 코치 코어 | `CoachService`가 순서를 정하고, 엔진(계산)·저장소(SQLite, 유저별·덧붙이기만)·판단 구간(LLM)·게이트(검증)를 부른다 | `coach/service.py`, `engine/`, `store.py`, `brains/` |
+| 전송 경계 | 외부 AI로 나가기 전에 동의 범위 필드만 남기고 개인정보 패턴을 가린다. 예산 상한·호출 기록·운영자 전송 중단 | `consent.py`, `security.py`, `ops.py`, `control.py` |
+| 외부 서비스 | OpenAI API(판단 구간 LLM), 스마트초이스 요금제 공식 API(T1, 코드가 계산), GPT 웹 검색 격리 창(T2, 화면에만) | `coach/gpt.py`, `search/` |
+| 평가 | 가상 유저 N1~N5가 화면 대신 같은 `CoachService`를 부르고, 채점 코드와 기록 되감기로 확인 | `coach/sim/` |
+
 ## 🔁 파이프라인
 
 ### 사용자 흐름 (`coach/service.py`)
