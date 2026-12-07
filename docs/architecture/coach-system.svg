@@ -1,0 +1,152 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 960" width="1600" height="960" font-family="'Pretendard','Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#323992"/>
+    </marker>
+    <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#8a8fb8"/>
+    </marker>
+  </defs>
+  <style>
+    .t{font-size:34px;font-weight:700;fill:#1f2d73}
+    .s{font-size:18px;fill:#595959}
+    .lab{font-size:15px;font-weight:700;fill:#595959;letter-spacing:1px}
+    .b{font-size:18px;font-weight:700;fill:#222}
+    .bw{font-size:18px;font-weight:700;fill:#fff}
+    .r{font-size:16px;fill:#333}
+    .m{font-size:14px;fill:#666}
+    .code{fill:#fff;stroke:#323992;stroke-width:2}
+    .llm{fill:#FFF4E0;stroke:#D98E04;stroke-width:2}
+    .ext{fill:#EEF0F3;stroke:#7a8090;stroke-width:2}
+  </style>
+  <rect width="1600" height="960" fill="#ffffff"/>
+
+  <text x="60" y="62" class="t">모아 시스템 아키텍처</text>
+  <text x="60" y="94" class="s">화면 → 서버 → 코치 코어(코드 + 판단 구간) → 전송 경계 → 외부 서비스 · 평가도 같은 코어를 쓴다</text>
+
+  <!-- A: 사용자·화면 -->
+  <text x="60" y="140" class="lab">사용자 쪽</text>
+  <rect x="60" y="155" width="300" height="80" rx="12" class="ext"/>
+  <text x="80" y="188" class="b">사용자 (브라우저)</text>
+  <text x="80" y="215" class="m">연결·답·코멘트·수락/거절</text>
+
+  <rect x="60" y="275" width="300" height="115" rx="12" class="code"/>
+  <text x="80" y="308" class="b">화면</text>
+  <text x="80" y="338" class="r">온보딩·매일 코멘트·주간/월간</text>
+  <text x="80" y="362" class="r">대안 찾기 링크 (허용 목록)</text>
+  <text x="80" y="382" class="m">app/static/index.html · alternatives.py</text>
+
+  <rect x="60" y="430" width="300" height="130" rx="12" class="code"/>
+  <text x="80" y="463" class="b">화면 서버</text>
+  <text x="80" y="493" class="r">표준 라이브러리 HTTP + JSON API</text>
+  <text x="80" y="517" class="r">/api/connect · answer · goal …</text>
+  <text x="80" y="545" class="m">app/server.py · app/session.py</text>
+
+  <g stroke="#323992" stroke-width="2" marker-end="url(#a)" fill="none">
+    <line x1="210" y1="237" x2="210" y2="273"/>
+    <line x1="210" y1="392" x2="210" y2="428"/>
+  </g>
+
+  <!-- B: 코어 -->
+  <rect x="420" y="125" width="580" height="580" rx="18" fill="#F4F5FB"/>
+  <text x="445" y="155" class="lab">코치 코어 · src/spending_agent/coach/</text>
+
+  <path d="M362,495 H392 V232 H448" fill="none" stroke="#323992" stroke-width="2" marker-end="url(#a)"/>
+  <rect x="450" y="180" width="520" height="100" rx="12" fill="#323992"/>
+  <text x="470" y="215" class="bw">CoachService · 실행 순서만 정한다</text>
+  <text x="470" y="245" font-size="16" fill="#dfe2f5">connect → questions → onboarding → set_goal</text>
+  <text x="470" y="268" font-size="16" fill="#dfe2f5">→ add_day / comment → weekly / monthly → react</text>
+
+  <rect x="450" y="320" width="250" height="150" rx="12" class="code"/>
+  <text x="470" y="352" class="b">엔진 (코드)</text>
+  <text x="470" y="382" class="r">사실표·이유별 집계</text>
+  <text x="470" y="406" class="r">쟁점 후보·장부·예상</text>
+  <text x="470" y="430" class="r">말투 단계·이행 판정</text>
+  <text x="470" y="456" class="m">engine/</text>
+
+  <rect x="720" y="320" width="250" height="150" rx="12" class="code"/>
+  <text x="740" y="352" class="b">저장소 (SQLite)</text>
+  <text x="740" y="382" class="r">유저별로 나눠 저장</text>
+  <text x="740" y="406" class="r">덧붙이기만, 수정·삭제 막음</text>
+  <text x="740" y="430" class="r">피드백 1번 = 트랜잭션 1개</text>
+  <text x="740" y="456" class="m">store.py</text>
+
+  <rect x="450" y="510" width="250" height="170" rx="12" class="llm"/>
+  <text x="470" y="542" class="b">판단 구간 (LLM)</text>
+  <text x="470" y="572" class="r">기본: 쟁점 분할</text>
+  <text x="470" y="596" class="r">분석 → 판단자 × N</text>
+  <text x="470" y="620" class="r">→ 전략가 → 코치</text>
+  <text x="470" y="646" class="m">brains/dynamic.py · LangGraph</text>
+  <text x="470" y="666" class="m">비교군: single · duo · multi</text>
+
+  <rect x="720" y="510" width="250" height="170" rx="12" class="code"/>
+  <text x="740" y="542" class="b">게이트 (코드)</text>
+  <text x="740" y="572" class="r">근거 ID·금액 검증</text>
+  <text x="740" y="596" class="r">보호 지출·지출 상한</text>
+  <text x="740" y="620" class="r">실패 → 되돌림·고정 문구</text>
+  <text x="740" y="646" class="m">brains/gates.py · claims.py</text>
+  <text x="740" y="666" class="m">proposal_limits.py · money.py</text>
+
+  <g stroke="#323992" stroke-width="2" marker-end="url(#a)" fill="none">
+    <line x1="575" y1="282" x2="575" y2="318"/>
+    <line x1="845" y1="282" x2="845" y2="318"/>
+    <line x1="575" y1="472" x2="575" y2="508"/>
+    <line x1="702" y1="595" x2="718" y2="595"/>
+    <line x1="845" y1="508" x2="845" y2="474"/>
+  </g>
+  <text x="855" y="495" class="m">통과하면 저장</text>
+
+  <!-- C: 경계·외부 -->
+  <text x="1060" y="140" class="lab">외부로 나가는 길</text>
+  <rect x="1060" y="155" width="480" height="165" rx="12" class="code"/>
+  <text x="1080" y="188" class="b">LLM 전송 경계 (코드)</text>
+  <text x="1080" y="218" class="r">동의 범위 필드만 (기본: 거래·가맹점)</text>
+  <text x="1080" y="242" class="r">보내는 복사본의 개인정보 패턴 가림</text>
+  <text x="1080" y="266" class="r">예산 상한·호출 기록 · 운영자 전송 중단</text>
+  <text x="1080" y="300" class="m">consent.py · security.py · ops.py · control.py</text>
+
+  <rect x="1060" y="355" width="480" height="85" rx="12" class="ext"/>
+  <text x="1080" y="390" class="b">OpenAI API</text>
+  <text x="1080" y="420" class="r">gpt-6.1-terra · 판단 구간의 모든 LLM 호출</text>
+
+  <rect x="1060" y="475" width="480" height="100" rx="12" class="ext"/>
+  <text x="1080" y="508" class="b">공식 API (T1) · 스마트초이스 요금제</text>
+  <text x="1080" y="536" class="r">받은 값으로 코드가 절감액 계산</text>
+  <text x="1080" y="560" class="m">search/smartchoice.py · 응답 저장 안 함</text>
+
+  <rect x="1060" y="605" width="480" height="100" rx="12" fill="#fff" stroke="#8a8fb8" stroke-width="2" stroke-dasharray="7 5"/>
+  <text x="1080" y="638" class="b">격리 검색 창 (T2) · GPT 웹 검색</text>
+  <text x="1080" y="666" class="r">링크 카드는 화면에만, 에이전트엔 창 ID만</text>
+  <text x="1080" y="690" class="m">search/gpt_search.py · brains/search_tools.py</text>
+
+  <!-- 판단 구간 → 바깥 -->
+  <g stroke="#323992" stroke-width="2" fill="none">
+    <path d="M575,682 V725 H1025 V240"/>
+  </g>
+  <g stroke="#323992" stroke-width="2" marker-end="url(#a)" fill="none">
+    <line x1="1025" y1="240" x2="1058" y2="240"/>
+    <line x1="1025" y1="525" x2="1058" y2="525"/>
+    <line x1="1025" y1="655" x2="1058" y2="655"/>
+    <line x1="1300" y1="322" x2="1300" y2="353"/>
+  </g>
+  <text x="600" y="745" class="m">판단 구간의 LLM 호출 · 전략가 도구</text>
+
+  <!-- 하단 -->
+  <rect x="60" y="790" width="940" height="120" rx="14" class="code"/>
+  <text x="85" y="825" class="b">평가 (coach/sim)</text>
+  <text x="85" y="857" class="r">가상 유저 N1~N5가 화면 대신 같은 CoachService를 부른다 → 채점 코드가 지표 계산</text>
+  <text x="85" y="885" class="r">LLM 기록을 비용 없이 되감아 원인·단계별 비용 확인 (sim/replay.py)</text>
+  <path d="M960,788 V760 H990 V707" fill="none" stroke="#8a8fb8" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#g)"/>
+
+  <rect x="1060" y="790" width="480" height="120" rx="14" fill="#fff" stroke="#D5D8EE" stroke-width="2"/>
+  <text x="1085" y="822" class="lab">범례</text>
+  <rect x="1085" y="838" width="40" height="24" rx="6" class="code"/>
+  <text x="1135" y="856" class="r">코드</text>
+  <rect x="1195" y="838" width="40" height="24" rx="6" class="llm"/>
+  <text x="1245" y="856" class="r">LLM</text>
+  <rect x="1300" y="838" width="40" height="24" rx="6" class="ext"/>
+  <text x="1350" y="856" class="r">외부 서비스</text>
+  <text x="1085" y="892" class="m">결정은 유저가 · 구매·해지는 자동 실행하지 않음</text>
+
+  <text x="60" y="945" class="m">기준: main 의 src/spending_agent/coach/ · search/ (261207)</text>
+</svg>
