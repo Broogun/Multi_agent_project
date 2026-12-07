@@ -1,15 +1,15 @@
 <div align="center">
 
-# 🎯 Goal-Aware 소비관리 AI Agent
+# 🎯 모아 — 목표 지향 소비 코치 에이전트
 
-**목표를 세우고 → 소비를 이해하고 → 검증된 대안만 제안하고 → 실행을 함께 확인하는 순환형 소비관리 에이전트**
+**거래와 매일의 한 줄 코멘트를 보고, 목표 기준으로 매주 짚어 주는 소비 코치**<br>
+숫자·상태·검증은 코드가 맡고, LLM은 해석과 문장만 맡습니다.
 
 ![Python](https://img.shields.io/badge/Python-3.12+-3776AB?logo=python&logoColor=white)
 ![LangGraph](https://img.shields.io/badge/LangGraph-StateGraph-1C3C3C)
-![Gemini](https://img.shields.io/badge/Google_Gemini-SDK-4285F4?logo=googlegemini&logoColor=white)
-![MCP](https://img.shields.io/badge/MCP-Tools-6E56CF)
+![OpenAI](https://img.shields.io/badge/OpenAI-GPT-412991?logo=openai&logoColor=white)
 ![uv](https://img.shields.io/badge/uv-managed-DE5FE9)
-![Status](https://img.shields.io/badge/status-설계·실험_단계-orange)
+![Status](https://img.shields.io/badge/status-실험·시연_단계-orange)
 
 </div>
 
@@ -17,112 +17,95 @@
 
 ## ✨ 한눈에 보기
 
-> 사용자의 금융정보를 보호한 채 **필요할 때만 개입**하고, 전문 전략에 **제한적으로 위임**하며, **검증된 대안만** 제안하고, 실행 결과와 바뀐 목표를 바탕으로 같은 계획·탐색 흐름에 **다시 진입**합니다.
-
 <p align="center">
-  <img src="docs/architecture/goal_aware_consumption_agent_architecture.png" alt="전체 아키텍처" width="900">
+  <img src="docs/architecture/coach-pipeline.png" alt="모아 코치 파이프라인: 사용자 흐름 6단계와 피드백 한 번의 하네스 4단계" width="960">
 </p>
 
-📐 전체 명세: [**통합 아키텍처 및 협업 워크플로**](docs/architecture/goal_aware_consumption_agent_architecture.md)
+<sub>그림 원본: [coach-pipeline.svg](docs/architecture/coach-pipeline.svg)</sub>
 
-## 🧭 핵심 설계
+1. **사용자 흐름**: 계좌 연결·동의 → 질문·확인 → 온보딩 보고서와 목표 확정 → 매일 코멘트 → 주간·월간 피드백 → 제안 수락·보류·거절. 수락·거절과 새 코멘트는 다음 주 맥락이 됩니다.
+2. **피드백 한 번의 안쪽 (하네스 4단계)**: 허용된 데이터 구성 → 제한된 판단·도구 실행 → 근거 검증·저장 → 종료·기록·재평가.
+3. **판단 구간은 쟁점 분할이 기본입니다.** 앞뒤(사실표·집계·장부·예상·게이트·저장)는 코드라서 같고, 가운데 판단 구간만 싱글·2명·스웜으로 갈아 끼워 같은 조건에서 비교합니다.
 
-**`Policy-Gated Supervisor + Role-Based Specialist Workflows + Verified Feedback + Event-Driven Continuous Care`**
+## 🔁 파이프라인
 
-| 구성 | 뜻 |
-|---|---|
-| Policy-Gated Supervisor | 개입 정책(가치·동의·피로도)을 통과할 때만 Supervisor가 전략을 계획·위임 |
-| Role-Based Specialist Workflows | 5개 전문 Worker가 타입이 정해진 Task Contract로 일함 |
-| Verified Feedback | 검증 하네스가 `PASS / NEEDS_INFO / RETRY / REJECT`로 판정하고 실패 사유로 되돌림 |
-| Event-Driven Continuous Care | 거래·일정 이벤트에 반응해 리포트·실행 확인·재계획 |
+### 사용자 흐름 (`coach/service.py`)
 
-신규 사용자와 기존 사용자는 **같은 Context Builder로 들어옵니다.** (명세 2장 흐름도)
+| 이벤트 | 하는 일 | LLM |
+|---|---|---|
+| `connect` | 동의 저장, 계좌·3개월 거래 적재 → 사실표 | - |
+| `questions` / `answer` | 고정 질문 → 이유 질문 → 확인 문장 → 목표 질문, 답은 맥락으로 저장 | 질문 보기만 |
+| `onboarding` | 보고서(사실 / 잠정 쟁점 / 모르는 것)와 목표안 | ✅ |
+| `set_goal` | 유저가 목표안을 확인·수정해 월 목표 생성 | - |
+| `add_day` / `comment` | 그날 거래 적재, 코멘트 저장 | **부르지 않음** |
+| `weekly` / `monthly` | 아래 주간 순서. 월간은 궤적·달성 정도와 재검토를 더함 | ✅ |
+| `react` | 제안 수락·보류·거절 → 쿨다운 | - |
+
+### 주간 피드백 순서
+
+1. 그 시점까지의 거래와 코멘트를 고정한다
+2. 코멘트에 용도·이유를 붙인다
+3. **코드**가 지난주까지의 맥락으로 이유별 집계와 새 쟁점 후보를 만든다
+4. **코드**가 장부 상태를 갱신하고 이번 달 예상을 계산한다
+5. **판단 구간(LLM)** 이 이유 판정·쟁점 채택·종료·제안·메시지를 낸다. 숫자는 쓰지 않고 근거 ID만 고른다
+6. **게이트(코드)** 를 통과하면 리포트를 저장한다. 실패하면 한 번 되돌리고, 또 실패하면 안전한 고정 문구로 낸다
+7. 이번 주 코멘트에서 나온 맥락을 저장한다 (다음 주부터 쓴다)
+
+자세한 설계: [12 빌드 계획 §3](docs/12-build-plan.md#3-목표-구조)
+
+### 판단 구간: 기본 구조는 쟁점 분할 (`coach/brains/dynamic.py`)
 
 ```mermaid
-flowchart TB
-    N["신규 사용자: 목표 / 거래 CSV / 선호 입력"] --> X
-    U["기존 사용자: 신규 거래 / 직접 요청 / 주기 이벤트"] --> EVT["Event Tracker & Scheduler"]
-    EVT --> MON["지속 관리 Orchestrator: 상태 평가"]
-    MON -->|REPLAN 또는 새로운 탐색| X
-    MON -->|REPORT| REP["주간·월간 리포트 생성"]
-    MON -->|FOLLOW_UP| OUT["Outcome Tracking: 실제 실행·비용 변화 확인"]
-    MON -->|NO_ACTION| QUIET["조용한 상태 유지"]
-
-    X["공통 Context Builder: 목표·거래 집계·우선순위·지난 선택"] --> ASK{"추가 정보 / 의사 확인 필요?"}
-    ASK -->|예| REF["Reflection + Elicitation: 최소 질문 / 선호·제약 확인"]
-    REF --> X
-    ASK -->|아니요| POL{"Intervention Policy: 개입 가치·동의·피로도"}
-    POL -->|NO_ACTION| QUIET
-    POL -->|개입 필요| SUP["Strategy Supervisor / Router: 계획·위임"]
-
-    SUP --> TC["Task Contract: 목적·도구·권한·예산·출력 스키마"]
-    TC --> SP1["계약·구독 Worker"]
-    TC --> SP2["구매비용 Worker"]
-    TC --> SP3["습관·식재료 Worker"]
-    TC --> SP4["교통·혜택 Worker"]
-    TC --> SP5["구매 보류 Worker"]
-
-    SP1 --> VAL
-    SP2 --> VAL
-    SP3 --> VAL
-    SP4 --> VAL
-    SP5 --> VAL
-    VAL["검증 하네스: 출처·이용권·조건·순절감액·사용자 적합성"] --> DEC{"검증 상태"}
-    DEC -->|NEEDS_INFO| REF
-    DEC -->|RETRY: 한도 내| SUP
-    DEC -->|REJECT| QUIET
-    DEC -->|PASS| REC["검증된 추천 + 가정·근거·불확실성"]
-    REC --> HITL["사용자 선택: 수락 / 보류 / 거절"]
-    HITL --> ACTION["Recommendation & Action DB: 상태 전이 기록"]
-
-    ACTION --> EVT
-    ACTION --> OUT
-    OUT --> REP
-    OUT --> PROFILE["Long-term Context 업데이트: 목표·선호·실행 이력"]
-    REP --> CARE["Care / Reflection: 비판 없는 요약·응원·다음 행동 제안"]
-    CARE --> PROFILE
-    PROFILE --> EVT
-    PROFILE -.->|다음 재계획에 활용| X
-
-    subgraph GUARD["Shared Agent Harness (모든 실행 단계에 공통 적용)"]
-      H1["E: 실행 루프·한도"]
-      H2["T: Tool 권한·스키마"]
-      H3["C: 최소 컨텍스트"]
-      H4["S: 상태·체크포인트"]
-      H5["L: 사전·사후 훅"]
-      H6["V: 평가·추적"]
-    end
+flowchart LR
+    A["분석<br/>코멘트·답 정리, 대상 선별"] --> J["쟁점 판단자 × N<br/>쟁점·후보마다 하나씩 동시에<br/>(유저 글 원문은 못 봄)"]
+    J --> S["전략가<br/>확정 쟁점의 제안 조합"]
+    S --> P["쟁점 판단자<br/>제안 승인·반려"]
+    P --> C["코치<br/>유저에게 한 번 말하는 유일한 창구"]
+    C -. 새 근거로 이의 .-> P
 ```
+
+| 역할 | 하는 일 |
+|---|---|
+| 분석 | 생활·고민 답과 코멘트를 정리하고 판단할 대상을 고른다 |
+| 쟁점 판단자 × N | 쟁점·후보마다 LangGraph `Send`로 하나씩 띄운다. 주간은 변화 있는 쟁점만, 월간은 열린·종료/해결·놓친 지출을 지난 판정 없이 다시 본다 |
+| 전략가 | 확정 쟁점에 대한 제안을 만든다. 공식 요금제 비교와 격리 검색 창 링크를 쓴다 |
+| 코치 | 승인된 제안과 판정으로 메시지를 쓴다. 새 근거로 이의가 있으면 그 쟁점의 판단자 하나만 다시 본다 |
+
+판단자는 유저 글 원문을 보지 못하고(정보 차단), 전략가는 원문을 봅니다 (`DynamicBrain(strategist_words=True)`, 케이스 6b).
+
+**비교군**: 같은 자리에 갈아 끼워 같은 조건으로 비교합니다.
+
+| 구조 | 구성 | 코드 |
+|---|---|---|
+| 싱글 (케이스 2) | LLM 1명이 전부, 쟁점 상태·이행은 코드 판단자 | `SingleBrain` |
+| 2명 (케이스 7) | 판단 → 코치, 단방향 | `DuoBrain` |
+| 스웜 3명 (케이스 3) | 유저 이해 · 판단 · 코치가 `handoff_to_*` 도구로 바통을 고름 | `MultiBrain` |
+
+- 네 구조 모두 **같은 유저·거래·코멘트·모델·도구·게이트·채점**을 씁니다.
+- 멀티 구조의 판단자는 유저 글 원문을 보지 못합니다(정보 차단). 역할마다 보이는 것은 프롬프트가 아니라 **코드로 만들고 테스트**합니다.
+- 구조별 비교 방법과 기록: [14 비교 케이스](docs/14-compare-cases.md), [N1~N3 × 2회 비교 리포트](docs/reports/261202-0310-c-four-case-n123-repeat2.md)
+
+### 하네스: 거버넌스 · 보안 · LLMOps
+
+| 관점 | 코드가 막는 것 | 위치 |
+|---|---|---|
+| 거버넌스 | 동의 범위 밖 필드는 외부 AI로 보내지 않음(기본 거래·가맹점), 철회 뒤 새 호출·저장 중지 · 보호 지출에 감축·해지 권유 금지 · 결정은 유저 | `consent.py`, `brains/gates.py` |
+| 보안 | 없는 근거 ID·AI가 직접 쓴 금액 차단 · 조언·상태 문장을 현재 근거로 검증 · 지출 상한 제안을 평소 지출 범위로 제한 · 코멘트는 지시로 따르지 않음 · 전송 복사본에서 개인정보 패턴 가리기(완전한 탐지는 아님) | `brains/gates.py`, `claims.py`, `money.py`, `proposal_limits.py`, `security.py` |
+| LLMOps | 호출마다 토큰·도구·시간 기록 · 예산 상한에서 멈춤 · 같은 요청 중복 진행 차단 · 데이터 버전이 바뀌면 지난 결과 무효화 · 기록 되감기로 비용 없이 원인 확인 | `ops.py`, `lifecycle.py`, `provenance.py`, `sim/replay.py` |
+
+진행 기록: [보안·거버넌스·Ops 미션 M0~M6](docs/todo/coach-harness-missions.md), [운영 절차](docs/operations/coach-runbook.md)
+
+## 🧭 원칙
 
 | | 원칙 |
 |---|---|
 | 🧮 | **숫자는 코드가 만든다.** 금액·절감액·기간은 계산 결과만 LLM이 인용 |
-| 🔍 | **검색은 보여주기만.** Gemini Google 검색 결과는 별도 창에 출처와 함께 표시, 저장·계산 입력 금지 |
-| 🏛️ | **계산엔 확인된 가격만.** 사용자 확인값·영수증·공공 API |
-| 🙋 | **결정은 사용자가.** 구매·해지·변경을 자동 실행하지 않음 |
-| 💤 | **`NO_ACTION`도 정상.** 매 주기 억지로 절약안을 만들지 않음 |
+| 🔍 | **검색은 보여주기만.** GPT 웹 검색 결과는 별도 창에 출처와 함께 표시, 에이전트 입력·DB·계산에 넣지 않음 |
+| 🏛️ | **계산엔 확인된 가격만.** 유저가 확인한 가격·공공 데이터 |
+| 🙋 | **결정은 유저가.** 구매·해지·변경을 자동 실행하지 않음 |
+| ⚖️ | **규칙으로 정해지는 판단은 코드.** 줄었나·지켰나·반복 횟수·말투 단계는 코드, 해석이 필요한 것만 LLM |
 
-### 5개 전문 전략
-
-| 전략 | 실행 패턴 | 필수 검증 |
-|---|---|---|
-| 📱 계약 변경·구독 | Role-Based Workflow | 약정·위약금·결합할인·프로모션 후 총비용 |
-| 🛒 구매비용 비교 | Retrieval + 결정적 랭킹 | 동일 상품·규격·배송비·단위당 가격 |
-| ☕ 습관·식재료 대체 | Generate–Evaluate–Select | 실행 부담·선호·반동 소비 위험 |
-| 🚌 교통·혜택 비교 | Rule-Based | 시행일·자격·이용량·중복 혜택 |
-| ⏸️ 구매 보류·위시리스트 | HITL + 지연 확인 | 목표 영향·현금흐름·재확인 시점 |
-
-## 🗺️ 로드맵
-
-- [ ] **1. 데이터·권한 기반** — CSV/합성 거래, 정규화, Goal Monitor, 사용자별 스코프
-- [ ] **2. 공통 제어** — Trigger, Context Builder, Intervention Policy, HITL, `NO_ACTION`
-- [ ] **3. 핵심 전략 2~3개** — 공통 `TaskContract`·결과 스키마
-- [ ] **4. 검증·승인** — 전략별 계산 검증, 출처 검사, 승인과 실행 분리
-- [ ] **5. 지속 관리** — Event Tracker, Outcome Tracking, 주간·월간 리포트
-- [ ] **6. 연결 고도화** — MCP, Gemini 검색 표시 경계
-- [ ] **7. 실증** — 단순 Python 워크플로 대비 정확도·안전성·비용 비교
-
-> ⚠️ 이 구조는 실험으로 입증된 최적값이 아니라 **기준 아키텍처 가설**입니다. 비교 실험 결과에 따라 단순화하거나 확장합니다.
+> ⚠️ 평가는 가상 유저(N1~N5)와 팀이 정한 정답표로 합니다. 실제 사람에게 도움이 되는지, 실서비스 보안(인증·암호화·법 검토)은 아직 범위 밖입니다.
 
 ---
 
@@ -138,51 +121,50 @@ uv run ruff check .
 uv run pytest
 ```
 
-외부 API를 사용하는 작업이 생기면 `.env.example`을 `.env`로 복사해 본인의 키를 입력합니다. `.env`는 Git에서 제외되며 키를 코드·문서·커밋에 넣지 않습니다.
+외부 API를 쓰는 작업은 `.env.example`을 `.env`로 복사해 본인의 키를 넣습니다. `.env`는 Git에서 제외되며 키를 코드·문서·커밋에 넣지 않습니다.
+
+### LLM 없이 돌려 보기 (비용 없음)
+
+```powershell
+# 화면: 사람이 유저가 된다 (기본 판단기는 확인용, LLM 안 부름)
+uv run python -m spending_agent.coach.sim.live --persona N1 --port 9100
+
+# 네 구조가 끝까지 실행되는지만 확인 (가짜 LLM, 점수로 읽지 않음)
+uv run python -m spending_agent.coach.sim.evaluate --quick --conditions 2 7 3 6b
+```
+
+실제 GPT 실행은 **비용 승인 뒤에만** 합니다. 명령과 예산 옵션은 [14 §3](docs/14-compare-cases.md#3-실행)에 있습니다. 실행 기록은 git에 올리지 않는 `eval/runs/` 아래에 둡니다.
 
 ## 👥 역할 분담
 
-| 역할 | 담당 | 작업 위치 | 다음 작업 | 리뷰어 |
-|---|---|---|---|---|
-| A 검색·에이전트·전체 통합 | Broogun | `src/spending_agent/search/`, `agent/` | [에이전트 흐름](docs/todo/agent-graph.md), [검색 모듈](docs/todo/search-module.md) (실제 연동 보류) | parky2won |
-| B 데이터·계산·평가 | parky2won | `src/spending_agent/data/`, `eval/`, `tests/` | [계산·가격 저장](docs/todo/calc-core.md), [평가 시나리오](docs/todo/eval-scenarios.md) | KIM-YUNHO |
-| C 화면·연동·시연 | KIM-YUNHO | `app/` | [웹 UI](docs/todo/web-ui.md) | Broogun |
+| 역할 | 담당 | 주로 보는 곳 |
+|---|---|---|
+| A 검색·에이전트·하네스 | Broogun | `coach/` 보안·운영(`consent`·`claims`·`ops`·`lifecycle`), `search/` |
+| B 데이터·평가·화면 | parky2won | 지표 정의, 공격 입력 테스트, `coach/app/` |
+| C 코치 엔진·판단 구간 | KIM-YUNHO | `coach/engine/`, `coach/brains/`, `coach/sim/` |
+
+지금 하는 일은 [현재 상태](docs/00-status.md)에서 각자 갱신합니다. 리뷰어는 `.github/CODEOWNERS`를 따릅니다.
 
 ## 🤝 협업 방식
 
-1. [작업 규칙](docs/05-working-agreement.md) → [현재 상태](docs/00-status.md) → 관련 문서와 [내 TODO](docs/todo/00-todo-list.md)를 읽습니다.
-2. 최신 `main`에서 `<github아이디 소문자>/<YYMMDD>-<slug>` 브랜치를 만듭니다. 서로 다른 작업은 별도 브랜치로 진행합니다.
-3. [contracts.py](src/spending_agent/contracts.py)의 입력·출력 형식을 지켜 구현합니다. 계약 변경은 혼자 결정하지 않고 팀원 모두와 합의합니다.
-4. 다른 담당의 구현이 없으면 [fakes.py](src/spending_agent/fakes.py)를 사용합니다. 실제 구현이 생기면 같은 계약 테스트를 통과하도록 연결합니다.
-5. 코드 변경에 필요한 테스트를 추가·수정하고, 린트와 테스트를 실행합니다.
-6. `docs/00-status.md`의 자기 담당 줄과 TODO를 갱신합니다. 결정은 `docs/reports/`에 남기고, 스펙 변경은 `docs/02-specs.md`에 반영합니다.
-7. 작업 브랜치를 push하고 PR을 엽니다. PR 템플릿의 테스트·AI 사용 항목을 채우고 담당 리뷰어를 지정합니다. 다른 팀원 승인과 CI 통과 후 Squash merge합니다.
-
-일반적인 작업 시작 예시입니다. 브랜치 이름은 본인의 아이디·날짜·작업에 맞게 바꿉니다.
+1. [작업 규칙](docs/05-working-agreement.md) → [현재 상태](docs/00-status.md) → 관련 문서와 [TODO](docs/todo/00-todo-list.md)를 읽습니다.
+2. 최신 `main`에서 `<github아이디 소문자>/<YYMMDD>-<slug>` 브랜치를 만듭니다.
+3. 모듈 사이 형식은 `coach/types.py`(코치)와 [contracts.py](src/spending_agent/contracts.py)(옛 구조)를 따르고, 바꿀 때는 팀원과 합의합니다.
+4. 코드 변경에 필요한 테스트를 추가하고 린트·테스트를 실행합니다.
+5. `docs/00-status.md`의 자기 줄을 갱신하고, 결정은 `docs/reports/`에 남깁니다.
+6. 작업 브랜치를 push하고 PR을 엽니다. PR 템플릿의 테스트·AI 사용·결정 칸을 채웁니다.
 
 ```powershell
 git switch main
 git pull --ff-only origin main
-git switch -c parky2won/261124-calc-core
+git switch -c parky2won/261207-some-work
 ```
 
-`main` 직접 push와 force push는 금지합니다. 공용 상태·TODO 문서는 자기 담당 줄만 수정해 충돌을 줄입니다.
-
-## 🧪 다른 담당을 기다리지 않고 개발하기
-
-| 개발 작업 | 먼저 사용할 가짜 구현 | 주고받는 형식 |
-|---|---|---|
-| C의 채팅·검색 창 UI | `fakes.fake_chat`, `fakes.fake_search_panel` | `ChatRequest`, `ChatResponse`, `SearchPanelEvent` |
-| A의 에이전트 계산 호출 | `fakes.fake_calc_bulk_purchase`, `fakes.fake_forecast_goal`, `fakes.fake_record_user_price` | `ToolResult`, `UserPrice` |
-| B의 실제 계산·저장 모듈 | 가짜 구현의 함수 형식과 계약 테스트 참고 | `ToolResult`, `UserPrice` |
-
-가짜 구현은 화면과 연동을 위한 예시입니다. 실제 사용자의 계산 결과로 사용하지 않습니다. 새 실제 구현은 `tests/test_contracts.py`의 해당 `IMPLEMENTATIONS` 목록에 등록합니다.
+`main` 직접 push와 force push는 금지합니다.
 
 ## 🤖 AI 도구로 작업하기
 
-Codex, Claude Code, Cursor는 [AGENTS.md](AGENTS.md)를 공용 진입점으로 사용합니다. 팀 규칙은 `docs/05-working-agreement.md`에 두고 개인 설정은 Git에서 제외된 `AGENTS.local.md` 또는 `CLAUDE.local.md`에 둡니다.
-
-에이전트에게는 담당 TODO, 작업 브랜치, 완료 기준을 함께 알려줍니다. AI가 만든 변경도 올리는 사람이 읽고 테스트하며, 기본 규칙상 `main` push·PR merge·force push를 에이전트에게 맡기지 않습니다.
+Codex, Claude Code, Cursor는 [AGENTS.md](AGENTS.md)를 공용 진입점으로 씁니다. 팀 규칙은 `docs/05-working-agreement.md`, 개인 설정은 Git에서 제외된 `AGENTS.local.md` 또는 `CLAUDE.local.md`에 둡니다. AI가 만든 변경도 올리는 사람이 읽고 테스트합니다.
 
 ## ✅ 검증
 
@@ -191,28 +173,20 @@ uv run ruff check .
 uv run pytest
 ```
 
-CI는 같은 린트를 실행하고 `uv run pytest -m "not live"`로 실제 API 테스트를 제외합니다. 실제 외부 API 테스트는 `@pytest.mark.live`로 표시하고 필요한 키를 설정한 환경에서만 별도로 실행합니다.
-
-- 금액·절감액·기간은 계산 코드가 만들고 LLM은 그 결과만 인용합니다.
-- 검색 결과는 별도 창에 표시하며 저장·수정·분석하거나 에이전트 입력에 넣지 않습니다. 링크된 페이지를 코드나 에이전트가 열지 않습니다.
-- 계산에는 사용자가 확인한 가격과 공공 데이터만 사용합니다. 검색 결과 가격을 계산 입력으로 쓰지 않습니다.
-- 구매·해지·변경은 사용자가 결정합니다.
-
-검색 작업은 [검색 사용 원칙](docs/06-search-policy.md)을 먼저 확인합니다.
+CI는 같은 린트를 실행하고 `uv run pytest -m "not live"`로 실제 API 테스트를 제외합니다. 실제 외부 API 테스트는 `@pytest.mark.live`로 표시하고 키를 설정한 환경에서만 따로 실행합니다. 검색 작업은 [검색 사용 원칙](docs/06-search-policy.md)을 먼저 확인합니다.
 
 ## 📁 문서와 폴더
 
 | 위치 | 내용 |
 |---|---|
-| `src/spending_agent/` | 설정, 계약, 가짜 구현, A·B 모듈 |
-| `app/` | C의 웹 UI |
-| `tests/`, `eval/` | 계약·단위 테스트와 평가 시나리오 |
-| `docs/architecture/` | 전체 아키텍처 명세와 그림 |
+| `src/spending_agent/coach/` | **현재 코치**: `service.py` 실행 흐름, `engine/` 계산, `brains/` 판단 구간·게이트, `app/` 화면 서버, `sim/` 가상 유저·채점 |
+| `src/spending_agent/search/` | 요금제 비교·GPT 검색 어댑터 (결과는 화면 전용) |
+| `src/spending_agent/agent/`, `baseline/`, `demo/` | 옛 데이터(P1~P5)용 구조와 기준선. 비교 기록 재현용으로 남김 |
+| `tests/`, `eval/` | 테스트와 평가 설정 (실행 기록 `eval/runs/`는 git 제외) |
+| `docs/` | [11 코멘트 흐름](docs/11-comment-flow-plan.md), [12 빌드 계획](docs/12-build-plan.md), [13 페르소나](docs/13-coach-personas.md), [14 비교 케이스](docs/14-compare-cases.md), [의사결정 로그 초안](docs/architecture/decision-log-draft.md) |
 | `docs/todo/`, `docs/reports/` | 작업 목록과 결정·완료 기록 |
-| `data/` | 로컬 데이터 보관 위치. 안내 문서만 Git에 포함 |
-
-자세한 내용은 [폴더 구조](docs/01-folder-architecture.md), [스펙](docs/02-specs.md), [제품 계획](docs/03-product-plan.md), [용어집](docs/04-glossary.md), [온보딩](docs/07-onboarding.md)을 참고합니다.
 
 ## 🗄️ 이전 버전
 
-공공데이터 수집·거래 분석·MCP Tool 코드는 태그 `archive/v0-data-pipeline`에 보존되어 있습니다. 필요한 코드는 작업 브랜치에서 검토한 뒤 가져옵니다.
+- 첫 기준 아키텍처(Policy-Gated Supervisor + 5개 전문 Worker)는 [초기 설계 문서](docs/architecture/goal_aware_consumption_agent_architecture.md)에 남겨 두었습니다. 지금 코치는 이 설계가 아니라 위 파이프라인을 따릅니다.
+- 공공데이터 수집·거래 분석·MCP Tool 코드는 태그 `archive/v0-data-pipeline`에 보존되어 있습니다.

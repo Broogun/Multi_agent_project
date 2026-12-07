@@ -1,0 +1,172 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 990" width="1600" height="990" font-family="'Pretendard','Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#323992"/>
+    </marker>
+    <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#8a8fb8"/>
+    </marker>
+  </defs>
+  <style>
+    .t{font-size:34px;font-weight:700;fill:#1f2d73}
+    .s{font-size:18px;fill:#595959}
+    .lab{font-size:15px;font-weight:700;fill:#595959;letter-spacing:1px}
+    .b{font-size:18px;font-weight:700;fill:#222}
+    .bw{font-size:18px;font-weight:700;fill:#fff}
+    .r{font-size:16px;fill:#333}
+    .m{font-size:14px;fill:#666}
+    .code{fill:#fff;stroke:#323992;stroke-width:2}
+    .llm{fill:#FFF4E0;stroke:#D98E04;stroke-width:2}
+    .pill{fill:#323992}
+    .pt{font-size:16px;font-weight:700;fill:#fff}
+  </style>
+  <rect width="1600" height="990" fill="#ffffff"/>
+
+  <text x="60" y="62" class="t">모아 코치 파이프라인</text>
+  <text x="60" y="94" class="s">숫자·상태·검증은 코드가, 해석만 LLM이 한다 · 가운데 판단 구간만 구조별로 갈아 끼운다</text>
+
+  <!-- 사용자 흐름 -->
+  <text x="60" y="140" class="lab">사용자 흐름</text>
+  <path d="M1430,160 V146 H926 V160" fill="none" stroke="#8a8fb8" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#g)"/>
+  <text x="1178" y="140" class="m" text-anchor="middle">수락·거절과 새 코멘트가 다음 주 맥락이 된다</text>
+
+  <g>
+    <rect x="60" y="162" width="220" height="80" rx="12" class="code"/>
+    <text x="170" y="198" class="b" text-anchor="middle">① 연결·동의</text>
+    <text x="170" y="223" class="m" text-anchor="middle">계좌·3개월 거래 적재</text>
+
+    <rect x="312" y="162" width="220" height="80" rx="12" class="code"/>
+    <text x="422" y="198" class="b" text-anchor="middle">② 질문·확인</text>
+    <text x="422" y="223" class="m" text-anchor="middle">고정·이유·확인·목표 질문</text>
+
+    <rect x="564" y="162" width="220" height="80" rx="12" class="code"/>
+    <text x="674" y="198" class="b" text-anchor="middle">③ 온보딩·목표</text>
+    <text x="674" y="223" class="m" text-anchor="middle">보고서 → 유저가 목표 확정</text>
+
+    <rect x="816" y="162" width="220" height="80" rx="12" class="code"/>
+    <text x="926" y="198" class="b" text-anchor="middle">④ 매일 코멘트</text>
+    <text x="926" y="223" class="m" text-anchor="middle">저장만, LLM 안 부름</text>
+
+    <rect x="1068" y="162" width="220" height="80" rx="12" fill="#323992"/>
+    <text x="1178" y="198" class="bw" text-anchor="middle">⑤ 주간·월간 피드백</text>
+    <text x="1178" y="223" font-size="14" fill="#dfe2f5" text-anchor="middle">아래 하네스 4단계</text>
+
+    <rect x="1320" y="162" width="220" height="80" rx="12" class="code"/>
+    <text x="1430" y="198" class="b" text-anchor="middle">⑥ 수락·보류·거절</text>
+    <text x="1430" y="223" class="m" text-anchor="middle">결정은 유저가</text>
+
+    <g stroke="#323992" stroke-width="2" marker-end="url(#a)">
+      <line x1="282" y1="202" x2="310" y2="202"/>
+      <line x1="534" y1="202" x2="562" y2="202"/>
+      <line x1="786" y1="202" x2="814" y2="202"/>
+      <line x1="1038" y1="202" x2="1066" y2="202"/>
+      <line x1="1290" y1="202" x2="1318" y2="202"/>
+    </g>
+  </g>
+  <line x1="1178" y1="244" x2="1178" y2="290" stroke="#323992" stroke-width="2" stroke-dasharray="6 5"/>
+
+  <!-- 피드백 안쪽 -->
+  <rect x="60" y="290" width="1480" height="450" rx="18" fill="#F4F5FB"/>
+  <text x="90" y="330" class="lab">⑤ 피드백 한 번의 안쪽 — 하네스 4단계</text>
+
+  <!-- 단계 머리 -->
+  <rect x="85" y="350" width="300" height="40" rx="20" class="pill"/>
+  <text x="235" y="376" class="pt" text-anchor="middle">① 허용된 데이터 구성</text>
+  <rect x="415" y="350" width="420" height="40" rx="20" class="pill"/>
+  <text x="625" y="376" class="pt" text-anchor="middle">② 제한된 판단·도구 실행</text>
+  <rect x="865" y="350" width="320" height="40" rx="20" class="pill"/>
+  <text x="1025" y="376" class="pt" text-anchor="middle">③ 근거 검증·저장</text>
+  <rect x="1215" y="350" width="300" height="40" rx="20" class="pill"/>
+  <text x="1365" y="376" class="pt" text-anchor="middle">④ 종료·기록·재평가</text>
+
+  <!-- ① -->
+  <rect x="85" y="410" width="300" height="125" rx="12" class="code"/>
+  <text x="105" y="442" class="b">동의 범위만 전송</text>
+  <text x="105" y="474" class="r">외부 AI에는 거래·가맹점만</text>
+  <text x="105" y="500" class="r">철회하면 새 호출·저장 중지</text>
+  <text x="105" y="524" class="m">consent.py</text>
+
+  <rect x="85" y="555" width="300" height="160" rx="12" class="code"/>
+  <text x="105" y="587" class="b">엔진 (코드)</text>
+  <text x="105" y="619" class="r">사실표·이유별 집계</text>
+  <text x="105" y="645" class="r">새 쟁점 후보</text>
+  <text x="105" y="671" class="r">장부 상태·이번 달 예상</text>
+  <text x="105" y="701" class="m">engine/</text>
+
+  <!-- ② -->
+  <rect x="415" y="410" width="420" height="305" rx="12" class="llm"/>
+  <text x="435" y="442" class="b">판단 구간 (LLM) · 기본: 쟁점 분할</text>
+  <g class="r">
+    <text x="435" y="480">분석 → 쟁점마다 판단자 N명 (동시에)</text>
+    <text x="435" y="508">→ 전략가가 제안 → 판단자가 승인·반려</text>
+    <text x="435" y="536">→ 코치가 유저에게 한 번 말한다</text>
+    <text x="435" y="572" class="m">비교군(갈아 끼움): 싱글 · 2명(판단→코치) · 스웜 3명</text>
+  </g>
+  <line x1="435" y1="598" x2="815" y2="598" stroke="#E8C98A" stroke-width="1.5"/>
+  <text x="435" y="628" class="r">판단자는 유저 글을 못 본다 (정보 차단)</text>
+  <text x="435" y="656" class="r">숫자는 쓰지 않고 근거 ID만 고른다</text>
+  <text x="435" y="699" class="m">brains/ · 입력·도구·모델·채점은 네 구조가 같다</text>
+
+  <!-- ③ -->
+  <rect x="865" y="410" width="320" height="150" rx="12" class="code"/>
+  <text x="885" y="442" class="b">게이트 (코드)</text>
+  <text x="885" y="474" class="r">없는 근거 ID·직접 쓴 금액 차단</text>
+  <text x="885" y="500" class="r">보호 지출 감축 권유 차단</text>
+  <text x="885" y="526" class="r">지출 상한·질문 수 검사</text>
+  <text x="885" y="550" class="m">gates.py · claims.py · proposal_limits.py</text>
+
+  <rect x="865" y="580" width="320" height="135" rx="12" class="code"/>
+  <text x="885" y="612" class="b">통과 → 리포트 저장</text>
+  <text x="885" y="644" class="r">실패 → 판단 구간으로 1번 되돌림</text>
+  <text x="885" y="670" class="r">또 실패 → 안전한 고정 문구</text>
+  <text x="885" y="700" class="m">store</text>
+
+  <!-- ④ -->
+  <rect x="1215" y="410" width="300" height="150" rx="12" class="code"/>
+  <text x="1235" y="442" class="b">실행 기록 (코드)</text>
+  <text x="1235" y="474" class="r">호출마다 토큰·도구·시간</text>
+  <text x="1235" y="500" class="r">예산 상한에서 멈춤</text>
+  <text x="1235" y="526" class="r">같은 요청 중복 진행 차단</text>
+  <text x="1235" y="550" class="m">ops.py · lifecycle.py</text>
+
+  <rect x="1215" y="580" width="300" height="135" rx="12" class="code"/>
+  <text x="1235" y="612" class="b">재평가</text>
+  <text x="1235" y="644" class="r">월간: 지난 판정 없이 재판정</text>
+  <text x="1235" y="670" class="r">기록 되감기로 원인 확인</text>
+  <text x="1235" y="700" class="m">sim/replay.py</text>
+
+  <!-- 단계 사이 화살표 -->
+  <g stroke="#323992" stroke-width="2" marker-end="url(#a)" fill="none">
+    <line x1="387" y1="635" x2="413" y2="635"/>
+    <line x1="837" y1="485" x2="863" y2="485"/>
+    <line x1="1187" y1="485" x2="1213" y2="485"/>
+    <line x1="235" y1="537" x2="235" y2="553"/>
+    <line x1="1025" y1="562" x2="1025" y2="578"/>
+  </g>
+  <path d="M865,650 H851 V540 H837" fill="none" stroke="#8a8fb8" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#g)"/>
+
+  <!-- 하단 -->
+  <rect x="60" y="770" width="470" height="150" rx="14" class="code"/>
+  <text x="85" y="805" class="b">평가 (coach/sim)</text>
+  <text x="85" y="839" class="r">가상 유저 N1~N5가 같은 서비스를 쓴다</text>
+  <text x="85" y="867" class="r">정답표와 비교해 채점 코드가 지표 계산</text>
+  <text x="85" y="895" class="r">네 구조를 같은 조건에서 비교</text>
+
+  <rect x="560" y="770" width="470" height="150" rx="14" fill="#fff" stroke="#8a8fb8" stroke-width="2" stroke-dasharray="7 5"/>
+  <text x="585" y="805" class="b">검색 창 (격리)</text>
+  <text x="585" y="839" class="r">GPT 웹 검색 결과는 화면에만 표시</text>
+  <text x="585" y="867" class="r">에이전트 입력·DB·계산에 넣지 않는다</text>
+  <text x="585" y="895" class="r">계산엔 유저가 확인한 가격·공공 데이터만</text>
+
+  <rect x="1060" y="770" width="480" height="150" rx="14" fill="#fff" stroke="#D5D8EE" stroke-width="2"/>
+  <text x="1085" y="805" class="lab">범례</text>
+  <rect x="1085" y="822" width="44" height="26" rx="6" class="code"/>
+  <text x="1141" y="841" class="r">코드 (결정적·테스트로 고정)</text>
+  <rect x="1085" y="860" width="44" height="26" rx="6" class="llm"/>
+  <text x="1141" y="879" class="r">LLM (해석·문장)</text>
+  <line x1="1310" y1="873" x2="1350" y2="873" stroke="#8a8fb8" stroke-width="2" stroke-dasharray="6 5"/>
+  <text x="1360" y="879" class="r">되돌림·순환</text>
+  <text x="1085" y="910" class="m">구매·해지·변경은 자동 실행하지 않는다</text>
+
+  <text x="60" y="960" class="m">기준: main 의 src/spending_agent/coach/ (12 빌드 계획 §3, 14 비교 케이스, 보안·Ops 미션 M0~M6)</text>
+</svg>
