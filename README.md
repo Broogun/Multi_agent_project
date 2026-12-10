@@ -137,9 +137,10 @@ flowchart TB
         J1["Issue Judge 1"]:::llm
         J2["Issue Judge 2"]:::llm
         JN["Issue Judge N"]:::llm
+        J1 ~~~ J2 ~~~ JN
     end
-    A --> J1 & J2 & JN
-    J1 & J2 & JN --> S["Strategist 전략가<br/>확정 쟁점의 대안 조합 · 원문을 본다"]:::llm
+    A -->|"쟁점 수만큼 띄움"| fan
+    fan -->|"병합"| S["Strategist 전략가<br/>확정 쟁점의 대안 조합 · 원문을 본다"]:::llm
     S <--> T[["T1 compare_plans · 공식 요금제 API<br/>T2 open_search_panel · 격리 검색 창"]]:::tool
     S -->|"제안이 있는 쟁점만"| P["Issue Judge 승인 · 반려<br/>구조화된 제안만 본다"]:::llm
     P --> C["Coach 코치<br/>유저에게 말하는 유일한 창구"]:::llm
