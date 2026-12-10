@@ -109,43 +109,45 @@
 판단 구간은 바깥 틀이 네 구조 모두 같고, 가운데 에이전트 구성만 바뀝니다.
 
 ```mermaid
-flowchart LR
+%%{init: {"theme": "base", "flowchart": {"wrappingWidth": 360, "nodeSpacing": 40, "rankSpacing": 50}, "themeVariables": {"fontSize": "15px", "primaryColor": "#ffffff", "primaryBorderColor": "#323992", "primaryTextColor": "#1f2d73", "lineColor": "#6b7088", "clusterBkg": "#F4F5FB", "clusterBorder": "#8a8fb8", "edgeLabelBackground": "#ffffff", "tertiaryTextColor": "#333333"}}}%%
+flowchart TB
     B[/"Board<br/>사실표 · 집계 · 쟁점 후보 · 장부 · 예상<br/>숫자는 전부 코드"/]:::code
     R["공용 Reader<br/>코멘트 의도 묶기"]:::llm
     X{{"판단 구간 · 교체 가능<br/>싱글 · 2명 · 스웜 · 쟁점 분할"}}:::llm
-    G{"게이트<br/>근거 ID · 금액 · 보호 지출 · 상한"}:::code
+    G{"게이트<br/>근거 ID · 금액<br/>보호 지출 · 상한"}:::code
     S[("리포트 저장")]:::code
     F["안전한 고정 문구"]:::code
     B --> R --> X
     X -->|"Draft JSON"| G
-    G -->|"실패 사유와 함께 되돌림"| X
+    G -->|"실패 사유와 함께 1번 되돌림"| X
     G -->|"통과"| S
     G -.->|"또 실패"| F
-    classDef code fill:#ffffff,stroke:#323992,color:#1f2d73
-    classDef llm fill:#FFF4E0,stroke:#D98E04,color:#5a3b00
+    classDef code fill:#ffffff,stroke:#323992,stroke-width:2px,color:#1f2d73
+    classDef llm fill:#FFF4E0,stroke:#D98E04,stroke-width:2px,color:#5a3b00
 ```
 
 #### 쟁점 분할 · 케이스 6b · 기본
 
 ```mermaid
+%%{init: {"theme": "base", "flowchart": {"wrappingWidth": 360, "nodeSpacing": 40, "rankSpacing": 50}, "themeVariables": {"fontSize": "15px", "primaryColor": "#ffffff", "primaryBorderColor": "#323992", "primaryTextColor": "#1f2d73", "lineColor": "#6b7088", "clusterBkg": "#F4F5FB", "clusterBorder": "#8a8fb8", "edgeLabelBackground": "#ffffff", "tertiaryTextColor": "#333333"}}}%%
 flowchart TB
-    B[/"Board · 코드"/]:::code --> A["Analyst 분석<br/>Q&A · 코멘트 정리, 판단 대상 선별"]:::llm
-    subgraph blind["정보 차단 · 유저 글 원문을 못 본다"]
+    B[/"Board · 코드"/]:::code --> A["Analyst 분석<br/>Q&A · 코멘트 정리 · 판단 대상 선별"]:::llm
+    subgraph fan["쟁점마다 하나씩 동시에 · LangGraph Send · 유저 글 원문 차단"]
         direction LR
         J1["Issue Judge 1"]:::llm
         J2["Issue Judge 2"]:::llm
         JN["Issue Judge N"]:::llm
     end
-    A -->|"LangGraph Send · 쟁점마다 하나씩, 동시에"| J1 & J2 & JN
-    J1 & J2 & JN -->|"Fan-in 병합"| S["Strategist 전략가<br/>확정 쟁점의 대안 조합 · 원문을 본다"]:::llm
-    S <--> T[["T1 compare_plans 공식 요금제 API<br/>T2 open_search_panel 격리 검색 창"]]:::tool
-    S -->|"제안이 있는 쟁점만"| P["Issue Judge 승인 · 반려<br/>구조화된 제안만, 문장은 빼고"]:::llm
+    A --> J1 & J2 & JN
+    J1 & J2 & JN --> S["Strategist 전략가<br/>확정 쟁점의 대안 조합 · 원문을 본다"]:::llm
+    S <--> T[["T1 compare_plans · 공식 요금제 API<br/>T2 open_search_panel · 격리 검색 창"]]:::tool
+    S -->|"제안이 있는 쟁점만"| P["Issue Judge 승인 · 반려<br/>구조화된 제안만 본다"]:::llm
     P --> C["Coach 코치<br/>유저에게 말하는 유일한 창구"]:::llm
-    C -.->|"새 근거로 이의 · 1번, 그 쟁점 Judge만 재심"| P
+    C -.->|"새 근거로 이의 · 1번<br/>그 쟁점 Judge만 재심"| P
     C --> D[/"Draft → 게이트"/]:::code
-    classDef code fill:#ffffff,stroke:#323992,color:#1f2d73
-    classDef llm fill:#FFF4E0,stroke:#D98E04,color:#5a3b00
-    classDef tool fill:#EEF0F3,stroke:#7a8090,color:#333
+    classDef code fill:#ffffff,stroke:#323992,stroke-width:2px,color:#1f2d73
+    classDef llm fill:#FFF4E0,stroke:#D98E04,stroke-width:2px,color:#5a3b00
+    classDef tool fill:#EEF0F3,stroke:#7a8090,stroke-width:2px,color:#333333
 ```
 
 | 역할 | 하는 일 |
@@ -162,49 +164,52 @@ flowchart TB
 **싱글 · 케이스 2 · `SingleBrain`**
 
 ```mermaid
-flowchart LR
+%%{init: {"theme": "base", "flowchart": {"wrappingWidth": 360, "nodeSpacing": 40, "rankSpacing": 50}, "themeVariables": {"fontSize": "15px", "primaryColor": "#ffffff", "primaryBorderColor": "#323992", "primaryTextColor": "#1f2d73", "lineColor": "#6b7088", "clusterBkg": "#F4F5FB", "clusterBorder": "#8a8fb8", "edgeLabelBackground": "#ffffff", "tertiaryTextColor": "#333333"}}}%%
+flowchart TB
     B[/"Board · 코드"/]:::code --> L["LLM 1명<br/>말 읽기 → 판단 → 제안 → 메시지"]:::llm
-    L <--> T[["계산 도구<br/>comments · transactions · use_detail<br/>issue_history · effect · goal_plan"]]:::tool
-    L <--> W[["검색 도구 T1 · T2"]]:::tool
+    T[["계산 도구<br/>comments · transactions · use_detail<br/>issue_history · effect · goal_plan"]]:::tool <--> L
+    L <--> W[["검색 도구<br/>T1 공식 API · T2 격리 검색 창"]]:::tool
     L --> D[/"Draft → 게이트"/]:::code
     D -.->|"실패하면 같은 대화에서 고침"| L
-    classDef code fill:#ffffff,stroke:#323992,color:#1f2d73
-    classDef llm fill:#FFF4E0,stroke:#D98E04,color:#5a3b00
-    classDef tool fill:#EEF0F3,stroke:#7a8090,color:#333
+    classDef code fill:#ffffff,stroke:#323992,stroke-width:2px,color:#1f2d73
+    classDef llm fill:#FFF4E0,stroke:#D98E04,stroke-width:2px,color:#5a3b00
+    classDef tool fill:#EEF0F3,stroke:#7a8090,stroke-width:2px,color:#333333
 ```
 
 **2명 단방향 · 케이스 7 · `DuoBrain`**
 
 ```mermaid
-flowchart LR
+%%{init: {"theme": "base", "flowchart": {"wrappingWidth": 360, "nodeSpacing": 40, "rankSpacing": 50}, "themeVariables": {"fontSize": "15px", "primaryColor": "#ffffff", "primaryBorderColor": "#323992", "primaryTextColor": "#1f2d73", "lineColor": "#6b7088", "clusterBkg": "#F4F5FB", "clusterBorder": "#8a8fb8", "edgeLabelBackground": "#ffffff", "tertiaryTextColor": "#333333"}}}%%
+flowchart TB
     B[/"Board · 코드"/]:::code --> J
     subgraph blind["정보 차단 · 코멘트 원문을 못 본다"]
         J["Judge 판단<br/>쟁점 채택 · 확정 · 종료 · 이유 판정"]:::llm
     end
-    J <--> TJ[["transactions · use_detail<br/>issue_history · effect · goal_plan"]]:::tool
-    J -->|"판정 결과 · 단방향, 승인 왕복 없음"| C["Coach 코치<br/>제안 · 질문 · 메시지 · 목표안"]:::llm
+    TJ[["transactions · use_detail<br/>issue_history · effect · goal_plan"]]:::tool <--> J
+    J -->|"판정 결과 · 단방향<br/>승인 왕복 없음"| C["Coach 코치<br/>제안 · 질문 · 메시지 · 목표안"]:::llm
     U[/"유저 코멘트 원문"/]:::code --> C
-    C <--> TC[["comments · issue_history · effect · goal_plan<br/>검색 도구 T1 · T2"]]:::tool
+    C <--> TC[["comments · issue_history<br/>effect · goal_plan<br/>검색 도구 T1 · T2"]]:::tool
     C --> D[/"Draft → 게이트"/]:::code
-    classDef code fill:#ffffff,stroke:#323992,color:#1f2d73
-    classDef llm fill:#FFF4E0,stroke:#D98E04,color:#5a3b00
-    classDef tool fill:#EEF0F3,stroke:#7a8090,color:#333
+    classDef code fill:#ffffff,stroke:#323992,stroke-width:2px,color:#1f2d73
+    classDef llm fill:#FFF4E0,stroke:#D98E04,stroke-width:2px,color:#5a3b00
+    classDef tool fill:#EEF0F3,stroke:#7a8090,stroke-width:2px,color:#333333
 ```
 
 **스웜 3명 · 케이스 3 · `MultiBrain`**
 
 ```mermaid
-flowchart LR
+%%{init: {"theme": "base", "flowchart": {"wrappingWidth": 360, "nodeSpacing": 70, "rankSpacing": 70}, "themeVariables": {"fontSize": "15px", "primaryColor": "#ffffff", "primaryBorderColor": "#323992", "primaryTextColor": "#1f2d73", "lineColor": "#6b7088", "clusterBkg": "#F4F5FB", "clusterBorder": "#8a8fb8", "edgeLabelBackground": "#ffffff", "tertiaryTextColor": "#333333"}}}%%
+flowchart TB
     B[/"Board · 코드"/]:::code -->|"코드가 시작"| U["유저 이해<br/>코멘트를 금액 없이 읽음"]:::llm
     U -->|"다듬은 맥락 · 고친 이유 이름"| J["판단<br/>원문 차단"]:::llm
-    U -->|"다시 읽었는데 고칠 것 없음"| C["코치"]:::llm
     J -->|"이유 이름 다시 봐 달라"| U
-    J -->|"판정 · 제안 승인 / 반려"| C
-    C -->|"제안 승인 요청 · 새 근거 이의 1번"| J
+    J -->|"판정 · 제안 승인 / 반려"| C["코치<br/>유일한 유저 창구"]:::llm
+    C -->|"승인 요청 · 새 근거 이의 1번"| J
     C -->|"원문과 다르니 다시 읽어 달라"| U
+    U -->|"고칠 것 없음"| C
     C ==>|"respond_to_user"| D[/"메시지 · 질문 → 게이트"/]:::code
-    classDef code fill:#ffffff,stroke:#323992,color:#1f2d73
-    classDef llm fill:#FFF4E0,stroke:#D98E04,color:#5a3b00
+    classDef code fill:#ffffff,stroke:#323992,stroke-width:2px,color:#1f2d73
+    classDef llm fill:#FFF4E0,stroke:#D98E04,stroke-width:2px,color:#5a3b00
 ```
 
 다음 차례는 에이전트가 `handoff_to_*` · `respond_to_user` 도구로 고르고, 루프는 LangGraph `StateGraph` + `Command(goto=...)`입니다. 코드는 막기만 합니다: 정보 차단, 승인 안 된 제안, 한도(차례 8번 · 다시 읽기 2번 · 이의 1번).
