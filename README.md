@@ -17,12 +17,6 @@
 
 ## ✨ 한눈에 보기
 
-<p align="center">
-  <img src="docs/architecture/coach-pipeline.png" alt="모아 코치 파이프라인: 사용자 흐름 6단계와 피드백 한 번의 하네스 4단계" width="960">
-</p>
-
-<sub>그림 원본: [coach-pipeline.svg](docs/architecture/coach-pipeline.svg)</sub>
-
 1. **사용자 흐름**: 계좌 연결·동의 → 질문·확인 → 온보딩 보고서와 목표 확정 → 매일 코멘트 → 주간·월간 피드백 → 제안 수락·보류·거절. 수락·거절과 새 코멘트는 다음 주 맥락이 됩니다.
 2. **피드백 한 번의 안쪽 (하네스 4단계)**: 허용된 데이터 구성 → 제한된 판단·도구 실행 → 근거 검증·저장 → 종료·기록·재평가.
 3. **판단 구간은 쟁점 분할이 기본입니다.** 앞뒤(사실표·집계·장부·예상·게이트·저장)는 코드라서 같고, 가운데 판단 구간만 싱글·2명·스웜으로 갈아 끼워 같은 조건에서 비교합니다.
@@ -30,18 +24,19 @@
 ## 🏗️ 시스템 아키텍처
 
 <p align="center">
-  <img src="docs/architecture/coach-system.png" alt="모아 시스템 아키텍처: 화면·서버, 코치 코어(서비스·엔진·저장소·판단 구간·게이트), LLM 전송 경계와 외부 서비스, 평가" width="960">
+  <img src="docs/architecture/coach-system.png" alt="모아 시스템 아키텍처: 클라이언트·인터페이스·애플리케이션·도메인·인프라·외부 6계층, 프로세스 경계와 신뢰 경계" width="960">
 </p>
 
 <sub>그림 원본: [coach-system.svg](docs/architecture/coach-system.svg)</sub>
 
-| 층 | 구성 | 위치 |
+| 계층 | 구성 | 위치 |
 |---|---|---|
-| 화면·서버 | 화면 한 장과 표준 라이브러리 HTTP JSON API. 대안 찾기는 허용 목록 링크만 | `coach/app/` |
-| 코치 코어 | `CoachService`가 순서를 정하고, 엔진(계산)·저장소(SQLite, 유저별·덧붙이기만)·판단 구간(LLM)·게이트(검증)를 부른다 | `coach/service.py`, `engine/`, `store.py`, `brains/` |
-| 전송 경계 | 외부 AI로 나가기 전에 동의 범위 필드만 남기고 개인정보 패턴을 가린다. 예산 상한·호출 기록·운영자 전송 중단 | `consent.py`, `security.py`, `ops.py`, `control.py` |
-| 외부 서비스 | OpenAI API(판단 구간 LLM), 스마트초이스 요금제 공식 API(T1, 코드가 계산), GPT 웹 검색 격리 창(T2, 화면에만) | `coach/gpt.py`, `search/` |
-| 평가 | 가상 유저 N1~N5가 화면 대신 같은 `CoachService`를 부르고, 채점 코드와 기록 되감기로 확인 | `coach/sim/` |
+| 클라이언트 | 웹 화면(SPA). 평가 하네스의 가상 유저 N1~N5는 HTTP 없이 같은 서비스를 직접 부른다 | `coach/app/static/`, `coach/sim/` |
+| 인터페이스 | 표준 라이브러리 HTTP JSON API, 유저별 세션, 허용 도메인 대안 링크 | `coach/app/` |
+| 애플리케이션 | `CoachService`가 유스케이스 순서와 트랜잭션 경계를 정한다 | `coach/service.py` |
+| 도메인 | 계산 엔진(결정적 숫자) → 판단 구간(LangGraph, LLM) → 검증 게이트(근거·금액·보호 지출) | `engine/`, `brains/` |
+| 인프라 | SQLite 저장소(유저별·덧붙이기만), LLM 게이트웨이(동의 필드·PII 가림·예산·기록·중단), 검색 어댑터(T1 공식 API, T2 격리 검색 창) | `store.py`, `gpt.py`, `consent.py`, `security.py`, `ops.py`, `control.py`, `search/` |
+| 외부 | OpenAI API, 스마트초이스 Open API. 프로세스 밖으로는 인프라 계층을 거쳐서만 나간다 | - |
 
 ## 🔁 파이프라인
 
@@ -58,6 +53,12 @@
 | `react` | 제안 수락·보류·거절 → 쿨다운 | - |
 
 ### 주간 피드백 순서
+
+<p align="center">
+  <img src="docs/architecture/coach-pipeline.png" alt="주간 피드백 런타임 뷰: 화면·API 서버·CoachService·저장소·엔진·판단 구간·게이트·LLM 게이트웨이·OpenAI 사이의 시퀀스" width="960">
+</p>
+
+<sub>그림 원본: [coach-pipeline.svg](docs/architecture/coach-pipeline.svg)</sub>
 
 1. 그 시점까지의 거래와 코멘트를 고정한다
 2. 코멘트에 용도·이유를 붙인다
